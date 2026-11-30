@@ -4,19 +4,27 @@
 # `datumctl compute build` uses this file instead of Dockerfile when it exists.
 #
 # The site is built OUTSIDE Docker (see .github/workflows/deploy-datum.yml):
-# the build needs Python (clouds.json / llms.txt regeneration, postbuild path
-# rewrite), Node 26 and the full git history (dateAdded), none of which belong
-# in a unikernel root filesystem. This image only packages the finished dist/
-# and a small Bun static server.
+# `npm run build` needs Node 26 and the dev dependencies, none of which belong in
+# a unikernel root filesystem. `bun compute/bundle.js` then folds the Astro SSR
+# handler and every npm package it imports (including the @libsql/client/web
+# HTTP client) into dist/server/bundle.mjs, so the image needs no node_modules.
 #
 # The final stage is the unikernel root filesystem, so it holds the bun binary,
-# its shared libraries and the site, and nothing that needs a shell.
+# its shared libraries, the site and the server, and nothing that needs a shell.
+#
+# Runtime environment (set on the workload with `datumctl compute deploy --env`,
+# never baked into the image; see deploy-datum.yml / preview-datum.yml):
+#   TURSO_DATABASE_URL  libsql://alt-clouds-<org>.turso.io (prod) or
+#                       libsql://alt-clouds-pv-<slug>-<org>.turso.io (preview)
+#   TURSO_AUTH_TOKEN    read-only token in production, a per-preview token on previews
+#   DATA_ENV            production | preview (refuses a database of the other kind)
+#   TURSO_ORG           Turso organization (production host check)
 #
 # Build it locally with:
-#   npm ci && python3 scripts/parse_readme_to_json.py README.md public/clouds.json \
-#     && python3 scripts/generate_llms.py public/clouds.json public/ \
-#     && python3 scripts/generate_watchlist_json.py && npm run build
+#   npm ci && npm run build && bun compute/bundle.js
 #   datumctl compute build --analyze .
+# and run the server without the image:
+#   TURSO_DATABASE_URL=file:./local.db bun compute/server.js
 
 FROM oven/bun:1.4.5-slim
 
@@ -31,7 +39,12 @@ ENV NODE_ENV=production \
     HOST=:: \
     VERSION=${VERSION}
 
-COPY dist ./dist
+COPY dist/client ./dist/client
+# Only the bundle: the unbundled entry.mjs and chunks/ import node_modules.
+# This COPY fails the build if `bun compute/bundle.js` was not run.
+COPY dist/server/bundle.mjs ./dist/server/bundle.mjs
+COPY dist/server/db-guard.mjs ./dist/server/db-guard.mjs
+COPY compute/http.js ./http.js
 COPY compute/server.js ./server.js
 
 EXPOSE 3000

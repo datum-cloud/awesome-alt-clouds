@@ -1,0 +1,57 @@
+/**
+ * The env/database guard, kept free of imports so compute/server.js can load it
+ * on its own (bundled to dist/server/db-guard.mjs by compute/bundle.js) and
+ * refuse to start before the first request. Mirrors `assert_db_matches_env` in
+ * `scripts/lib/db.py`; keep them in sync.
+ */
+function parseUrl(url: string): { scheme: string; host: string } {
+  try {
+    const u = new URL(url);
+    return { scheme: u.protocol.replace(/:$/, "").toLowerCase(), host: u.hostname.toLowerCase() };
+  } catch {
+    return { scheme: "", host: "" };
+  }
+}
+
+/**
+ * Refuse to connect to a database that does not belong to `dataEnv`.
+ *
+ * Turso hosts look like `<db>-<org>.turso.io`. Production must hit
+ * `alt-clouds-<org>.`, a preview must hit `alt-clouds-pv-`, and `file:` or bare
+ * paths are only allowed when `dataEnv` is unset, empty or `local`.
+ * For production and preview the scheme must be `libsql://` or `https://`
+ * (never plain `http://`) and the host must end with `.turso.io`.
+ */
+export function assertDbMatchesEnv(
+  url: string,
+  dataEnv: string | undefined | null,
+  org: string | undefined | null
+): void {
+  const env = (dataEnv ?? "").trim();
+  if (env === "" || env === "local") return;
+  if (env !== "production" && env !== "preview") {
+    throw new Error(`Unknown DATA_ENV '${env}' (expected production, preview or local)`);
+  }
+  if (url.startsWith("file:") || !url.includes("://")) {
+    throw new Error(`DATA_ENV=${env} refuses a local database URL ('${url}')`);
+  }
+  const { scheme, host } = parseUrl(url);
+  if (scheme !== "libsql" && scheme !== "https") {
+    throw new Error(`DATA_ENV=${env} requires a libsql:// or https:// URL, got ${scheme}://`);
+  }
+  if (!host.endsWith(".turso.io")) {
+    throw new Error(`DATA_ENV=${env} requires a *.turso.io database host, got '${host}'`);
+  }
+  let expected: string;
+  if (env === "production") {
+    if (!org) throw new Error("DATA_ENV=production requires TURSO_ORG");
+    expected = `alt-clouds-${org.trim().toLowerCase()}.`;
+  } else {
+    expected = "alt-clouds-pv-";
+  }
+  if (!host.startsWith(expected)) {
+    throw new Error(
+      `DATA_ENV=${env} requires a database host starting with '${expected}', got '${host}'`
+    );
+  }
+}

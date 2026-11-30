@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from evaluate_submission import evaluate_service  # noqa: E402
 from lib.clouds_repo import list_clouds, update_cloud  # noqa: E402
 from lib.db import Db, DbError, connect  # noqa: E402
-from lib.readme_entries import badge_for  # noqa: E402
+from lib.entry_format import badge_for  # noqa: E402
 
 EMERGING_LABEL = "🔵 Emerging & Unverified"
 

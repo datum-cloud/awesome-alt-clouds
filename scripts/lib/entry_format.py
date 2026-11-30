@@ -67,9 +67,19 @@ def invalid_tags(tags: tuple[str, ...] | list[str]) -> list[str]:
     return [t for t in tags if not is_valid_tag(t)]
 
 
+def badge_for_score(score: int) -> str:
+    """3/3 -> green, 2/3 -> yellow. Matches the README legend."""
+    return "🟢" if score == 3 else "🟡"
+
+
+def badge_for(score: int, unverified: bool = False) -> str:
+    """Score badge, plus 🔵 when the entry is Emerging & Unverified."""
+    return badge_for_score(score) + (UNVERIFIED_BADGE if unverified else "")
+
+
 def format_entry(entry: Entry) -> str:
     """Render an Entry back to its README bullet."""
-    badge = ("🟢" if entry.score == 3 else "🟡") + (UNVERIFIED_BADGE if entry.unverified else "")
+    badge = badge_for(entry.score, entry.unverified)
     line = f"* {badge} [{entry.name}]({entry.url}) - {entry.description}"
     if entry.tags:
         line += f" <!-- tags: {', '.join(entry.tags)} -->"

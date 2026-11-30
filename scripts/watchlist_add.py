@@ -24,8 +24,8 @@ import requests
 sys.path.insert(0, os.path.dirname(__file__))
 
 from lib.db import Db, DbError, connect  # noqa: E402
-from lib.submissions_repo import set_decision  # noqa: E402
-from lib.watchlist_repo import WatchlistRow, list_watchlist, upsert_watchlist  # noqa: E402
+from lib.submissions_repo import set_decision_stmt, submission_exists  # noqa: E402
+from lib.watchlist_repo import WatchlistRow, list_watchlist, upsert_watchlist_stmt  # noqa: E402
 
 
 def get_comments(repo, issue_number, token):
@@ -80,28 +80,36 @@ def add_to_watchlist(db: Db, issue_number, name, url, category, reason, criteria
 
     Returns False (and writes nothing) when the url is already on the watchlist.
     A missing submission row (evaluation never recorded) is logged, not fatal.
+    Both writes run in one `Db.batch`: either both land or neither does.
     """
     base = url.rstrip("/")
     if any(r.url.rstrip("/") == base for r in list_watchlist(db)):
         print(f"  {url} already in watchlist — skipping.")
         return False
 
-    upsert_watchlist(
-        db,
-        WatchlistRow(
-            name=_cell(name),
-            url=url,
-            category=_cell(category),
-            date_added=today,
-            reason_not_qualifying=_cell(reason),
-            criteria_need=_cell(criteria),
-            last_reviewed=today,
-        ),
-    )
-    try:
-        set_decision(db, int(issue_number), url, "watchlisted", decided_at=today)
-    except ValueError as exc:
-        print(f"WARNING: submission not marked watchlisted: {exc}", file=sys.stderr)
+    stmts = [
+        upsert_watchlist_stmt(
+            WatchlistRow(
+                name=_cell(name),
+                url=url,
+                category=_cell(category),
+                date_added=today,
+                reason_not_qualifying=_cell(reason),
+                criteria_need=_cell(criteria),
+                last_reviewed=today,
+            )
+        )
+    ]
+    issue = int(issue_number)
+    if submission_exists(db, issue, url):
+        stmts.append(set_decision_stmt(issue, url, "watchlisted", decided_at=today))
+    else:
+        print(
+            f"WARNING: submission not marked watchlisted: no submission for issue "
+            f"#{issue} and url {url!r}",
+            file=sys.stderr,
+        )
+    db.batch(stmts)
 
     print(f"  Added {name} ({url}) to watchlist.")
     return True

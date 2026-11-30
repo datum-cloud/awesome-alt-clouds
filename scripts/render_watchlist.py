@@ -5,6 +5,9 @@ Usage: python scripts/render_watchlist.py [WATCHLIST.md]
 Only the rows under the `| Name |` header and its separator line are replaced;
 the rest of the file is kept as it is. Prints `changed` or `unchanged`.
 Exits non-zero on failure.
+
+Safety: when the database has no watchlist rows but the file still has some,
+it refuses (exit 1, nothing written) instead of emptying the table.
 """
 
 import os
@@ -16,6 +19,10 @@ from lib.db import Db, DbError, connect  # noqa: E402
 from lib.watchlist_repo import WatchlistRow, list_watchlist  # noqa: E402
 
 DEFAULT_PATH = os.path.join(os.path.dirname(__file__), "..", "WATCHLIST.md")
+
+
+class RenderRefused(Exception):
+    """The render would empty the table; nothing should be written."""
 
 
 def format_row(row: WatchlistRow) -> str:
@@ -41,6 +48,11 @@ def render_watchlist(db: Db, template: str) -> str:
     while end < len(lines) and lines[end].startswith("|"):
         end += 1
     rows = [format_row(r) for r in list_watchlist(db)]
+    if not rows and end > start:
+        raise RenderRefused(
+            f"the database returned 0 rows but the file has {end - start}; "
+            "refusing to empty the watchlist"
+        )
     return "\n".join(lines[:start] + rows + lines[end:])
 
 
@@ -50,7 +62,7 @@ def main() -> int:
         with open(path, encoding="utf-8", newline="") as f:
             original = f.read()
         rendered = render_watchlist(connect(), original)
-    except (DbError, OSError, ValueError) as exc:
+    except (DbError, OSError, ValueError, RenderRefused) as exc:
         print(f"Render failed: {exc}", file=sys.stderr)
         return 1
     if rendered == original:

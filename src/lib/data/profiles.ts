@@ -69,7 +69,8 @@ function jsonSocials(value: unknown): ProfileSocials | undefined {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
     const socials: ProfileSocials = {};
     for (const key of ["x", "linkedin", "github", "website"] as const) {
-      const v = str(parsed[key]);
+      // Rendered as hrefs in DetailSidebar: keep absolute http(s) URLs only.
+      const v = safeHttpUrl(parsed[key]);
       if (v) socials[key] = v;
     }
     return Object.keys(socials).length > 0 ? socials : undefined;

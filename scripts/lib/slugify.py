@@ -54,5 +54,7 @@ RESERVED_SLUGS = frozenset(
         "cname",
         "rss.xml",
         "sitemap-index.xml",
+        "healthz",
+        "awesome",
     }
 )

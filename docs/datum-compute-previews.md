@@ -7,7 +7,9 @@ and cleanup were verified on 2026-10-21. This repo differs in the image and the
 runtime; see [Differences from datum.net](#differences-from-datumnet).
 
 Each branch can get its own URL behind Basic Authentication, to review a design
-or content change before it is merged. `deploy-datum.yml` (one workload,
+or content change before it is merged, and its own Turso database
+(`alt-clouds-pv-<slug>`), so data and schema changes can be tried without
+touching production. `deploy-datum.yml` (one workload,
 `awesome-alt-clouds-uk`, deployed from `main`) and GitHub Pages are not touched.
 
 ## Use it
@@ -31,9 +33,12 @@ and the push trigger in `preview-datum.yml` should be dropped. From then on:
    "Use workflow from" (or type it in `branch`). Leave `project` empty.
 2. The run summary (and the `datum-compute-preview` environment) shows the
    `*.datumproxy.net` URL. Open it with the shared preview credentials.
-3. Push more commits and run it again: the same workload and URL are updated.
+3. Push more commits and run it again: the same workload, URL and database are
+   updated (the branch's new migrations are applied; the data is kept). Tick
+   `reset_db` to throw the preview's data away and copy production again.
 4. When done, run **Preview Datum Compute cleanup** with `action: destroy` and
-   the branch, or just delete the branch (autoclean). `action: list` shows every
+   the branch, or just delete the branch (autoclean). Both also destroy the
+   preview database. `action: list` shows every
    running preview.
 
 Each preview holds one HTTPProxy of the project's quota (25, shared with
@@ -44,19 +49,29 @@ need.
 
 ```text
 Preview Datum Compute (branch, project, location)
-  build job (contents: read, packages: write; no Datum credentials)
-    1. Check the naming rules; derive <slug>, the workload and the image tag
-    2. Check out the branch (full history), regenerate clouds.json / llms*.txt /
-       watchlist.json, npm ci, npm run build
+  build job (contents: read, packages: write; no Datum or Turso credentials)
+    1. Check the naming rules; derive <slug>, the workload, the database and
+       the image tag (`preview.sh names`)
+    2. Check out the branch, npm ci, npm run build, bun compute/bundle.js
     3. datumctl compute build (Dockerfile.datum) and push
        ghcr.io/datum-cloud/awesome-alt-clouds-compute:preview-<slug>-<sha7>-<run>
+  database job (environment datum-compute-preview)
+    4. Install the pinned Turso CLI (release tarball, SHA-256 checked)
+    5. reset_db: destroy alt-clouds-pv-<slug>. Then create it with
+       --from-db alt-clouds unless it exists
+    6. Mint a 1-day token for that database, delete the CLI and its settings,
+       then check out the branch and run its scripts/db_migrate.py
+       (DATA_ENV=preview) with only that token
   deploy job (environment datum-compute-preview)
-    4. Check PREVIEW_BASIC_AUTH is set and the image is publicly pullable
-    5. Deploy alt-cloud-pv-<slug> (unikernel, 1 instance), then apply the
+    7. Check PREVIEW_BASIC_AUTH is set and the image is publicly pullable
+    8. Mint a 30-day token for alt-clouds-pv-<slug> (masked), deploy
+       alt-cloud-pv-<slug> (unikernel, 1 instance) with TURSO_DATABASE_URL,
+       TURSO_AUTH_TOKEN, DATA_ENV=preview and TURSO_ORG, then apply the
        basic-auth Secret + SecurityPolicy in the same step
-    6. Check the workload runs the new image
-    7. Verify: no credentials -> 401, with credentials -> 200
-       (if 5-7 fail or the run is cancelled, destroy the workload: fail closed)
+    9. Check the workload runs the new image
+   10. Verify: no credentials -> 401, with credentials -> 200
+       (if 8-10 fail or the run is cancelled, destroy the workload: fail closed;
+       the database is kept for the next run)
 ```
 
 | Item              | Name                                      |
@@ -65,6 +80,7 @@ Preview Datum Compute (branch, project, location)
 | Image tag         | `preview-<slug>-<sha7>-<run number>`      |
 | Basic-auth Secret | `alt-cloud-pv-<slug>-basic-auth`          |
 | SecurityPolicy    | `alt-cloud-pv-<slug>`                     |
+| Turso database    | `alt-clouds-pv-<slug>`                    |
 | Concurrency group | `alt-cloud-preview-<branch>`              |
 
 `<slug>` is the branch name lowercased with runs of other characters turned
@@ -72,7 +88,29 @@ into `-`, cut to fit, plus `-` and 6 hex characters of the SHA-256 of the full
 branch name. Workload names are capped at 32 characters (datum.net measured that
 38 characters run but answer `503`). Every command that changes or deletes a
 resource refuses `awesome-alt-clouds-uk` and any name outside `alt-cloud-pv-`;
-`preview.sh self-test` checks this at the start of every job.
+`preview.sh self-test` checks this at the start of every job. The database name
+uses the same `<slug>` (`preview.sh names` prints it as `db`); every Turso
+command in `preview.sh` refuses `alt-clouds` (production) and any name outside
+`alt-clouds-pv-`.
+
+## Preview databases
+
+- **Created** on the first deploy of a branch as a copy of production
+  (`turso db create alt-clouds-pv-<slug> --from-db alt-clouds`), then migrated
+  with the branch's `db/migrations`. Later runs keep the data and only apply new
+  migrations.
+- **`reset_db`** (workflow_dispatch input, default false) destroys the database
+  first, so the run starts from a fresh copy of production. Use it after a
+  migration you want to re-run, or when the preview's data has drifted.
+- **Written to** by hand only, e.g.
+  `TURSO_DATABASE_URL=<preview url> TURSO_AUTH_TOKEN=<token> DATA_ENV=preview python scripts/profile_admin.py set-status <slug> reviewed`.
+  The site reads it with a per-deploy 30-day token; `DATA_ENV=preview` makes both
+  the site and the Python scripts refuse any host but `alt-clouds-pv-*`.
+- **Destroyed** with the preview (cleanup `destroy`, or autoclean when the branch
+  is deleted). A failed destroy is a warning, not a failed run; check
+  `turso db list` now and then for leftovers.
+- A preview that lives longer than 30 days without a redeploy loses database
+  access when its token expires; run the workflow again.
 
 Basic auth is the same pair of resources the console creates: a Secret
 `<workload>-basic-auth` with one `.htpasswd` line (`user:{SHA}<base64 sha1>`)
@@ -84,16 +122,17 @@ short time between the rollout and the policy reaching the edge.
 ## Differences from datum.net
 
 - **Image.** datum.net builds its Node server with `docker build`. Here the site
-  is built on the runner (it needs Python, Node 26 and the full git history) and
-  packaged with `datumctl compute build` from `Dockerfile.datum`, exactly as in
+  is built on the runner (Node 26, then `bun compute/bundle.js`) and packaged with `datumctl compute build` from `Dockerfile.datum`, exactly as in
   `deploy-datum.yml`. `compute build` runs locally, so the build job needs no
   Datum login and the branch's code never runs next to the Datum credentials.
 - **Runtime.** Unikernel, port 3000, one instance, to preview what production
   runs. Unikernel instances have answered `503` for a few minutes after a
   rollout (docs/datum-compute.md), so the authenticated check retries for 6
   minutes instead of 5.
-- **No app Secret.** The static server needs no environment values, so there is
-  no `--env-from-secret` and no Secret check.
+- **Database env.** The server needs `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`,
+  `DATA_ENV` and `TURSO_ORG`. They are set with `datumctl compute deploy --env`,
+  so the token is visible in the workload spec to anyone who can read workloads
+  in the project (it only reaches that preview's database).
 - **Prefix.** `alt-cloud-pv-` instead of `datum-net-`, so no existing workload
   in the shared `datum-cloud` project can ever match it.
 - **Autoclean** also skips `submission-*` and `graduation-*` branches: the
@@ -112,20 +151,25 @@ short time between the rollout and the policy reaching the edge.
    Add required reviewers if previews should be approved.
 2. Add the environment secret **`PREVIEW_BASIC_AUTH`** = `user:password`. There
    is no default: without it the deploy job stops before anything is deployed.
-3. `DATUM_SA_CREDENTIALS` is already a repository secret (used by
+3. Add the environment secret **`TURSO_API_TOKEN`** (a Turso platform API token
+   that can create and destroy databases in the organization) and the
+   repository variable **`TURSO_ORG`**. The preview databases must be creatable
+   with `--from-db alt-clouds` (same organization, and the same group as
+   production if the organization uses several).
+4. `DATUM_SA_CREDENTIALS` is already a repository secret (used by
    `deploy-datum.yml`); environment jobs can read it. Set it on the environment
    instead to use a separate service account.
-4. The GHCR package `awesome-alt-clouds-compute` is already public with this
+5. The GHCR package `awesome-alt-clouds-compute` is already public with this
    repository on the Write role (see docs/datum-compute.md). Preview tags go to
    the same package, so **anyone can pull a preview image**, including unmerged
    code. Don't preview a branch whose content must stay private.
-5. Merge the three workflows and `.github/scripts/preview.sh` to `main` first.
+6. Merge the three workflows and `.github/scripts/preview.sh` to `main` first.
    GitHub only offers (and accepts) a `workflow_dispatch` run for a workflow
    that exists on the default branch, and the `delete` event of autoclean also
    runs the default branch's workflow. After that, a preview can be started for
    any branch.
-6. Run a preview on a test branch, open the URL, then delete the branch and check
-   that autoclean removed it.
+7. Run a preview on a test branch, open the URL, then delete the branch and check
+   that autoclean removed it and its database (`turso db list`).
 
 ## Security
 
@@ -139,5 +183,10 @@ short time between the rollout and the policy reaching the edge.
 - `workflow_dispatch` runs the workflow from the selected ref, so a branch can
   change the workflow itself. Only people with write access can run it, and the
   deploy credentials sit behind the environment.
+- **Turso platform token.** `TURSO_API_TOKEN` can destroy any database in the
+  organization, including production. It is only given to steps that run the
+  pinned Turso CLI from the workflow ref through `preview.sh` (which refuses
+  `alt-clouds`), never to a step that runs the branch's code; the branch's
+  migrations run with a 1-day token for the preview database only.
 - Never register a preview URL as a webhook target; basic auth covers the whole
   load balancer.

@@ -130,15 +130,15 @@
 ### Task 5: Admin auth (GitHub OAuth, session, allowlist)
 
 **Files:**
-- Create: `src/lib/admin/session.ts`, `src/lib/admin/guard.ts`, `src/pages/admin/login.ts`, `src/pages/admin/callback.ts`, `src/pages/admin/logout.ts`, `src/middleware.ts` (protects `/admin/*` and `/api/admin/*`)
+- Create: `src/lib/admin/session.ts`, `src/lib/admin/guard.ts`, `src/pages/awesome/login.ts`, `src/pages/awesome/callback.ts`, `src/pages/awesome/logout.ts`, `src/middleware.ts` (protects `/awesome/*` and `/api/awesome/*`)
 - Test: `src/lib/admin/session.test.ts`, `src/lib/admin/guard.test.ts`
 
 **Interfaces:**
 - Produces:
   - `signSession({ login, exp }): string` and `readSession(cookie: string | undefined): { login: string } | null` (HMAC-SHA256 with `SESSION_SECRET`, constant-time compare, expiry checked)
-  - `requireAdmin(context): { login: string } | Response` returns 302 to `/admin/login` for pages, 401 for `/api/admin/*`, and 403 when the login is not in `ADMIN_GITHUB_LOGINS` or when `Origin` ≠ site origin on POST.
+  - `requireAdmin(context): { login: string } | Response` returns 302 to `/awesome/login` for pages, 401 for `/api/awesome/*`, and 403 when the login is not in `ADMIN_GITHUB_LOGINS` or when `Origin` ≠ site origin on POST.
   - `ADMIN_AUTH_MODE=preview` (allowed only when `DATA_ENV=preview`; otherwise startup throws) skips OAuth. The actor is `preview:<user>` from the `Authorization: Basic` header that the load balancer already verified. No header → 401. The Origin check still applies.
-  - OAuth: `login` sets a `state` cookie (random) → GitHub authorize (`read:user`). `callback` verifies `state`, exchanges the code, fetches `/user`, checks the allowlist, sets the `admin_session` cookie, and redirects to `/admin/`.
+  - OAuth: `login` sets a `state` cookie (random) → GitHub authorize (`read:user`). `callback` verifies `state`, exchanges the code, fetches `/user`, checks the allowlist, sets the `admin_session` cookie, and redirects to `/awesome/`.
 
 - [ ] **Step 1: Write failing tests:** `readSession rejects tampered signature`, `readSession rejects expired`, `requireAdmin 401 without cookie on api`, `requireAdmin 403 for non-allowlisted login`, `requireAdmin 403 on cross-origin POST`, `callback rejects state mismatch` (mocked GitHub fetch), `preview mode uses basic-auth user as actor`, `preview mode refused when DATA_ENV=production`.
 - [ ] **Step 2: Run** `npm test`. Expected: FAIL.
@@ -149,10 +149,10 @@
 ### Task 6: Admin submissions console + approve job
 
 **Files:**
-- Create: `src/pages/admin/index.astro` (queue counts per status), `src/pages/admin/submissions/index.astro` (filter by status, newest first), `src/pages/admin/submissions/[id].astro` (report, criteria, suggested fields as an editable form, action buttons), `src/pages/api/admin/submissions/[id].ts` (`POST {action: "approve"|"reject"|"watchlist"|"reevaluate", overrides?, reason?, score?}`), `src/pages/admin/audit.astro`, `.github/workflows/approve-submission.yml` (`repository_dispatch: [approve-submission]`)
+- Create: `src/pages/awesome/index.astro` (queue counts per status), `src/pages/awesome/submissions/index.astro` (filter by status, newest first), `src/pages/awesome/submissions/[id].astro` (report, criteria, suggested fields as an editable form, action buttons), `src/pages/api/awesome/submissions/[id].ts` (`POST {action: "approve"|"reject"|"watchlist"|"reevaluate", overrides?, reason?, score?}`), `src/pages/awesome/audit.astro`, `.github/workflows/approve-submission.yml` (`repository_dispatch: [approve-submission]`)
 - Modify: `scripts/approve_submission.py` (phase 1). The CLI becomes `--id <submission_id>`. It reads `suggested` merged with `overrides` and then does `approving → approved` with `cloud_id`, plus `dispatch data-changed`. On `ApprovalError` → `evaluated` + `last_error`, exit 1.
 - Delete: `admin-approve-submission.yml`, `watchlist.yml`, `close-issue-on-pr-close.yml`, `scripts/watchlist_add.py` (logic moves to the TS `watchlist` action)
-- Test: `src/pages/api/admin/submissions.test.ts`, update `tests/test_approve_submission.py`
+- Test: `src/pages/api/awesome/submissions.test.ts`, update `tests/test_approve_submission.py`
 
 **Interfaces:**
 - Consumes: `transition`, `dispatch`, `requireAdmin`; `approve()` (phase 1 Task 7).
@@ -171,7 +171,7 @@
 ### Task 7: Graduation requests (site, extension API, jobs, admin)
 
 **Files:**
-- Create: `src/pages/graduate/[slug].astro` (form: reason, evidence, Turnstile; only for 🔵 clouds, else 404), `src/pages/graduate/status/[token].astro`, `src/pages/api/graduation-requests.ts`, `src/pages/admin/graduations/index.astro`, `src/pages/admin/graduations/[id].astro`, `src/pages/api/admin/graduations/[id].ts`, `.github/workflows/evaluate-graduation.yml`
+- Create: `src/pages/graduate/[slug].astro` (form: reason, evidence, Turnstile; only for 🔵 clouds, else 404), `src/pages/graduate/status/[token].astro`, `src/pages/api/graduation-requests.ts`, `src/pages/awesome/graduations/index.astro`, `src/pages/awesome/graduations/[id].astro`, `src/pages/api/awesome/graduations/[id].ts`, `.github/workflows/evaluate-graduation.yml`
 - Modify: `src/components/EmergingBanner.astro` (link to `/graduate/<slug>/`), `src/lib/github.ts` (delete `graduationIssueUrl`), `scripts/evaluate_graduation.py` (`--id`, CAS like Task 4), `scripts/approve_graduation.py` (`--id`, `target_category` from the row), `.github/workflows/approve-graduation.yml` (`repository_dispatch: [approve-graduation]`), `.github/workflows/graduation-request.yml` (→ **bridge**: parse the `[Graduation]` issue, insert `graduation_requests` with `source=issue-import`, comment the status URL, close the issue)
 - Test: `src/pages/api/graduation-requests.test.ts`, update `tests/test_evaluate_graduation.py`, `tests/test_approve_graduation.py`; create `tests/test_graduation_bridge.py`
 
@@ -187,12 +187,12 @@
 ### Task 8: Watchlist evidence + profile status toggle
 
 **Files:**
-- Create: `src/pages/api/watchlist/[id]/evidence.ts`, `src/components/WatchlistEvidenceForm.astro`, `src/pages/admin/watchlist.astro` (evidence queue: accept / dismiss; "promote" = open a prefilled submission for that URL and remove it from the watchlist on approval), `src/pages/api/admin/profiles/[slug].ts` (`POST {status}`), `src/pages/admin/profiles.astro` (list drafts, toggle reviewed)
+- Create: `src/pages/api/watchlist/[id]/evidence.ts`, `src/components/WatchlistEvidenceForm.astro`, `src/pages/awesome/watchlist.astro` (evidence queue: accept / dismiss; "promote" = open a prefilled submission for that URL and remove it from the watchlist on approval), `src/pages/api/awesome/profiles/[slug].ts` (`POST {status}`), `src/pages/awesome/profiles.astro` (list drafts, toggle reviewed)
 - Modify: `src/pages/watchlist/index.astro` (per-row "Submit evidence"), `WATCHLIST.md` header prose ("comment on the original issue" → "use Submit evidence on alt-cloud.org/watchlist"), `scripts/render_watchlist.py` (prose is template-preserved; edit it in the template only)
-- Test: `src/pages/api/watchlist/evidence.test.ts`, `src/pages/api/admin/profiles.test.ts`
+- Test: `src/pages/api/watchlist/evidence.test.ts`, `src/pages/api/awesome/profiles.test.ts`
 
 **Interfaces:**
-- Produces: `POST /api/watchlist/[id]/evidence` `{ note, evidenceUrl?, turnstileToken }` → `201 | 400 | 404 | 429`. Admin evidence actions write `audit_log`. `POST /api/admin/profiles/[slug] {status}` writes the profile status + audit. The cache for that slug is invalidated (`cached` key `profile:<slug>` deleted).
+- Produces: `POST /api/watchlist/[id]/evidence` `{ note, evidenceUrl?, turnstileToken }` → `201 | 400 | 404 | 429`. Admin evidence actions write `audit_log`. `POST /api/awesome/profiles/[slug] {status}` writes the profile status + audit. The cache for that slug is invalidated (`cached` key `profile:<slug>` deleted).
 
 - [ ] **Step 1: Write failing tests:** `evidence requires note`, `evidence unknown watchlist id 404`, `evidence rate-limited after 10`, `profile toggle writes audit and invalidates cache`.
 - [ ] **Step 2: Run** `npm test`. Expected: FAIL.
@@ -206,7 +206,7 @@
 - Modify: `CLAUDE.md` (pipeline section rewritten: form → API → dispatch → Actions → admin console; list the env vars), `README.md` Contributing section template ("Submit at alt-cloud.org/submit"), `src/pages/submit/index.astro` copy
 - Delete: issue-only helpers left over (`rg -n "ISSUE_BODY|ISSUE_NUMBER|issues/new" scripts src .github` must only hit `graduation-request.yml` (bridge) and the footer `REPO_ISSUES_URL`)
 
-- [ ] **Step 1: Provision secrets:** create the GitHub OAuth app (callback `https://www.alt-cloud.org/admin/callback`), the Turnstile site, the fine-grained dispatch token and the salts. Set them on the Datum workload. Switch the prod Turso token to RW.
+- [ ] **Step 1: Provision secrets:** create the GitHub OAuth app (callback `https://www.alt-cloud.org/awesome/callback`), the Turnstile site, the fine-grained dispatch token and the salts. Set them on the Datum workload. Switch the prod Turso token to RW.
 - [ ] **Step 2: Import open issues:** a one-off `python scripts/import_to_turso.py --open-issues-only`. Each open `submission` issue becomes a batch with `source=issue-import` and status `queued` (or `evaluated` if a bot evaluation exists). The bot comments the status-page link and closes the issue with the label `migrated-to-db`.
 - [ ] **Step 3: Deploy.** End-to-end on prod:
   - a test submission reaches `evaluated` within 5 min

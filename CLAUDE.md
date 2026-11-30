@@ -12,11 +12,19 @@ For the full pipeline breakdown (submission → evaluation → PR → deploy), r
 
 ## Commands
 
+Data lives in Turso; locally it is a SQLite file (see `CONTRIBUTING.md` section 2 for the full walkthrough).
+
 ```bash
+cp .env.example .env && export $(grep -v '^#' .env | xargs)   # file:./local.db, DATA_ENV=local
+python3 scripts/db_migrate.py
+python3 scripts/import_to_turso.py --skip-submissions         # --dry-run to test in memory
+
 npm install
 npm run dev            # Astro dev server, http://localhost:4321
-npm run build          # astro build -> dist/ (postbuild rewrites relative paths for GitHub Pages)
-npm run preview
+npm run build          # astro build -> dist/ (SSR, @astrojs/node)
+bun compute/bundle.js  # dist/server/bundle.mjs (what the Datum image runs)
+bun compute/server.js  # production server, PORT env
+npm test               # vitest
 npm run check           # astro check
 npm run lint            # eslint . && astro check
 npm run lint:fix
@@ -24,10 +32,10 @@ npm run format           # prettier --write .
 npm run format:check
 ```
 
-Python (submission pipeline scripts + tests — not run in any CI workflow, run manually):
+Python (pipeline scripts + tests; CI runs pytest and npm test):
 
 ```bash
-python3 -m pip install --user --break-system-packages -r requirements-dev.txt
+python3 -m pip install --user --break-system-packages -r requirements-dev.txt pyyaml
 pytest tests/
 ruff check scripts/ tests/
 ruff format scripts/ tests/
@@ -35,12 +43,11 @@ ruff format scripts/ tests/
 
 Single test: `pytest tests/test_evaluate_submission.py::TestClassName::test_name`
 
-Regenerate derived files locally (mirrors `deploy-pages.yml`):
+Regenerate the mirrored files from the DB (what `sync-readme.yml` does):
 
 ```bash
-python scripts/parse_readme_to_json.py README.md public/clouds.json
-python scripts/generate_llms.py public/clouds.json public/
-python scripts/generate_watchlist_json.py
+python3 scripts/render_readme.py
+python3 scripts/render_watchlist.py
 ```
 
 ## Architecture

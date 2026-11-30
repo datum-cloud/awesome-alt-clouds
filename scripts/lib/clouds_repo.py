@@ -6,6 +6,7 @@ propagate as `lib.db.DbError`.
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 from lib.db import Db
 from lib.entry_format import Entry, invalid_tags
@@ -95,6 +96,25 @@ def get_cloud(
     return _hydrate(rows, _tags_for(db, rows[0]["id"]))[0]
 
 
+def url_key(url: str) -> str:
+    """Duplicate-detection key for a cloud URL: lowercase host without `www.`
+    plus the path without trailing slashes (scheme, port, query and fragment
+    ignored). `https://www.x.com/` and `http://x.com` both give `x.com`.
+
+    Same host rule as `check_duplicates.normalize_domain` (not imported from
+    there: check_duplicates imports this module), but the path is kept, since
+    two clouds can share a domain under different paths.
+    """
+    raw = url.strip().lower()
+    if "://" not in raw:
+        raw = "https://" + raw
+    parsed = urlparse(raw)
+    host = parsed.hostname or ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host + parsed.path.rstrip("/")
+
+
 def validate_new_cloud(
     db: Db,
     row: CloudRow,
@@ -116,7 +136,10 @@ def validate_new_cloud(
         raise ValueError(f"slug {slug!r} is reserved")
     if slug in claimed_slugs or db.execute("SELECT 1 AS x FROM clouds WHERE slug = ?", [slug]):
         raise ValueError(f"duplicate slug {slug!r}")
-    if row.url in claimed_urls or db.execute("SELECT 1 AS x FROM clouds WHERE url = ?", [row.url]):
+    key = url_key(row.url)
+    taken = {url_key(u) for u in claimed_urls}
+    taken.update(url_key(r["url"]) for r in db.execute("SELECT url FROM clouds"))
+    if key in taken:
         raise ValueError(f"duplicate url {row.url!r}")
     return slug
 

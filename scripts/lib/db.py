@@ -55,6 +55,8 @@ def assert_db_matches_env(url: str, data_env: str | None, org: str | None) -> No
     Turso hosts look like `<db>-<org>.turso.io`. Production must hit
     `alt-clouds-<org>.`, a preview must hit `alt-clouds-pv-`, and `file:` or
     bare paths are only allowed when `data_env` is unset, empty or `local`.
+    For production and preview the scheme must be `libsql://` or `https://`
+    (never plain `http://`) and the host must end with `.turso.io`.
     """
     env = (data_env or "").strip()
     if env in ("", "local"):
@@ -63,11 +65,17 @@ def assert_db_matches_env(url: str, data_env: str | None, org: str | None) -> No
         raise DbError(f"Unknown DATA_ENV {env!r} (expected production, preview or local)")
     if _is_local_url(url):
         raise DbError(f"DATA_ENV={env} refuses a local database URL ({url!r})")
-    host = urlparse(url).hostname or ""
+    parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("libsql", "https"):
+        raise DbError(f"DATA_ENV={env} requires a libsql:// or https:// URL, got {scheme}://")
+    host = (parsed.hostname or "").lower()
+    if not host.endswith(".turso.io"):
+        raise DbError(f"DATA_ENV={env} requires a *.turso.io database host, got {host!r}")
     if env == "production":
         if not org:
             raise DbError("DATA_ENV=production requires TURSO_ORG")
-        expected = f"alt-clouds-{org}."
+        expected = f"alt-clouds-{org.strip().lower()}."
     else:
         expected = "alt-clouds-pv-"
     if not host.startswith(expected):

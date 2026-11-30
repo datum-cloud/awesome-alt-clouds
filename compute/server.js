@@ -1,152 +1,228 @@
-// Minimal static file server for the Datum Compute unikernel image.
+// HTTP server for the Datum Compute unikernel image (Bun; no shell, no Node).
 //
-// The image holds the prebuilt Astro output (dist/) and this file, nothing else.
-// It runs under Bun (the unikernel root filesystem has no shell and no Node).
+// The image holds dist/client (static assets and prerendered pages), the Astro
+// SSR handler bundled into dist/server/bundle.mjs (compute/bundle.js), and this
+// file. Pages that read Turso (/, /list/, /<slug>/, clouds.json, llms.txt, ...)
+// are rendered by the handler at request time.
 //
 // - Listens on HOST (default "::"): Datum networks are IPv6 only, and an
-//   IPv4-only socket starts but never answers.
-// - Astro builds with `format: "directory"`, so /foo and /foo/ both map to
-//   dist/foo/index.html.
-// - Text responses (HTML, CSS, JS, JSON, ...) are compressed with brotli or gzip,
-//   whichever the client accepts. The home page is ~1.5 MB of HTML, so this
-//   matters. Compressed bodies are cached in memory: dist/ never changes while
-//   the instance runs, so each file is compressed at most once per encoding.
-// - Every response carries `Access-Control-Allow-Origin: *`, like GitHub Pages
-//   does, so clouds.json and llms.txt stay readable from other origins.
-// - No access control here: put basic auth on the load balancer instead
-//   (`datumctl alb auth set`), so Envoy checks it at the edge.
+//   IPv4-only socket starts but never answers. PORT defaults to 3000.
+// - GET/HEAD first try a file in dist/client (`format: "directory"`, so /foo and
+//   /foo/ map to foo/index.html). Everything else goes to the Astro handler
+//   (@astrojs/node `mode: "middleware"`, through node:http).
+// - Text responses are compressed with brotli or gzip, whichever the client
+//   accepts. Static bodies are compressed once and cached in memory (dist/ never
+//   changes while the instance runs). SSR bodies are compressed as a stream.
+// - Cache-Control: /_astro/* immutable; static HTML 5 min; SSR HTML 5 min plus
+//   stale-while-revalidate (endpoints set their own); SSR 404s no-store. With
+//   DATA_ENV=preview every `public` becomes `private` (previews are behind auth).
+// - Every response carries `Access-Control-Allow-Origin: *`, so clouds.json and
+//   llms.txt stay readable from other origins.
+// - A 5xx from the handler (e.g. the database is unreachable and nothing is
+//   cached yet) becomes a minimal error page; one request's failure never stops
+//   the process.
+// - No access control here: basic auth is on the load balancer
+//   (`datumctl alb auth set`), checked by Envoy at the edge.
+//
+// Runtime env: TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, DATA_ENV, TURSO_ORG. The
+// database itself is opened by src/lib/db.ts on the first query, but the
+// env/database guard (src/lib/db-guard.ts) runs here before listening: a
+// production instance pointed at a preview database (or the reverse) exits 1.
 
-import { join, normalize, extname, sep } from "node:path";
-import { brotliCompressSync, constants as zlib } from "node:zlib";
+import { createReadStream, existsSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import http from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { brotliCompressSync, gzipSync, constants as zlib } from "node:zlib";
+import {
+  BROTLI_QUALITY,
+  COMPRESSIBLE,
+  CORS_ORIGIN,
+  MIN_COMPRESS_BYTES,
+  contentTypeFor,
+  dbEnvProblem,
+  isPreviewEnv,
+  pickEncoding,
+  requestPathname,
+  staticCacheControl,
+  staticCandidates,
+  wrapDynamicResponse,
+} from "./http.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "::";
-const ROOT = join(import.meta.dir, "dist");
 
-const COMPRESSIBLE = /^(text\/|application\/(json|javascript|xml|manifest\+json)|image\/svg\+xml)/;
-const MIN_COMPRESS_BYTES = 1024;
-/** Stop caching compressed bodies past this many bytes (the rootfs is in memory). */
+// In the image this file sits next to dist/; in the repo it is compute/server.js.
+const HERE = dirname(fileURLToPath(import.meta.url));
+const APP_DIR = existsSync(join(HERE, "dist")) ? HERE : join(HERE, "..");
+const CLIENT_DIR = join(APP_DIR, "dist", "client");
+const BUNDLE = join(APP_DIR, "dist", "server", "bundle.mjs");
+const ENTRY = existsSync(BUNDLE) ? BUNDLE : join(APP_DIR, "dist", "server", "entry.mjs");
+// The guard bundled by compute/bundle.js, or the TypeScript source in the repo (Bun runs it).
+const GUARD_BUNDLE = join(APP_DIR, "dist", "server", "db-guard.mjs");
+const GUARD = existsSync(GUARD_BUNDLE) ? GUARD_BUNDLE : join(APP_DIR, "src", "lib", "db-guard.ts");
+const PREVIEW = isPreviewEnv(process.env);
+
+/** Stop caching compressed static bodies past this many bytes (the rootfs is in memory). */
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 
-const CORS = { "Access-Control-Allow-Origin": "*" };
+// Log, never exit: one bad request (or a late DB rejection) must not take the
+// instance down. Astro installs its own unhandledRejection logger as well.
+process.on("uncaughtException", (err) => console.error("[server] uncaught exception:", err));
+process.on("unhandledRejection", (err) => console.error("[server] unhandled rejection:", err));
 
-const CACHE_IMMUTABLE = "public, max-age=31536000, immutable";
-const CACHE_HTML = "public, max-age=300";
-const CACHE_OTHER = "public, max-age=3600";
-
-// --- compression -----------------------------------------------------------
-
-/** Pick "br", "gzip" or null from an Accept-Encoding header (q=0 means no). */
-function pickEncoding(header) {
-  const accepted = new Set();
-  for (const part of (header ?? "").split(",")) {
-    const [name, ...params] = part.trim().toLowerCase().split(";");
-    const q = params.map((p) => p.trim()).find((p) => p.startsWith("q="));
-    if (name && !(q && Number(q.slice(2)) === 0)) accepted.add(name);
-  }
-  if (accepted.has("br")) return "br";
-  if (accepted.has("gzip")) return "gzip";
-  return null;
+const { assertDbMatchesEnv } = await import(pathToFileURL(GUARD).href);
+const dbProblem = dbEnvProblem(process.env, assertDbMatchesEnv);
+if (dbProblem) {
+  console.error(`[server] refusing to start: ${dbProblem}`);
+  process.exit(1);
 }
 
-const compressed = new Map(); // "<encoding>:<path>" -> Promise<Uint8Array>
+const { handler } = await import(pathToFileURL(ENTRY).href);
+
+// --- static files ----------------------------------------------------------
+
+const compressed = new Map(); // "<encoding>:<path>" -> Promise<Buffer>
 let compressedBytes = 0;
 
-function compress(encoding, key, bytes) {
-  const cacheKey = `${encoding}:${key}`;
-  const hit = compressed.get(cacheKey);
+function compressStatic(encoding, path) {
+  const key = `${encoding}:${path}`;
+  const hit = compressed.get(key);
   if (hit) return hit;
-
-  const result = Promise.resolve().then(() =>
+  const result = readFile(path).then((bytes) =>
     encoding === "br"
       ? brotliCompressSync(bytes, {
-          params: { [zlib.BROTLI_PARAM_QUALITY]: 5, [zlib.BROTLI_PARAM_SIZE_HINT]: bytes.length },
+          params: {
+            [zlib.BROTLI_PARAM_QUALITY]: BROTLI_QUALITY,
+            [zlib.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+          },
         })
-      : Bun.gzipSync(bytes, { level: 6 })
+      : gzipSync(bytes, { level: 6 })
   );
   if (compressedBytes < MAX_CACHE_BYTES) {
-    compressed.set(cacheKey, result);
-    result.then((out) => {
-      compressedBytes += out.length;
-    });
+    compressed.set(key, result);
+    result.then(
+      (out) => {
+        compressedBytes += out.length;
+      },
+      () => compressed.delete(key)
+    );
   }
   return result;
 }
 
-// --- static files ----------------------------------------------------------
-
-/** Resolve a request path to a file inside ROOT, or null. */
-async function resolveFile(pathname) {
-  let decoded;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return null;
-  }
-  if (decoded.includes("\0")) return null;
-
-  const target = normalize(join(ROOT, decoded));
-  // Reject traversal outside dist/.
-  if (target !== ROOT && !target.startsWith(ROOT + sep)) return null;
-
-  const candidates = extname(target) ? [target] : [join(target, "index.html"), `${target}.html`];
-  for (const candidate of candidates) {
-    const file = Bun.file(candidate);
-    if (await file.exists()) return { file, path: candidate };
+async function findStatic(pathname) {
+  const candidates = staticCandidates(CLIENT_DIR, pathname);
+  if (!candidates) return null;
+  for (const path of candidates) {
+    try {
+      const info = await stat(path);
+      if (info.isFile()) return { path, size: info.size };
+    } catch {
+      // not there; try the next candidate
+    }
   }
   return null;
 }
 
-const server = Bun.serve({
-  port: PORT,
-  hostname: HOST,
-  async fetch(req) {
-    const url = new URL(req.url);
+async function serveStatic(req, res, pathname, { path, size }) {
+  const type = contentTypeFor(path);
+  const headers = {
+    "Access-Control-Allow-Origin": CORS_ORIGIN,
+    "Cache-Control": staticCacheControl(pathname, type, { preview: PREVIEW }),
+    "Content-Type": type,
+  };
+  const isHead = req.method === "HEAD";
 
-    if (url.pathname === "/healthz") return new Response("ok\n");
-
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { ...CORS, Allow: "GET, HEAD" },
-      });
-    }
-
-    const found = await resolveFile(url.pathname);
-    if (!found) {
-      const notFound = Bun.file(join(ROOT, "404.html"));
-      if (await notFound.exists()) {
-        return new Response(notFound, { status: 404, headers: CORS });
-      }
-      return new Response("Not Found\n", { status: 404, headers: CORS });
-    }
-
-    const { file, path } = found;
-    const type = file.type;
-    const isHtml = type.startsWith("text/html");
-    const immutable = url.pathname.startsWith("/_astro/");
-    const headers = {
-      ...CORS,
-      "Cache-Control": immutable ? CACHE_IMMUTABLE : isHtml ? CACHE_HTML : CACHE_OTHER,
-    };
-
-    const compressible = COMPRESSIBLE.test(type) && file.size >= MIN_COMPRESS_BYTES;
-    if (!compressible) {
-      return new Response(req.method === "HEAD" ? null : file, { headers });
-    }
-
+  if (COMPRESSIBLE.test(type) && size >= MIN_COMPRESS_BYTES) {
     headers.Vary = "Accept-Encoding";
-    const encoding = pickEncoding(req.headers.get("accept-encoding"));
-    if (!encoding) {
-      return new Response(req.method === "HEAD" ? null : file, { headers });
+    const encoding = pickEncoding(req.headers["accept-encoding"]);
+    if (encoding) {
+      const body = await compressStatic(encoding, path);
+      headers["Content-Encoding"] = encoding;
+      headers["Content-Length"] = String(body.length);
+      res.writeHead(200, headers);
+      res.end(isHead ? undefined : body);
+      return;
     }
+  }
 
-    const body = await compress(encoding, path, await file.bytes());
-    headers["Content-Encoding"] = encoding;
-    headers["Content-Type"] = type;
-    headers["Content-Length"] = String(body.length);
-    return new Response(req.method === "HEAD" ? null : body, { headers });
-  },
+  headers["Content-Length"] = String(size);
+  res.writeHead(200, headers);
+  if (isHead) {
+    res.end();
+    return;
+  }
+  const stream = createReadStream(path);
+  stream.on("error", (err) => res.destroy(err));
+  stream.pipe(res);
+}
+
+// --- requests --------------------------------------------------------------
+
+function sendPlain(res, status, text, extra = {}) {
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  res.writeHead(status, {
+    "Access-Control-Allow-Origin": CORS_ORIGIN,
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...extra,
+  });
+  res.end(`${text}\n`);
+}
+
+async function onRequest(req, res) {
+  const pathname = requestPathname(req.url);
+  if (pathname === null) {
+    sendPlain(res, 400, "Bad Request");
+    return;
+  }
+
+  if (pathname === "/healthz") {
+    sendPlain(res, 200, "ok");
+    return;
+  }
+
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    sendPlain(res, 405, "Method Not Allowed", { Allow: "GET, HEAD" });
+    return;
+  }
+
+  const found = await findStatic(pathname);
+  if (found) {
+    await serveStatic(req, res, pathname, found);
+    return;
+  }
+
+  wrapDynamicResponse(req, res, {
+    encoding: pickEncoding(req.headers["accept-encoding"]),
+    preview: PREVIEW,
+    onServerError: (status) => console.error(`[server] ${req.method} ${req.url} -> ${status}`),
+  });
+  // No `next`: unmatched routes render Astro's 404 page.
+  await handler(req, res);
+}
+
+const server = http.createServer((req, res) => {
+  onRequest(req, res).catch((err) => {
+    console.error(`[server] ${req.method} ${req.url} failed:`, err);
+    try {
+      sendPlain(res, 500, "Internal Server Error");
+    } catch {
+      res.destroy();
+    }
+  });
 });
 
-console.log(`Started server: http://${server.hostname}:${server.port}`);
+server.on("clientError", (_err, socket) => {
+  if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  else socket.destroy();
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`Started server: http://${HOST.includes(":") ? `[${HOST}]` : HOST}:${PORT}`);
+});

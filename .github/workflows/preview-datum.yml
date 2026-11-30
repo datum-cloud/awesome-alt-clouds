@@ -1,10 +1,13 @@
 name: Preview Datum Compute
 
 # Builds a branch and deploys it as its own unikernel workload,
-# alt-cloud-pv-<slug>, behind Basic Authentication. Re-running for the same
-# branch updates that workload and keeps its URL. If auth cannot be confirmed,
-# the workload is destroyed. Remove a preview with preview-cleanup.yml (or
-# delete the branch: preview-autoclean.yml).
+# alt-cloud-pv-<slug>, behind Basic Authentication, reading its own Turso
+# database alt-clouds-pv-<slug> (a copy of production made on the first deploy,
+# migrated with the branch's db/migrations on every run). Re-running for the
+# same branch updates that workload and keeps its URL and its data; reset_db
+# gives a fresh copy. If auth cannot be confirmed, the workload is destroyed.
+# Remove a preview (and its database) with preview-cleanup.yml (or delete the
+# branch: preview-autoclean.yml).
 # Ported from datum.net. See docs/datum-compute-previews.md.
 #
 # For now previews run only for the redesign branch, on every push to it: a push
@@ -28,6 +31,10 @@ on:
         description: Datum Compute location (one instance)
         type: string
         default: us-central-1
+      reset_db:
+        description: Destroy the preview database first and copy production again
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,6 +67,7 @@ jobs:
       packages: write
     outputs:
       workload: ${{ steps.names.outputs.workload }}
+      db: ${{ steps.names.outputs.db }}
       image: ${{ steps.names.outputs.image }}
       tag: ${{ steps.names.outputs.tag }}
     steps:
@@ -77,8 +85,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ env.PREVIEW_BRANCH }}
-          # parse_readme_to_json.py reconstructs dateAdded from `git log -p`.
-          fetch-depth: 0
           persist-credentials: false
 
       - id: names
@@ -89,16 +95,7 @@ jobs:
         run: bash "$RUNNER_TEMP/preview.sh" names >> "$GITHUB_OUTPUT"
 
       # ---- Build the site (mirrors deploy-datum.yml) ------------------------
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      - name: Regenerate clouds.json, llms*.txt and watchlist.json
-        run: |
-          python scripts/parse_readme_to_json.py README.md public/clouds.json
-          python scripts/generate_llms.py public/clouds.json public/
-          python scripts/generate_watchlist_json.py
-
+      # Data is read from Turso at request time, so the build needs no database.
       - uses: actions/setup-node@v7
         with:
           node-version: "26.13.0"
@@ -108,6 +105,15 @@ jobs:
 
       - name: Build Astro site
         run: npm run build
+
+      # Same Bun as Dockerfile.datum. Folds the SSR handler and its npm packages
+      # into dist/server/bundle.mjs, so the image needs no node_modules.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Bundle the SSR server
+        run: bun compute/bundle.js
 
       # ---- Package and push --------------------------------------------------
       # `datumctl compute build` runs locally and needs no Datum login.
@@ -144,15 +150,88 @@ jobs:
           IMAGE: ${{ steps.names.outputs.image }}
           VERSION: ${{ steps.names.outputs.tag }}
         run: |
-          # Uses Dockerfile.datum (found in the context) and the prebuilt dist/.
+          # Uses Dockerfile.datum (found in the context), the prebuilt dist/client
+          # and dist/server/bundle.mjs.
           datumctl compute build --analyze \
             --buildkit-host docker-container://buildx_buildkit_dc0 \
             --build-arg "VERSION=${VERSION}" \
             --push --output "$IMAGE" .
           docker logout ghcr.io
 
-  deploy:
+  # Creates (or reuses) alt-clouds-pv-<slug> and applies the branch's
+  # migrations to it. TURSO_API_TOKEN (platform token: it can create and destroy
+  # any database in the organization) is used only in steps that run the pinned
+  # Turso CLI from the workflow ref, all before the branch's code is checked out;
+  # the migration step gets a one-day token for this database only.
+  database:
     needs: build
+    if: github.repository == 'datum-cloud/awesome-alt-clouds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: datum-compute-preview
+    permissions:
+      contents: read
+    env:
+      PREVIEW_WORKLOAD: ${{ needs.build.outputs.workload }}
+      PREVIEW_DB: ${{ needs.build.outputs.db }}
+      TURSO_ORG: ${{ vars.TURSO_ORG }}
+    steps:
+      - name: Checkout the workflow
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check names and install the Turso CLI
+        run: |
+          bash .github/scripts/preview.sh self-test
+          [ -n "$TURSO_ORG" ] || { echo "::error::the TURSO_ORG variable is not set"; exit 1; }
+          cp .github/scripts/preview.sh "$RUNNER_TEMP/preview.sh"
+          bash "$RUNNER_TEMP/preview.sh" install-turso
+
+      - name: Create or reset the preview database
+        env:
+          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          PREVIEW_RESET_DB: ${{ inputs.reset_db && 'true' || 'false' }}
+        run: bash "$RUNNER_TEMP/preview.sh" db-ensure
+
+      - id: migrate-token
+        name: Mint a one-day migration token
+        env:
+          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          PREVIEW_DB_TOKEN_DAYS: "1"
+        run: |
+          token="$(bash "$RUNNER_TEMP/preview.sh" db-token)"
+          url="$(bash "$RUNNER_TEMP/preview.sh" db-url)"
+          echo "token=${token}" >> "$GITHUB_OUTPUT"
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+          # The CLI keeps its settings here; the branch's code runs next.
+          rm -rf "$HOME/.config/turso" "$RUNNER_TEMP/turso-bin"
+
+      - name: Checkout the preview branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PREVIEW_BRANCH }}
+          path: branch
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      # The branch's runner and migrations, so a preview can test a schema
+      # change before it reaches production.
+      - name: Apply the branch's migrations
+        working-directory: branch
+        env:
+          TURSO_DATABASE_URL: ${{ steps.migrate-token.outputs.url }}
+          TURSO_AUTH_TOKEN: ${{ steps.migrate-token.outputs.token }}
+          DATA_ENV: preview
+        run: |
+          pip install --quiet requests
+          python scripts/db_migrate.py
+
+  deploy:
+    needs: [build, database]
     if: github.repository == 'datum-cloud/awesome-alt-clouds'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -163,6 +242,8 @@ jobs:
       DATUM_PROJECT: ${{ inputs.project || vars.DATUM_PROJECT || 'datum-cloud' }}
       LOCATION: ${{ inputs.location || 'us-central-1' }}
       PREVIEW_WORKLOAD: ${{ needs.build.outputs.workload }}
+      PREVIEW_DB: ${{ needs.build.outputs.db }}
+      TURSO_ORG: ${{ vars.TURSO_ORG }}
     steps:
       - name: Checkout the workflow
         uses: actions/checkout@v7
@@ -176,6 +257,7 @@ jobs:
         run: |
           bash .github/scripts/preview.sh self-test
           bash .github/scripts/preview.sh credentials-check
+          bash .github/scripts/preview.sh install-turso
 
       - name: Check the image is public
         env:
@@ -213,11 +295,17 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}
           PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
+          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
         run: |
           # Without this, a failed deploy is hidden by tee.
           set -o pipefail
+          # A fresh 30-day token for this preview's database only (masked by
+          # preview.sh); every deploy mints a new one.
+          db_url="$(bash .github/scripts/preview.sh db-url)"
+          db_token="$(bash .github/scripts/preview.sh db-token)"
           # Same runtime and server as deploy-datum.yml (HOST=:: and PORT=3000
           # are set in Dockerfile.datum); one instance in one location.
+          # DATA_ENV=preview makes the server refuse any database but alt-clouds-pv-*.
           datumctl compute deploy "$PREVIEW_WORKLOAD" \
             --project "$DATUM_PROJECT" \
             --image "$IMAGE" \
@@ -225,6 +313,10 @@ jobs:
             --min 1 \
             --http-port "$HTTP_PORT" \
             --runtime-class unikernel \
+            --env "TURSO_DATABASE_URL=${db_url}" \
+            --env "TURSO_AUTH_TOKEN=${db_token}" \
+            --env "DATA_ENV=preview" \
+            --env "TURSO_ORG=${TURSO_ORG}" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
           bash .github/scripts/preview.sh auth
           url="$(bin/deploy-url "$RUNNER_TEMP/deploy.log")"
@@ -264,6 +356,7 @@ jobs:
             echo "- Branch: \`${PREVIEW_BRANCH}\`"
             echo "- Project: \`${DATUM_PROJECT}\`"
             echo "- Workload: \`${PREVIEW_WORKLOAD:-none}\` (unikernel)"
+            echo "- Database: \`${PREVIEW_DB:-none}\` (Turso)"
             echo "- Image: \`${IMAGE:-none}\`"
             if [ "$OUTCOME" = success ]; then
               echo "- URL: ${URL:-none} (Basic Authentication)"

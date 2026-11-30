@@ -80,8 +80,13 @@ def test_parse_readme_output_is_json_serializable(tmp_path):
 
 
 def _git(repo, *args, date=None):
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-           "GIT_COMMITTER_EMAIL": "t@t"}
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
     if date:
         env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = date
     subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
@@ -427,3 +432,94 @@ def test_main_reports_errors_non_zero(monkeypatch, capsys):
 def test_main_requires_token_for_submissions(monkeypatch):
     _clear_env(monkeypatch, "GH_TOKEN", "GITHUB_TOKEN")
     assert imp.main(["--dry-run"]) == 2
+
+
+# --- dateAdded safety and --dry-run isolation (final review #8, #9) ----------
+
+
+def test_build_date_added_map_relative_path_from_another_cwd(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    readme = repo / "README.md"
+    readme.write_text("## Workload Clouds\n\n* 🟢 [A](https://a.io/) - One.\n")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-q", "-m", "a", date="2025-01-02T12:00:00")
+    monkeypatch.chdir(tmp_path)  # README path relative to the process cwd, not the repo
+    assert imp._build_date_added_map("repo/README.md") == {"https://a.io/": "2025-01-02"}
+
+
+def _undated_readme(tmp_path):
+    readme = tmp_path / "README.md"
+    shutil.copy(IMPORT / "README.md", readme)  # outside any git repo: no dates at all
+    return readme
+
+
+def test_import_clouds_warns_loudly_when_dates_are_missing(db, tmp_path, capsys):
+    assert imp.import_clouds(db, _undated_readme(tmp_path)) == 9
+    err = capsys.readouterr().err
+    assert "WARNING" in err
+    assert "9 of 9 entries have no dateAdded" in err
+
+
+def test_import_clouds_require_dates_fails_and_writes_nothing(db, tmp_path):
+    with pytest.raises(ValueError, match="dateAdded"):
+        imp.import_clouds(db, _undated_readme(tmp_path), require_dates=True)
+    assert _count(db, "clouds") == 0
+
+
+def test_date_warnings_flags_a_shallow_clone(monkeypatch, tmp_path):
+    monkeypatch.setattr(imp, "_is_shallow_clone", lambda path: True)
+    entries = [{"name": "A", "dateAdded": "2025-01-01"}]
+    assert any("shallow" in w for w in imp.date_warnings(str(tmp_path / "README.md"), entries))
+
+
+def test_date_warnings_quiet_when_dates_present(monkeypatch, tmp_path):
+    monkeypatch.setattr(imp, "_is_shallow_clone", lambda path: False)
+    entries = [{"name": f"E{i}", "dateAdded": "2025-01-01"} for i in range(20)]
+    entries.append({"name": "New"})  # 1 of 21 undated (< 5%): fine
+    assert imp.date_warnings(str(tmp_path / "README.md"), entries) == []
+
+
+def test_main_require_dates_flag(monkeypatch, tmp_path, capsys):
+    _clear_env(monkeypatch, *ENV_VARS)
+    argv = [
+        "--dry-run",
+        "--skip-submissions",
+        "--require-dates",
+        "--readme",
+        str(_undated_readme(tmp_path)),
+        "--profiles-dir",
+        str(PROFILES),
+        "--watchlist",
+        str(IMPORT / "WATCHLIST.md"),
+    ]
+    assert imp.main(argv) == 1
+    assert "dateAdded" in capsys.readouterr().out
+
+
+def test_main_dry_run_ignores_data_env(monkeypatch, capsys):
+    monkeypatch.setenv("DATA_ENV", "production")
+    monkeypatch.setenv("TURSO_ORG", "datum")
+    monkeypatch.setenv("TURSO_DATABASE_URL", "libsql://alt-clouds-datum.turso.io")
+    monkeypatch.setenv("TURSO_AUTH_TOKEN", "x")
+
+    def no_network(*a, **kw):
+        raise AssertionError("--dry-run must not reach Turso")
+
+    monkeypatch.setattr("lib.db.requests.post", no_network)
+    code = imp.main(
+        [
+            "--dry-run",
+            "--skip-submissions",
+            "--readme",
+            str(IMPORT / "README.md"),
+            "--profiles-dir",
+            str(PROFILES),
+            "--watchlist",
+            str(IMPORT / "WATCHLIST.md"),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert out.strip() == "clouds=9 profiles=9 watchlist=2"

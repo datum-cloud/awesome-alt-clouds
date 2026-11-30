@@ -27,6 +27,10 @@ DATA_FILE = "graduation_data.json"
 ERROR_FILE = "approval_error.md"
 
 
+class WrittenButUnreadable(Exception):
+    """The graduation was committed, but reading the row back failed."""
+
+
 def approve_graduation(
     db: Db, *, name: str, score: int, tags: list[str], category: str | None
 ) -> CloudRow:
@@ -35,6 +39,7 @@ def approve_graduation(
 
     Raises ValueError if there is no such cloud, it is not unverified, or the new
     values are invalid (the database is left untouched). DbError propagates.
+    A failure to read the row back after the write raises WrittenButUnreadable.
     """
     cloud = get_cloud(db, name=name)
     if cloud is None:
@@ -49,7 +54,13 @@ def approve_graduation(
         category=category or cloud.category,
     )
     update_cloud(db, updated)
-    return get_cloud(db, name=name)
+    try:
+        row = get_cloud(db, name=name)
+    except DbError as exc:
+        raise WrittenButUnreadable(str(exc)) from exc
+    if row is None:
+        raise WrittenButUnreadable(f"no cloud named {name!r} after the update")
+    return row
 
 
 def _write_output(key: str, value: str) -> None:
@@ -61,14 +72,20 @@ def _write_output(key: str, value: str) -> None:
         print(f"GITHUB_OUTPUT not set; {key}={value}")
 
 
-def _fail(name: str, reason: str) -> int:
-    with open(ERROR_FILE, "w", encoding="utf-8") as f:
-        f.write(
-            "## Graduation failed\n\n"
-            f"Could not graduate **{name}**: {reason}\n\n"
+def _fail(name: str, reason: str, *, written: bool = False) -> int:
+    if written:
+        outcome = (
+            "The graduation **was written** to the database, but reading it back "
+            "failed. Check the entry; running `/approve-graduation` again is safe "
+            "(a re-run after a successful graduation does nothing).\n"
+        )
+    else:
+        outcome = (
             "Nothing was written to the database. Fix the problem and run "
             "`/approve-graduation` again.\n"
         )
+    with open(ERROR_FILE, "w", encoding="utf-8") as f:
+        f.write(f"## Graduation failed\n\nCould not graduate **{name}**: {reason}\n\n{outcome}")
     print(f"ERROR: {name}: {reason}", file=sys.stderr)
     return 1
 
@@ -80,9 +97,19 @@ def main() -> int:
     except FileNotFoundError:
         print(f"No {DATA_FILE} found, nothing to graduate")
         return 0
+    except (OSError, ValueError) as exc:
+        return _fail("(unknown)", f"could not read {DATA_FILE}: {exc}")
 
-    name = data["name"]
+    name = "(unknown)"
     try:
+        if not isinstance(data, dict):
+            raise ValueError(f"{DATA_FILE} must hold a JSON object")
+        if not data.get("name"):
+            raise ValueError(f"{DATA_FILE} has no name")
+        name = str(data["name"])
+        score = int(data["score"])
+        tags = list(data.get("tags") or [])
+        category = data.get("new_category")
         db = connect()
         current = get_cloud(db, name=name)
         if current is not None and not current.unverified:
@@ -90,15 +117,11 @@ def main() -> int:
             print(f"{name} is already graduated, nothing to do")
             _write_output("graduated_name", current.name)
             return 0
-        cloud = approve_graduation(
-            db,
-            name=name,
-            score=int(data["score"]),
-            tags=list(data.get("tags") or []),
-            category=data.get("new_category"),
-        )
-    except (ValueError, DbError, KeyError) as exc:
-        return _fail(str(name), str(exc))
+        cloud = approve_graduation(db, name=name, score=score, tags=tags, category=category)
+    except WrittenButUnreadable as exc:
+        return _fail(name, str(exc), written=True)
+    except (ValueError, TypeError, DbError, KeyError) as exc:
+        return _fail(name, str(exc))
 
     print(f"Graduated {cloud.name} ({cloud.category}, {cloud.score}/3)")
     _write_output("graduated_name", cloud.name.replace("\n", " "))

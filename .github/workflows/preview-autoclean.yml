@@ -1,6 +1,6 @@
 name: Preview Datum Compute autoclean
 
-# Removes the preview of a branch when the branch is deleted (for example after
+# Removes the preview of a branch (workload and Turso database) when the branch is deleted (for example after
 # a merged PR). Deploying a preview stays manual (preview-datum.yml). Cleanup is
 # safe to run for a branch that never had a preview. `delete` runs the workflow
 # from the default branch, so this file has to be on main before it triggers.
@@ -73,3 +73,14 @@ jobs:
         run: |
           bash .github/scripts/preview.sh cleanup
           echo "Preview of \`${PREVIEW_BRANCH}\` removed (or there was none)." >> "$GITHUB_STEP_SUMMARY"
+
+      # alt-clouds-pv-<slug>, named by the same preview.sh helper as the
+      # workload. Never fails the run (a branch may never have had a database).
+      - name: Destroy the preview database
+        env:
+          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+        run: |
+          bash .github/scripts/preview.sh install-turso
+          bash .github/scripts/preview.sh db-destroy
+          echo "Preview database of \`${PREVIEW_BRANCH}\` removed (or there was none)." >> "$GITHUB_STEP_SUMMARY"

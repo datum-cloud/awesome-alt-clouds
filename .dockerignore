@@ -1,5 +1,8 @@
-# The image only needs the prebuilt site and the static server.
+# The image only needs the prebuilt site, the bundled SSR handler and the server.
 # Everything else (node_modules alone is hundreds of MB) stays out of the context.
 *
-!dist
+!dist/client
+!dist/server/bundle.mjs
+!dist/server/db-guard.mjs
 !compute/server.js
+!compute/http.js

@@ -1,19 +1,23 @@
 name: Deploy Datum Compute
 
-# Builds the Astro site, packages it as a unikernel image (Dockerfile.datum) and
-# rolls it out to the awesome-alt-clouds-uk workload in the datum-cloud project
-# on Datum Compute, on the unikernel runtime.
+# Builds the Astro site (SSR), bundles the server, packages it as a unikernel
+# image (Dockerfile.datum) and rolls it out to the awesome-alt-clouds-uk workload
+# in the datum-cloud project on Datum Compute, on the unikernel runtime. Pages
+# read the production Turso database (alt-clouds) at request time with a
+# read-only token; the workflow never writes to it.
 #
-# Runs next to deploy-pages.yml, on the same triggers (a push to main or a v* tag),
-# as a separate workflow: the two builds do not depend on each other, so a failure
-# here never blocks GitHub Pages and the reverse. It also does not manage DNS: the
-# workload answers on its generated *.datumproxy.net URL.
+# Runs on a push to main or a v* tag. Pushes that only touch README.md or
+# WATCHLIST.md are skipped: those files are rendered from Turso by sync-readme.yml
+# and the live site reads the database, so a re-deploy would change nothing.
+# (The old GitHub Pages workflow was removed; to roll back, dispatch deploy-pages.yml from the pre-cutover tag.)
+# It does not manage DNS: the workload answers on its generated *.datumproxy.net URL.
 # It can also be run by hand from the Actions tab.
 # See docs/datum-compute.md.
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore: [README.md, WATCHLIST.md]
   workflow_dispatch:
     inputs:
       project:
@@ -51,9 +55,6 @@ jobs:
       DATUM_PROJECT: ${{ inputs.project || vars.DATUM_PROJECT || 'datum-cloud' }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          # parse_readme_to_json.py reconstructs dateAdded from `git log -p`.
-          fetch-depth: 0
 
       - id: ref
         name: Name the image
@@ -65,17 +66,23 @@ jobs:
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "image=${IMAGE_REPO}:${tag}" >> "$GITHUB_OUTPUT"
 
-      # ---- Build the site (mirrors deploy-pages.yml) ----------------------
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.15"
-
-      - name: Regenerate clouds.json, llms*.txt and watchlist.json
+      # Fails before anything is built if the runtime settings are missing.
+      - name: Check the Turso settings
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN_RO: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
-          python scripts/parse_readme_to_json.py README.md public/clouds.json
-          python scripts/generate_llms.py public/clouds.json public/
-          python scripts/generate_watchlist_json.py
+          [ -n "$TURSO_ORG" ] || { echo "::error::the TURSO_ORG variable is not set"; exit 1; }
+          [ -n "$TURSO_AUTH_TOKEN_RO" ] || { echo "::error::the TURSO_AUTH_TOKEN_RO secret is not set"; exit 1; }
+          # Same rule as src/lib/db-guard.ts with DATA_ENV=production (the server re-checks it).
+          case "$TURSO_DATABASE_URL" in
+            libsql://alt-clouds-"$TURSO_ORG".* | https://alt-clouds-"$TURSO_ORG".*) ;;
+            *) echo "::error::TURSO_DATABASE_URL must point at alt-clouds-${TURSO_ORG}.<host>"; exit 1 ;;
+          esac
 
+      # ---- Build the site --------------------------------------------------
+      # Data is read from Turso at request time, so the build needs no database.
       - uses: actions/setup-node@v7
         with:
           node-version: "26.13.1"
@@ -85,6 +92,15 @@ jobs:
 
       - name: Build Astro site
         run: npm run build
+
+      # Same Bun as Dockerfile.datum. Folds the SSR handler and its npm packages
+      # into dist/server/bundle.mjs, so the image needs no node_modules.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Bundle the SSR server
+        run: bun compute/bundle.js
 
       # ---- Package and deploy ---------------------------------------------
       - name: Install datumctl
@@ -127,7 +143,8 @@ jobs:
           IMAGE: ${{ steps.ref.outputs.image }}
           VERSION: ${{ steps.ref.outputs.tag }}
         run: |
-          # Uses Dockerfile.datum (found in the context) and the prebuilt dist/.
+          # Uses Dockerfile.datum (found in the context), the prebuilt dist/client
+          # and dist/server/bundle.mjs.
           datumctl compute build --analyze \
             --buildkit-host docker-container://buildx_buildkit_dc0 \
             --build-arg "VERSION=${VERSION}" \
@@ -150,11 +167,18 @@ jobs:
         env:
           IMAGE: ${{ steps.ref.outputs.image }}
           LOCATION: ${{ inputs.location || 'us-central-1,us-east-1' }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN_RO: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
-          # The static server defaults to HOST=:: (Datum networks are IPv6 only)
-          # and PORT=3000. Access control (basic auth) belongs on the load
-          # balancer, not in this workload. --min is per location, so two
-          # locations with --min 1 give two instances in total.
+          set -o pipefail
+          echo "::add-mask::${TURSO_AUTH_TOKEN_RO}"
+          # The server defaults to HOST=:: (Datum networks are IPv6 only) and
+          # PORT=3000. Access control (basic auth) belongs on the load balancer,
+          # not in this workload. --min is per location, so two locations with
+          # --min 1 give two instances in total. The workload gets the
+          # READ-ONLY token; DATA_ENV=production makes the server refuse any
+          # database but alt-clouds-<org>.
           datumctl compute deploy "$WORKLOAD" \
             --project "$DATUM_PROJECT" \
             --image "$IMAGE" \
@@ -162,6 +186,10 @@ jobs:
             --min 1 \
             --http-port "$HTTP_PORT" \
             --runtime-class unikernel \
+            --env "TURSO_DATABASE_URL=${TURSO_DATABASE_URL}" \
+            --env "TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN_RO}" \
+            --env "DATA_ENV=production" \
+            --env "TURSO_ORG=${TURSO_ORG}" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
           url="$(bin/deploy-url "$RUNNER_TEMP/deploy.log")"
           echo "url=${url}" >> "$GITHUB_OUTPUT"
@@ -207,12 +235,13 @@ jobs:
             echo "::error::$URL returned 200 only $ok times in 20 attempts"
             exit 1
           fi
-          for path in /llms.txt /clouds.json /robots.txt /categories/ai-inference-model-apis/; do
+          # Prerendered (/robots.txt) and database-backed (the rest) routes.
+          for path in /llms.txt /clouds.json /watchlist.json /robots.txt /list/ /categories/workload-clouds/; do
             code="$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$URL$path" || true)"
             echo "GET $path -> $code"
             [ "$code" = 200 ] || { echo "::error::$URL$path returned $code"; exit 1; }
           done
-          # The home page is ~1.5 MB of HTML, so it must be served compressed.
+          # SSR HTML (/list/ is ~1.3 MB) must be served compressed.
           enc="$(curl -s -m 30 -H 'Accept-Encoding: br, gzip' -D - -o /dev/null "$URL/" |
             tr -d '\r' | sed -n 's/^[Cc]ontent-[Ee]ncoding: //p')"
           echo "GET / content-encoding -> ${enc:-none}"

@@ -51,15 +51,55 @@ To request a re-check, open an issue titled `[Graduation] <Service Name>` (the A
 
 ## 2. Working on the website
 
-The site is an [Astro](https://astro.build) static site with Tailwind CSS v4, hosted on GitHub Pages.
+The site is an [Astro](https://astro.build) SSR app (`@astrojs/node`) with Tailwind CSS v4. It reads all cloud data from a [Turso](https://turso.tech) (libSQL) database at request time and is served from Datum Compute. Locally the database is a plain SQLite file, so you need no Turso account.
+
+Requirements: Node 26 and npm. Python 3 for the data scripts. [Bun](https://bun.sh) 1.4.5 is only needed to run the production server locally (step 4).
+
+### 1. Install
 
 ```bash
 npm install
-npm run dev            # local server at http://localhost:4321
-npm run build          # outputs dist/
+python3 -m pip install --user --break-system-packages -r requirements-dev.txt pyyaml
+```
+
+### 2. Create and fill a local database
+
+```bash
+cp .env.example .env                   # TURSO_DATABASE_URL=file:./local.db, DATA_ENV=local
+export $(grep -v '^#' .env | xargs)
+
+python3 scripts/db_migrate.py                           # create the schema in local.db
+python3 scripts/import_to_turso.py --skip-submissions   # load README.md, MDX profiles, WATCHLIST.md
+```
+
+`--dry-run` imports into an in-memory database instead, to check the import without touching `local.db`. `file:` URLs are only accepted when `DATA_ENV` is unset or `local`. Delete `local.db` to start over. Any SQLite tool (`sqlite3`, `sqlite_web`, DB Browser for SQLite) can open it.
+
+### 3. Run the site
+
+```bash
+npm run dev            # http://localhost:4321
+```
+
+The data layer caches for 60 s, so a manual edit to `local.db` can take up to a minute to show up.
+
+### 4. Try the production build (optional)
+
+```bash
+npm run build
+bun compute/bundle.js                   # dist/server/bundle.mjs, no node_modules needed
+PORT=4398 bun compute/server.js         # then: curl localhost:4398/healthz
+```
+
+### Checks
+
+```bash
+pytest tests/          # Python: pipeline, DB layer, renderers
+npm test               # vitest: TS data layer, llms.txt, sanitizer
 npm run lint           # ESLint + astro check
 npm run format:check   # Prettier
 ```
+
+Check that `README.md` / `WATCHLIST.md` still match the database with `python3 scripts/render_readme.py && python3 scripts/render_watchlist.py`, then `git diff --stat README.md WATCHLIST.md` (it should be empty).
 
 Open the repo in VS Code/Cursor and install the recommended extensions (`.vscode/extensions.json`) for Astro, ESLint, Tailwind, and Ruff.
 
@@ -67,9 +107,9 @@ Layout:
 
 - `src/pages/` — routes (`index.astro` for the homepage, `submit/index.astro` for the form)
 - `src/layouts/Base.astro` — shared `<head>`, SEO meta, JSON-LD, Fathom
-- `src/lib/clouds.ts` — typed accessor for `public/clouds.json`
+- `src/lib/data/` — Turso-backed data layer (`clouds.ts`, `profiles.ts`, `watchlist.ts`, 60 s cache); `src/lib/db.ts` is the client + env guard
 - `src/styles/global.css` — Tailwind + design tokens (`@theme`)
-- `public/` — static assets served as-is (`clouds.json`, `llms.txt`, `CNAME`, images)
+- `public/` — static assets served as-is (fonts, images). `clouds.json`, `llms*.txt`, `watchlist.json` and the sitemap are SSR endpoints under `src/pages/`
 
 See `.cursor/rules/docs-frontend.mdc` for conventions and URL stability rules.
 

@@ -9,8 +9,8 @@
 
 ## Data
 
-- [clouds.json](https://www.alt-cloud.org/clouds.json): Machine-readable JSON file with all 25+ entries including name, URL, description, score (2 or 3), categories, and dateAdded. Updated automatically on each PR merge.
-- [README (Awesome List)](https://raw.githubusercontent.com/datum-cloud/awesome-alt-clouds/main/README.md): Canonical markdown source of the directory, organized by category with scoring badges. Hosted on GitHub.
+- [clouds.json](https://www.alt-cloud.org/clouds.json): Machine-readable JSON file with all 25+ entries including name, URL, description, score (2 or 3), categories, and dateAdded. Served live from the directory database.
+- [README (Awesome List)](https://raw.githubusercontent.com/datum-cloud/awesome-alt-clouds/main/README.md): Markdown rendering of the directory (generated from the database), organized by category with scoring badges. Hosted on GitHub.
 - [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Source repository. Contains submission workflows, evaluation scripts, and contribution guidelines.
 
 ## Key Facts

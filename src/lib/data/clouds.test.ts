@@ -3,6 +3,7 @@ import { withSlugs } from "../clouds";
 import { assertDbMatchesEnv, getDb, resetDb } from "../db";
 import { clearCache } from "./cache";
 import { getCloudBySlug, getClouds, loadClouds } from "./clouds";
+import { getProfile } from "./profiles";
 import { createTestDb, type TestDb } from "./test-db";
 import { getWatchlist } from "./watchlist";
 
@@ -16,6 +17,14 @@ describe("assertDbMatchesEnv / getDb refuses env/db mismatch", () => {
     ["preview", "libsql://alt-clouds-pv-x-datum.turso.io", true],
     ["production", "libsql://alt-clouds-datum.turso.io", true],
     ["production", "libsql://alt-clouds-other.turso.io", false],
+    ["production", "http://alt-clouds-datum.turso.io", false],
+    ["production", "ws://alt-clouds-datum.turso.io", false],
+    ["production", "https://alt-clouds-datum.turso.io", true],
+    ["production", "LIBSQL://ALT-CLOUDS-DATUM.TURSO.IO", true],
+    ["production", "libsql://alt-clouds-datum.evil.example", false],
+    ["preview", "libsql://alt-clouds-pv-x-datum.turso.io.evil.example", false],
+    ["preview", "http://alt-clouds-pv-x-datum.turso.io", false],
+    ["preview", "https://alt-clouds-pv-x-datum.turso.io", true],
     ["preview", "file:x.db", false],
     ["bogus", "file:x.db", false],
     ["local", "file:x.db", true],
@@ -26,6 +35,12 @@ describe("assertDbMatchesEnv / getDb refuses env/db mismatch", () => {
   it.each(cases)("DATA_ENV=%s url=%s ok=%s", (dataEnv, url, ok) => {
     if (ok) expect(() => assertDbMatchesEnv(url, dataEnv, "datum")).not.toThrow();
     else expect(() => assertDbMatchesEnv(url, dataEnv, "datum")).toThrow();
+  });
+
+  it("org is case-insensitive", () => {
+    expect(() =>
+      assertDbMatchesEnv("libsql://alt-clouds-datum.turso.io", "production", "Datum")
+    ).not.toThrow();
   });
 
   it("production requires an org", () => {
@@ -197,6 +212,30 @@ describe("getClouds", () => {
     await expect(loadClouds(db.client)).rejects.toThrow(/reserved/);
   });
 
+  it("uses the DB slug, so a renamed cloud keeps its slug and profile", async () => {
+    // Python's update_cloud keeps the old slug on a rename; profiles join on clouds.slug.
+    await db.client.batch(
+      [
+        {
+          sql: `INSERT INTO clouds (id, slug, name, url, description, score, category)
+                VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          args: [7, "old-name", "Brand New Name", "https://n.example", "x", 3, "Workload Clouds"],
+        },
+        {
+          sql: `INSERT INTO profiles (cloud_id, status, regions, services, socials, body_md)
+                VALUES (?, 'reviewed', '[]', '[]', '{}', '')`,
+          args: [7],
+        },
+      ],
+      "write"
+    );
+    const clouds = await getClouds();
+    expect(clouds.map((c) => c.slug)).toEqual(["old-name"]);
+    expect((await getCloudBySlug("old-name"))?.name).toBe("Brand New Name");
+    expect(await getCloudBySlug("brand-new-name")).toBeUndefined();
+    expect((await getProfile("old-name"))?.id).toBe("old-name");
+  });
+
   it("getWatchlist maps rows in id order", async () => {
     await db.client.execute({
       sql: `INSERT INTO watchlist (name, url, category, date_added, reason_not_qualifying, criteria_need, last_reviewed)
@@ -227,6 +266,18 @@ describe("getClouds", () => {
 
 describe("withSlugs", () => {
   const base = { url: "u", description: "d", score: 3 as const, categories: ["Workload Clouds"] };
+  it("prefers a given slug and validates it", () => {
+    expect(withSlugs([{ ...base, name: "New", slug: "old" }])[0].slug).toBe("old");
+    expect(() => withSlugs([{ ...base, name: "X", slug: "healthz" }])).toThrow(/reserved/);
+    expect(() => withSlugs([{ ...base, name: "X", slug: "" }])).toThrow(/empty/);
+    expect(() =>
+      withSlugs([
+        { ...base, name: "A", slug: "same" },
+        { ...base, name: "B", slug: "same" },
+      ])
+    ).toThrow(/collision/);
+  });
+
   it("throws on empty slug and on collision", () => {
     expect(() => withSlugs([{ ...base, name: "!!!" }])).toThrow(/empty/);
     expect(() =>

@@ -54,7 +54,7 @@ jobs:
       - name: Render README.md and WATCHLIST.md from Turso
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
           DATA_ENV: production
           TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
           DATA_ENV: production
           TURSO_ORG: ${{ vars.TURSO_ORG }}
           # Untrusted text: only ever read through the environment, never inlined.

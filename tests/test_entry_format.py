@@ -4,7 +4,14 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from lib import taxonomy
-from lib.entry_format import Entry, format_entry, invalid_tags, parse_entry
+from lib.entry_format import (
+    Entry,
+    badge_for,
+    badge_for_score,
+    format_entry,
+    invalid_tags,
+    parse_entry,
+)
 
 
 class TestParseEntry:
@@ -76,3 +83,20 @@ class TestTaxonomy:
         assert len(taxonomy.LEGACY_CATEGORY_MAP) == 24
         for target in taxonomy.LEGACY_CATEGORY_MAP.values():
             assert target is None or target in taxonomy.CATEGORIES
+
+
+class TestBadgeFor:
+    """Moved from the retired tests/test_readme_entries.py with the helpers."""
+
+    def test_three_of_three_is_green(self):
+        assert badge_for_score(3) == "🟢"
+
+    def test_two_of_three_is_yellow(self):
+        assert badge_for_score(2) == "🟡"
+
+    def test_below_two_is_yellow(self):
+        assert badge_for_score(1) == "🟡"
+
+    def test_unverified_adds_blue(self):
+        assert badge_for(3) == "🟢"
+        assert badge_for(2, unverified=True) == "🟡🔵"

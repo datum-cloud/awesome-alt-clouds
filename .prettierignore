@@ -8,3 +8,5 @@ docs
 /data/**
 /.github/**
 /analysis/**
+# Parser fixtures: exact bytes matter
+/tests/fixtures/**
