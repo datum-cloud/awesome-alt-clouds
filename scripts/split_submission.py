@@ -6,7 +6,8 @@ When a submission contains more than one URL, this script:
   1. Creates one child issue per URL (labeled 'submission')
   2. Evaluates each URL inline (runs evaluate_submission.py)
   3. Posts evaluation results as a comment on the child issue
-  4. Creates a PR for any service that passes (score >= 2)
+  4. Labels any service that passes (score >= 2) `ready-to-approve`; a maintainer
+     then comments `/approve` on the child issue to publish it
   5. Converts the parent issue to a tracking issue
 
 Environment variables required:
@@ -17,6 +18,7 @@ Environment variables required:
   LLM_PROVIDER      - "claude" (default) or "qwen" for evaluate_submission.py
   ANTHROPIC_API_KEY - Claude API key for evaluate_submission.py (claude provider)
   QWEN_BASE_URL     - Qwen endpoint for evaluate_submission.py (qwen provider)
+  TURSO_DATABASE_URL / TURSO_AUTH_TOKEN - where evaluate_submission.py records evaluations
 """
 
 import json
@@ -117,7 +119,7 @@ CHILD_BODY_TEMPLATE = """\
 Split from multi-service submission #{parent_number}.
 
 ---
-*This issue was automatically created via the submission form. A GitHub Action will evaluate each service and use AI to generate name, description, and category. Services that pass (2/3 or 3/3 criteria) will be added to a PR.*"""
+*This issue was automatically created via the submission form. A GitHub Action will evaluate each service and use AI to generate name, description, and category. Services that pass (2/3 or 3/3 criteria) wait for a maintainer to comment `/approve` before they are published.*"""
 
 
 def create_child_issue(parent_number: int, url: str, submitter: str, submitted: str, repo: str) -> tuple[int, str] | tuple[None, None]:
@@ -193,24 +195,6 @@ def evaluate_url(url: str, child_number: int) -> tuple[int, str, dict | None]:
 
 
 # ---------------------------------------------------------------------------
-# PR creation
-# ---------------------------------------------------------------------------
-
-def create_pr(child_number: int, submission_data: dict) -> bool:
-    """Write submission_data.json with the child issue number and create the PR."""
-    # Ensure issue_number points to the child
-    submission_data['issue_number'] = child_number
-
-    with open('submission_data.json', 'w') as f:
-        json.dump(submission_data, f, indent=2)
-
-    result = run_script('scripts/create_submission_pr.py', {
-        'ISSUE_NUMBER': str(child_number),
-    })
-    return result.returncode == 0
-
-
-# ---------------------------------------------------------------------------
 # Issue management helpers
 # ---------------------------------------------------------------------------
 
@@ -222,6 +206,28 @@ def post_comment(issue_number: int, body: str, repo: str) -> None:
 
 def add_labels(issue_number: int, labels: list[str], repo: str) -> None:
     gh('issue', 'edit', str(issue_number), '--repo', repo, '--add-label', ','.join(labels))
+
+
+def gate_child(child_number: int, score: int, submission_data: dict | None, repo: str) -> None:
+    """Human gate: a child that passes evaluation is only labelled, never published.
+
+    Nothing is written to the database until a maintainer comments `/approve`
+    on the child issue (admin-approve-submission.yml).
+    """
+    if score >= 2 and submission_data:
+        add_labels(child_number, ['ready-to-approve'], repo)
+        post_comment(child_number, (
+            f"✅ This submission scored {score}/3.\n\n"
+            "Comment `/approve` to publish."
+        ), repo)
+    else:
+        add_labels(child_number, ['needs-review'], repo)
+        post_comment(child_number, (
+            "⚠️ **Admin Review Required**\n\n"
+            f"This submission scored {score}/3 and needs manual verification.\n\n"
+            "**To approve:** Comment `/approve 3` (to override score to 3/3)\n"
+            "**To reject:** Add the `rejected` label and close the issue"
+        ), repo)
 
 
 def convert_parent_to_tracking(parent_number: int, children: list[tuple[int, str, str]], repo: str) -> None:
@@ -300,19 +306,7 @@ def main() -> int:
         if results_md:
             post_comment(child_number, results_md, repo)
 
-        if score >= 2 and submission_data:
-            add_labels(child_number, ['auto-approved'], repo)
-            pr_ok = create_pr(child_number, submission_data)
-            if not pr_ok:
-                print(f"WARNING: PR creation failed for #{child_number}", file=sys.stderr)
-        else:
-            add_labels(child_number, ['needs-review'], repo)
-            post_comment(child_number, (
-                "⚠️ **Admin Review Required**\n\n"
-                f"This submission scored {score}/3 and needs manual verification.\n\n"
-                "**To approve:** Comment `/approve 3` (to override score to 3/3)\n"
-                "**To reject:** Add the `rejected` label and close the issue"
-            ), repo)
+        gate_child(child_number, score, submission_data, repo)
 
     if children:
         convert_parent_to_tracking(issue_number, children, repo)

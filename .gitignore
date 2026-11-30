@@ -29,3 +29,6 @@ public/llms.txt
 public/llms-full.txt
 backfill_summary.json
 profile_generation_report.json
+
+# Local database
+local.db*

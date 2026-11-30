@@ -16,8 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      contents: write
-      pull-requests: write
+      contents: read
 
     steps:
       - name: Count submitted URLs
@@ -60,4 +59,8 @@ jobs:
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: python scripts/split_submission.py

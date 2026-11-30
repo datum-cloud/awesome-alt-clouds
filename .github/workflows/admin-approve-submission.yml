@@ -17,8 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      contents: write
-      pull-requests: write
+      contents: write # repository_dispatch (data-changed) needs contents: write
 
     steps:
       - name: Generate GitHub App token
@@ -120,8 +119,6 @@ jobs:
       - name: Checkout
         if: steps.check-permission.outputs.allowed == 'true' && steps.parse.outputs.valid == 'true'
         uses: actions/checkout@v7
-        with:
-          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Python
         if: steps.check-permission.outputs.allowed == 'true' && steps.parse.outputs.valid == 'true'
@@ -146,6 +143,10 @@ jobs:
           ADMIN_SCORE_OVERRIDE: ${{ steps.parse.outputs.score_override }}
           ADMIN_TARGET_URL: ${{ steps.parse.outputs.target_url }}
           ADMIN_APPROVED: "true"
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
           echo "=== Admin Approval Mode ==="
           echo "Issue Number: $ISSUE_NUMBER"
@@ -158,37 +159,78 @@ jobs:
           echo "Files created:"
           ls -la *.json *.txt *.md 2>/dev/null || echo "No output files found"
 
-      - name: Create PR
+      - name: Approve into the database
+        id: approve
         if: steps.check-permission.outputs.allowed == 'true' && steps.parse.outputs.valid == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
-          echo "=== Debug: Checking for submission_data.json ==="
-          if [ -f submission_data.json ]; then
-            echo "Found submission_data.json:"
-            cat submission_data.json
-            echo ""
-            echo "=== Creating PR ==="
-            python scripts/create_submission_pr.py
-          else
+          if [ ! -f submission_data.json ]; then
             echo "ERROR: No submission_data.json found"
-            echo "Files in current directory:"
+            printf '%s\n' '## Approval failed' '' \
+              'The re-evaluation produced no submission data, so there is nothing to approve.' \
+              'Check that the URL is reachable and, for `/approve <url> <score>`, that the URL matches one in this issue.' \
+              > approval_error.md
             ls -la
             exit 1
           fi
+          cat submission_data.json
+          echo ""
+          echo "=== Approving ==="
+          # Exits 1 (and writes approval_error.md) if the write fails, e.g. a score below 2
+          # without an override (`/approve 3`), a duplicate URL or an invalid category.
+          # Re-running /approve for an already approved service is a no-op success.
+          python scripts/approve_submission.py
 
-      - name: Update labels and comment
-        if: steps.check-permission.outputs.allowed == 'true' && steps.parse.outputs.valid == 'true'
+      - name: Report approval failure
+        if: always() && steps.approve.outcome == 'failure'
         uses: actions/github-script@v9
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const fs = require('fs');
+            let body = fs.existsSync('approval_error.md')
+              ? fs.readFileSync('approval_error.md', 'utf8')
+              : '## Approval failed\n\nThe approval step failed before it could report why. See the workflow run for details.\n';
+            body += `\nIf the score is below 2/3, override it with \`/approve 3\`.\n\n[Workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Trigger README sync
+        if: steps.check-permission.outputs.allowed == 'true' && steps.parse.outputs.valid == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPROVED_NAMES: ${{ steps.approve.outputs.approved_names }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          # Untrusted names come through the environment only. repository_dispatch sent
+          # with GITHUB_TOKEN does trigger sync-readme.yml.
+          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
+            -f event_type=data-changed \
+            -f "client_payload[message]=data: approve ${APPROVED_NAMES} (#${ISSUE_NUMBER})"
+
+      - name: Update labels and comment
+        if: steps.check-permission.outputs.allowed == 'true' && steps.parse.outputs.valid == 'true'
+        uses: actions/github-script@v9
+        env:
+          SCORE_OVERRIDE: ${{ steps.parse.outputs.score_override }}
+          APPROVED_NAMES: ${{ steps.approve.outputs.approved_names }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
             // Remove old labels
-            const labelsToRemove = ['needs-review', 'rejected'];
+            const labelsToRemove = ['needs-review', 'ready-to-approve', 'rejected'];
             for (const label of labelsToRemove) {
               try {
                 await github.rest.issues.removeLabel({
@@ -211,12 +253,48 @@ jobs:
             });
 
             // Add success comment
-            const scoreOverride = '${{ steps.parse.outputs.score_override }}';
+            const scoreOverride = process.env.SCORE_OVERRIDE;
             const scoreMsg = scoreOverride ? ` with score override to ${scoreOverride}/3` : '';
+            const names = process.env.APPROVED_NAMES;
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: `✅ **Approved by @${context.actor}**${scoreMsg}\n\nA PR has been created to add this service to the directory.`
+              body: `✅ **Approved by @${context.actor}**${scoreMsg}\n\n${names} ${names.includes(',') ? 'have' : 'has'} been added to the directory. The README will update shortly: the sync bot commits it to \`main\` (see [recent commits](https://github.com/${context.repo.owner}/${context.repo.repo}/commits/main/README.md)).`
             });
+
+      - name: Close issue and resolve tracking parent
+        if: steps.check-permission.outputs.allowed == 'true' && steps.parse.outputs.valid == 'true'
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            // Approval no longer produces a PR, so nothing else closes the issue
+            // (close-issue-on-pr-close.yml only reacts to PRs). Mirror what it did for
+            // split child issues: close the tracking parent once every child is closed.
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+
+            if (context.payload.issue.state !== 'closed') {
+              await github.rest.issues.update({ owner, repo, issue_number, state: 'closed', state_reason: 'completed' });
+            }
+
+            const parentMatch = (context.payload.issue.body || '').match(/Split from multi-service submission #(\d+)/i);
+            if (!parentMatch) return;
+            const parentNumber = parseInt(parentMatch[1]);
+
+            const { data: parent } = await github.rest.issues.get({ owner, repo, issue_number: parentNumber });
+            if (parent.state === 'closed') return;
+
+            const q = `repo:${owner}/${repo} is:issue is:open "Split from multi-service submission #${parentNumber}" in:body`;
+            const { data: open } = await github.rest.search.issuesAndPullRequests({ q });
+            // The search index can lag behind the update above; ignore this issue itself.
+            const stillOpen = open.items.filter((i) => i.number !== issue_number);
+            if (stillOpen.length === 0) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: parentNumber,
+                body: 'All child submissions have been resolved. Closing this tracking issue.',
+              });
+              await github.rest.issues.update({ owner, repo, issue_number: parentNumber, state: 'closed' });
+            }

@@ -4,7 +4,7 @@ name: Graduation Request
 # issue asking the bot to re-check a service currently flagged 🔵
 # Emerging & Unverified and remove that badge (re-filing it if its best-fit
 # category changed) if it now clears the 2/3 bar. This only posts a fresh evaluation comment —
-# the actual README change requires a maintainer to comment
+# the actual change requires a maintainer to comment
 # /approve-graduation (see approve-graduation.yml).
 
 on:
@@ -42,6 +42,10 @@ jobs:
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: python scripts/evaluate_graduation.py
 
       - name: Post evaluation results

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Re-evaluate a [Graduation] request against its current README.md entry.
+"""Re-evaluate a [Graduation] request against its current entry in the clouds database.
 
 A graduation request asks the bot to re-check a service that's currently
 flagged 🔵 Emerging & Unverified and, if it now clears the bar, remove that
 badge (and re-file it if its best-fit category changed). Unlike a fresh
-submission, the URL and current category come from the existing README.md
+submission, the URL and current category come from the existing database
 entry, not the issue body — the issue only tells us *which* entry to re-check.
 
 Reads from the environment:
+  TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, DATA_ENV, TURSO_ORG - the database holding the
+    entry (read-only here; a lookup failure is reported in the comment, never raised)
   ISSUE_BODY, ISSUE_TITLE, ISSUE_NUMBER  - required
   LLM_PROVIDER, ANTHROPIC_API_KEY, QWEN_BASE_URL - passed through to the
     shared evaluate_submission fetch/metadata cascade
@@ -39,7 +41,8 @@ from evaluate_submission import (  # noqa: E402
     generate_single_result_markdown,
 )
 from lib.classification import normalize_classification  # noqa: E402
-from lib.readme_entries import find_entry_by_name  # noqa: E402
+from lib.clouds_repo import get_cloud  # noqa: E402
+from lib.db import DbError, connect  # noqa: E402
 
 
 def extract_service_name(title, body):
@@ -86,7 +89,7 @@ def build_comment(name, old_category, result, ai_metadata, new_category):
         next_steps = (
             f"\n:rocket: This looks ready to graduate — the 🔵 badge would be removed.{move} "
             "A maintainer can comment `/approve-graduation` (or `/approve-graduation <Category Name>` "
-            "to pick a different category) to open the PR.\n"
+            "to pick a different category) to graduate it.\n"
         )
     else:
         next_steps = (
@@ -115,24 +118,39 @@ def main():
         )
         return
 
-    with open("README.md") as f:
-        readme_content = f.read()
-
-    entry = find_entry_by_name(readme_content, name)
-    if entry is None:
+    try:
+        cloud = get_cloud(connect(), name=name)
+    except DbError as exc:
+        print(f"Warning: could not read the database: {exc}", file=sys.stderr)
         write_error(
-            f"Could not find an existing README.md entry named **{name}**. "
+            "Could not read the clouds database, so this graduation request could not be "
+            "evaluated. A maintainer should re-run it once the database is reachable."
+        )
+        return
+
+    if cloud is None:
+        write_error(
+            f"Could not find an existing entry named **{name}**. "
             "Graduation requests re-evaluate a service that's already listed — "
             "use the submission form for new services."
         )
         return
 
-    if not entry["unverified"]:
+    if not cloud.unverified:
         write_error(
-            f"**{name}** (listed under **{entry['category']}**) isn't flagged 🔵 Emerging & "
+            f"**{cloud.name}** (listed under **{cloud.category}**) isn't flagged 🔵 Emerging & "
             "Unverified — nothing to graduate."
         )
         return
+
+    name = cloud.name
+    entry = {
+        "name": cloud.name,
+        "url": cloud.url,
+        "category": cloud.category,
+        "description": cloud.description,
+        "tags": list(cloud.tags),
+    }
 
     print(f"Re-evaluating {name} ({entry['url']}), currently in {entry['category']} (🔵)")
     result = evaluate_service(entry["url"])

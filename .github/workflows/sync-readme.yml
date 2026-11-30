@@ -1,0 +1,108 @@
+name: Sync README
+
+# Turso is the source of truth. README.md and WATCHLIST.md are rendered from it
+# and committed to main by the bot. Triggered by `data-changed` repository
+# dispatches (sent by the approve/watchlist/graduation/audit workflows after they
+# write to the database), manually, and by a nightly safety net.
+#
+# Only ever reads the production database.
+
+on:
+  repository_dispatch:
+    types: [data-changed]
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 3 * * *"
+
+# One sync at a time; never cancel a run mid-commit. A second dispatch waits and
+# then renders the newest data.
+concurrency:
+  group: sync-readme
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Render README.md and WATCHLIST.md from Turso
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+        run: |
+          python scripts/render_readme.py
+          python scripts/render_watchlist.py
+
+      - name: Commit if changed
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+          # Untrusted text: only ever read through the environment, never inlined.
+          PAYLOAD_MESSAGE: ${{ github.event.client_payload.message }}
+        run: |
+          set -euo pipefail
+
+          # First line of the dispatched message, capped; default for manual/nightly runs.
+          message=$(printf '%s' "${PAYLOAD_MESSAGE:-}" | head -n 1 | cut -c 1-200)
+          message="${message:-data: sync from Turso}"
+
+          for attempt in 1 2 3; do
+            if git diff --quiet -- README.md WATCHLIST.md; then
+              echo "README.md and WATCHLIST.md are up to date, nothing to commit."
+              exit 0
+            fi
+
+            rc=0
+            EXPECTED_HEAD="$(git rev-parse HEAD)" scripts/sign-commit main "$message" \
+              README.md WATCHLIST.md || rc=$?
+
+            case "$rc" in
+              0) exit 0 ;;
+              3)
+                # main moved while we were rendering: start over from the new head.
+                echo "main moved (attempt $attempt), re-rendering on top of it."
+                git checkout -- README.md WATCHLIST.md
+                git fetch origin main
+                git reset --hard origin/main
+                python scripts/render_readme.py
+                python scripts/render_watchlist.py
+                ;;
+              # Any other non-zero exit is a real failure (e.g. the commit to main
+              # failed): fail the job so README/WATCHLIST drift is visible.
+              *) echo "sign-commit failed with exit code $rc" >&2; exit "$rc" ;;
+            esac
+          done
+          echo "main kept moving; giving up after 3 attempts." >&2
+          exit 1

@@ -19,8 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      contents: write
-      pull-requests: write
+      contents: write # repository_dispatch (data-changed) needs contents: write
 
     steps:
       - name: Generate GitHub App token
@@ -70,8 +69,6 @@ jobs:
       - name: Checkout
         if: steps.check-permission.outputs.allowed == 'true'
         uses: actions/checkout@v7
-        with:
-          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Python
         if: steps.check-permission.outputs.allowed == 'true'
@@ -94,25 +91,70 @@ jobs:
           QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
           GRADUATION_ADMIN_APPROVED: 'true'
           GRADUATION_CATEGORY_OVERRIDE: ${{ steps.parse.outputs.category_override }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: python scripts/evaluate_graduation.py
 
-      - name: Create graduation PR
+      - name: Graduate in the database
+        id: approve
         if: steps.check-permission.outputs.allowed == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
-          if [ -f graduation_data.json ]; then
-            cat graduation_data.json
-            python scripts/create_graduation_pr.py
-          else
+          if [ ! -f graduation_data.json ]; then
             echo "ERROR: No graduation_data.json found — could not locate the entry to graduate"
-            cat graduation_results.md 2>/dev/null || true
+            {
+              echo "## Graduation failed"
+              echo
+              echo "Nothing to graduate. The re-evaluation said:"
+              echo
+              cat graduation_results.md 2>/dev/null || echo "(no evaluation output)"
+            } > approval_error.md
             exit 1
           fi
+          cat graduation_data.json
+          # Exits 1 (and writes approval_error.md) if the write fails.
+          python scripts/approve_graduation.py
+
+      - name: Report graduation failure
+        if: always() && steps.approve.outcome == 'failure'
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const fs = require('fs');
+            let body = fs.existsSync('approval_error.md')
+              ? fs.readFileSync('approval_error.md', 'utf8')
+              : '## Graduation failed\n\nThe graduation step failed before it could report why. See the workflow run for details.\n';
+            body += `\n[Workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Trigger README sync
+        if: steps.check-permission.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GRADUATED_NAME: ${{ steps.approve.outputs.graduated_name }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
+            -f event_type=data-changed \
+            -f "client_payload[message]=data: graduate ${GRADUATED_NAME} (#${ISSUE_NUMBER})"
 
       - name: Update labels and comment
         if: steps.check-permission.outputs.allowed == 'true'
         uses: actions/github-script@v9
+        env:
+          GRADUATED_NAME: ${{ steps.approve.outputs.graduated_name }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
@@ -138,5 +180,14 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: `✅ **Approved by @${context.actor}**\n\nA PR has been created to graduate this service (remove the Emerging & Unverified badge).`
+              body: `✅ **Approved by @${context.actor}**\n\n${process.env.GRADUATED_NAME} has graduated: the Emerging & Unverified badge is removed. The README will update shortly: the sync bot commits it to \`main\` (see [recent commits](https://github.com/${context.repo.owner}/${context.repo.repo}/commits/main/README.md)).`
+            });
+
+            // Approval no longer produces a PR, so nothing else closes the issue.
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              state: 'closed',
+              state_reason: 'completed',
             });

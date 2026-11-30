@@ -1,0 +1,331 @@
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+
+import import_to_turso as imp
+from lib.clouds_repo import get_cloud, list_clouds
+from lib.db import apply_migrations, connect
+from lib.profiles_repo import get_profile
+from lib.submissions_repo import list_submissions
+from lib.watchlist_repo import list_watchlist
+
+MIGRATIONS = Path(__file__).resolve().parent.parent / "db" / "migrations"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "turso"
+IMPORT = FIXTURES / "import"
+PROFILES = FIXTURES / "profiles"
+ENV_VARS = ("DATA_ENV", "TURSO_ORG", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN")
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    for var in ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    conn = connect(f"file:{tmp_path}/t.db")
+    apply_migrations(conn, MIGRATIONS)
+    return conn
+
+
+def _count(db, table):
+    return db.execute(f"SELECT count(*) AS n FROM {table}")[0]["n"]
+
+
+# --- clouds ----------------------------------------------------------------
+
+
+def test_import_clouds_reads_entries(db):
+    assert imp.import_clouds(db, IMPORT / "README.md") == 9
+    akash = get_cloud(db, slug="akash-network")
+    assert akash.category == "Infrastructure Clouds"
+    assert akash.tags == ("open-source", "gpu")
+    assert akash.score == 3
+    assert get_cloud(db, slug="aethir").unverified is True
+
+
+def test_import_clouds_idempotent(db):
+    imp.import_clouds(db, IMPORT / "README.md")
+    ids = {c.slug: c.id for c in list_clouds(db)}
+    assert imp.import_clouds(db, IMPORT / "README.md") == 9
+    assert _count(db, "clouds") == 9
+    assert _count(db, "cloud_tags") == 4
+    assert {c.slug: c.id for c in list_clouds(db)} == ids
+
+
+def test_import_clouds_updates_changed_rows(db, tmp_path):
+    imp.import_clouds(db, IMPORT / "README.md")
+    cloud_id = get_cloud(db, url="https://codev.example/").id
+    old = "🟡 [Codev](https://codev.example/) - Builds apps from prompts."
+    new = "🟢 [Codev](https://codev.example/) - Ships apps. <!-- tags: gpu -->"
+    edited = tmp_path / "README.md"
+    edited.write_text((IMPORT / "README.md").read_text().replace(old, new))
+    imp.import_clouds(db, edited)
+    codev = get_cloud(db, url="https://codev.example/")
+    assert (codev.id, codev.score, codev.description, codev.tags) == (
+        cloud_id,
+        3,
+        "Ships apps.",
+        ("gpu",),
+    )
+
+
+def test_import_rejects_multi_category(db):
+    with pytest.raises(ValueError) as exc:
+        imp.import_clouds(db, IMPORT / "README_multi.md")
+    message = str(exc.value)
+    assert "Pingcap (Infrastructure Clouds, Workload Clouds)" in message
+    assert "Other (Workload Clouds, Service Clouds)" in message  # every offender listed
+    assert "Solo" not in message
+    assert _count(db, "clouds") == 0
+
+
+def test_import_clouds_reports_all_invalid_and_writes_nothing(db):
+    with pytest.raises(ValueError) as exc:
+        imp.import_clouds(db, IMPORT / "README_bad.md")
+    message = str(exc.value)
+    assert "Bad Tag" in message and "invalid tags" in message
+    assert "Blog" in message and "reserved" in message
+    assert _count(db, "clouds") == 0  # the valid entry was not written either
+
+
+# --- profiles --------------------------------------------------------------
+
+
+def test_import_profiles_writes_and_overwrites(db):
+    imp.import_clouds(db, IMPORT / "README.md")
+    assert imp.import_profiles(db, PROFILES) == 9
+    profile = get_profile(db, get_cloud(db, slug="1nce").id)
+    assert profile.status == "reviewed" and profile.headquarters == "Berlin, Germany"
+    assert len(get_profile(db, get_cloud(db, slug="example-updates").id).updates) == 2
+
+    db.execute("UPDATE profiles SET tagline = 'stale'")
+    assert imp.import_profiles(db, PROFILES) == 9
+    assert get_profile(db, get_cloud(db, slug="1nce").id).tagline != "stale"
+    assert _count(db, "profiles") == 9
+
+
+def test_import_profiles_orphan_raises(db, tmp_path):
+    imp.import_clouds(db, IMPORT / "README.md")
+    profiles = tmp_path / "profiles"
+    shutil.copytree(PROFILES, profiles)
+    shutil.copy(PROFILES / "1nce.mdx", profiles / "ghost-one.mdx")
+    shutil.copy(PROFILES / "1nce.mdx", profiles / "ghost-two.mdx")
+    with pytest.raises(ValueError) as exc:
+        imp.import_profiles(db, profiles)
+    assert "ghost-one.mdx" in str(exc.value) and "ghost-two.mdx" in str(exc.value)
+    assert _count(db, "profiles") == 0
+
+
+# --- watchlist -------------------------------------------------------------
+
+
+def test_import_watchlist_counts(db):
+    assert imp.import_watchlist(db, IMPORT / "WATCHLIST.md") == 2
+    assert imp.import_watchlist(db, IMPORT / "WATCHLIST.md") == 2  # idempotent
+    rows = list_watchlist(db)
+    assert [r.name for r in rows] == ["Opencode", "Iren"]
+    assert rows[0].reason_not_qualifying == "Score 1/3: no pricing"
+    assert rows[0].criteria_need == "Public pricing"
+    assert rows[1].last_reviewed == "2026-06-22"
+
+
+# --- submissions -----------------------------------------------------------
+
+
+def _eval_comment(name, url, score, failed=()):
+    rows = ""
+    for crit in ("Transparent Public Pricing", "Usage-based Self-Service", "Production Indicators"):
+        mark = ":x:" if crit in failed else ":white_check_mark:"
+        rows += f"| {crit} | {mark} | ev |\n"
+    return (
+        "## Evaluation Results\n\n**Total Submitted:** 1\n\n---\n\n"
+        f"### {name}\n\n**URL:** {url}\n**Score:** {score}/3 :red_circle:\n\n"
+        "| Criteria | Status | Evidence |\n|----------|--------|----------|\n"
+        f"{rows}\n**AI-Generated Entry:**\n- **Category:** Infrastructure Clouds\n\n---\n"
+    )
+
+
+def _issue(number, labels=(), state="open", closed_at=None):
+    return {
+        "number": number,
+        "state": state,
+        "closed_at": closed_at,
+        "labels": [{"name": n} for n in labels],
+    }
+
+
+def _comment(body, at="2026-02-01T10:00:00Z", user_type="Bot"):
+    return {"body": body, "created_at": at, "user": {"type": user_type}}
+
+
+class FakeResponse:
+    def __init__(self, data):
+        self._data = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._data
+
+
+def _fake_github(monkeypatch, issues, comments):
+    calls = []
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        params = params or {}
+        calls.append((url, dict(params)))
+        data = issues if url.endswith("/issues") else comments[int(url.split("/")[-2])]
+        size, page = params["per_page"], params["page"]
+        return FakeResponse(data[(page - 1) * size : page * size])
+
+    monkeypatch.setattr(imp.requests, "get", fake_get)
+    return calls
+
+
+def test_import_submissions_maps_decisions(db, monkeypatch):
+    imp.import_clouds(db, IMPORT / "README.md")
+    imp.import_watchlist(db, IMPORT / "WATCHLIST.md")
+    issues = [
+        _issue(1),  # approved: URL is in clouds (trailing slash differs)
+        _issue(2),  # watchlisted
+        _issue(3, ["submission", "duplicate"], "closed"),
+        _issue(4, ["submission", "rejected"], "closed", "2026-03-01T00:00:00Z"),
+        _issue(5, ["submission", "rejected"], "open"),  # still open: not rejected yet
+        _issue(6),
+        {"number": 7, "state": "open", "labels": [], "pull_request": {}},
+    ]
+    pricing = ["Transparent Public Pricing"]
+    comments = {
+        1: [_comment("hello"), _comment(_eval_comment("Aethir", "https://aethir.com", 2))],
+        2: [_comment(_eval_comment("Iren", "https://iren.com/", 1, pricing))],
+        3: [_comment(_eval_comment("Dup", "https://dup.example/", 2))],
+        4: [
+            _comment(
+                _eval_comment("Nope", "https://nope.example/", 0, ["Usage-based Self-Service"])
+            )
+        ],
+        5: [_comment(_eval_comment("Open", "https://open.example/", 1))],
+        6: [_comment("no evaluation here")],
+    }
+    _fake_github(monkeypatch, issues, comments)
+
+    assert imp.import_submissions(db, "o/r", "tok") == 5
+    subs = {s.issue_number: s for s in list_submissions(db)}
+    assert set(subs) == {1, 2, 3, 4, 5}
+    assert subs[1].decision == "approved"
+    assert subs[1].cloud_id == get_cloud(db, url="https://aethir.com/").id
+    assert subs[2].decision == "watchlisted"
+    assert subs[3].decision == "duplicate"
+    assert subs[4].decision == "rejected"
+    assert subs[4].decided_at == "2026-03-01T00:00:00Z"
+    assert subs[5].decision == "pending"
+    assert subs[4].criteria == {"pricing": True, "self_service": False, "sla": True}
+    assert subs[2].criteria == {"pricing": False, "self_service": True, "sla": True}
+    assert subs[2].score == 1 and subs[2].name == "Iren"
+    assert subs[1].category == "Infrastructure Clouds"
+    assert subs[1].evaluated_at == "2026-02-01T10:00:00Z"
+    assert "Evaluation Results" in subs[1].report_md
+
+
+def test_import_submissions_duplicate_label_beats_listed_url(db, monkeypatch):
+    imp.import_clouds(db, IMPORT / "README.md")
+    issues = [_issue(1, ["submission", "duplicate"], "closed")]
+    comments = {1: [_comment(_eval_comment("Aethir", "https://aethir.com/", 2))]}
+    _fake_github(monkeypatch, issues, comments)
+    assert imp.import_submissions(db, "o/r", "tok") == 1
+    (sub,) = list_submissions(db)
+    assert sub.decision == "duplicate" and sub.cloud_id is None
+
+
+def test_import_submissions_ignores_non_bot_comments(db, monkeypatch):
+    quoted = _eval_comment("Fake", "https://fake.example/", 3)
+    comments = {
+        1: [
+            _comment(quoted, "2026-01-01T00:00:00Z", user_type="User"),
+            _comment(_eval_comment("Real", "https://real.example/", 2), "2026-01-02T00:00:00Z"),
+            _comment(quoted.replace("fake", "late"), "2026-01-03T00:00:00Z", user_type="User"),
+        ]
+    }
+    _fake_github(monkeypatch, [_issue(1)], comments)
+    assert imp.import_submissions(db, "o/r", "tok") == 1
+    assert [s.url for s in list_submissions(db)] == ["https://real.example/"]
+
+
+def test_import_submissions_latest_evaluation_per_url_and_multi_url(db, monkeypatch):
+    def section(name, url, score, failed=()):
+        return _eval_comment(name, url, score, failed).split("---\n\n", 1)[1]
+
+    multi = (
+        "## Evaluation Results\n\n**Total Submitted:** 2\n\n---\n\n"
+        + section("Alpha", "https://alpha.example/", 3)
+        + "\n"
+        + section("Beta", "https://beta.example/", "?", ["Production Indicators"])
+    )
+    comments = {
+        1: [
+            _comment(_eval_comment("Alpha", "https://alpha.example/", 1), "2026-01-01T00:00:00Z"),
+            _comment(multi, "2026-01-05T00:00:00Z"),
+        ]
+    }
+    _fake_github(monkeypatch, [_issue(1)], comments)
+    assert imp.import_submissions(db, "o/r", "tok") == 2
+    subs = {s.url: s for s in list_submissions(db)}
+    assert subs["https://alpha.example/"].score == 3  # latest comment wins
+    assert subs["https://alpha.example/"].evaluated_at == "2026-01-05T00:00:00Z"
+    assert subs["https://beta.example/"].score is None  # "?" -> NULL
+    assert subs["https://beta.example/"].criteria["sla"] is False
+
+
+def test_import_submissions_paginates_and_is_idempotent(db, monkeypatch):
+    issues = [_issue(n) for n in range(1, 151)]
+    comments = {
+        n: [_comment(_eval_comment(f"S{n}", f"https://s{n}.example/", 2))] for n in range(1, 151)
+    }
+    calls = _fake_github(monkeypatch, issues, comments)
+    assert imp.import_submissions(db, "o/r", "tok") == 150
+    assert imp.import_submissions(db, "o/r", "tok") == 150
+    assert _count(db, "submissions") == 150
+    page2 = {"labels": "submission", "state": "all", "per_page": 100, "page": 2}
+    assert ("https://api.github.com/repos/o/r/issues", page2) in calls
+
+
+# --- CLI -------------------------------------------------------------------
+
+
+def _clear_env(monkeypatch, *names):
+    for var in names:
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_main_dry_run_prints_counts(monkeypatch, capsys):
+    _clear_env(monkeypatch, *ENV_VARS)
+    code = imp.main(
+        [
+            "--dry-run",
+            "--skip-submissions",
+            "--readme",
+            str(IMPORT / "README.md"),
+            "--profiles-dir",
+            str(PROFILES),
+            "--watchlist",
+            str(IMPORT / "WATCHLIST.md"),
+        ]
+    )
+    assert code == 0
+    assert capsys.readouterr().out.strip() == "clouds=9 profiles=9 watchlist=2"
+
+
+def test_main_reports_errors_non_zero(monkeypatch, capsys):
+    _clear_env(monkeypatch, *ENV_VARS)
+    argv = ["--dry-run", "--skip-submissions", "--readme", str(IMPORT / "README_multi.md")]
+    assert imp.main(argv) == 1
+    assert "Pingcap" in capsys.readouterr().out
+
+
+def test_main_requires_token_for_submissions(monkeypatch):
+    _clear_env(monkeypatch, "GH_TOKEN", "GITHUB_TOKEN")
+    assert imp.main(["--dry-run"]) == 2
