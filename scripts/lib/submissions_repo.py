@@ -106,6 +106,33 @@ def record_evaluation(db: Db, row: SubmissionRow) -> int:
     return rows[0]["id"]
 
 
+def set_decision_stmt(
+    issue_number: int,
+    url: str,
+    decision: str,
+    *,
+    cloud_id: int | None = None,
+    decided_at: str,
+) -> tuple[str, Sequence]:
+    """Statement form of `set_decision`, to run inside a larger `Db.batch`.
+    Matching no row is not an error here: check `submission_exists` first."""
+    _check_decision(decision)
+    return (
+        "UPDATE submissions SET decision = ?, cloud_id = ?, decided_at = ?"
+        " WHERE issue_number = ? AND url = ?",
+        (decision, cloud_id, decided_at, issue_number, url),
+    )
+
+
+def submission_exists(db: Db, issue_number: int, url: str) -> bool:
+    return bool(
+        db.execute(
+            "SELECT 1 AS x FROM submissions WHERE issue_number = ? AND url = ?",
+            (issue_number, url),
+        )
+    )
+
+
 def set_decision(
     db: Db,
     issue_number: int,

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # .github/scripts/preview.sh
-# Names, basic auth, checks, and cleanup for per-branch Datum Compute previews.
+# Names, basic auth, checks, preview databases and cleanup for per-branch
+# Datum Compute previews.
 # Ported from datum.net (.github/scripts/preview.sh). See docs/datum-compute-previews.md.
 set -euo pipefail
 
@@ -11,6 +12,14 @@ LOCATION="${LOCATION:-us-central-1}"
 PREFIX="alt-cloud-pv-"
 # Workloads that previews must never create, change, or destroy.
 PROTECTED="awesome-alt-clouds-uk"
+# Each preview has its own Turso database, <DB_PREFIX><slug>, copied from the
+# production database on the first deploy and destroyed with the preview.
+DB_PREFIX="alt-clouds-pv-"
+# Databases that previews must never create, change, or destroy.
+PROTECTED_DB="alt-clouds"
+# Turso CLI release used by the preview workflows (pinned, checksum verified).
+TURSO_CLI_VERSION="1.0.17"
+TURSO_CLI_SHA256="6a75fa97e8de8edb05a476e41d5a9f86b3d023b69fec1266264313423ab0137e"
 
 log() {
   printf '%s\n' "$*" >&2
@@ -84,6 +93,41 @@ workload_for() {
   printf '%s\n' "$workload"
 }
 
+# Turso database names: lowercase letters, digits and dashes. The database host
+# is <db>-<org>.turso.io, so <db>-<org> must fit a 63 character DNS label.
+assert_safe_db() {
+  local name="$1" protected org="${TURSO_ORG:-}"
+  for protected in $PROTECTED_DB; do
+    if [ "$name" = "$protected" ]; then
+      log "refusing to touch database ${name}"
+      return 1
+    fi
+  done
+  case "$name" in
+    "$DB_PREFIX"*) ;;
+    *)
+      log "${name} is outside the preview database prefix ${DB_PREFIX}"
+      return 1
+      ;;
+  esac
+  if ! printf '%s' "$name" | grep -qE '^[a-z][a-z0-9-]*[a-z0-9]$'; then
+    log "${name} is not a valid database name"
+    return 1
+  fi
+  if [ -n "$org" ] && [ "$((${#name} + 1 + ${#org}))" -gt 63 ]; then
+    log "${name}-${org} does not fit a DNS label"
+    return 1
+  fi
+}
+
+# The preview database of a workload: same <slug>, database prefix.
+db_for_workload() {
+  local db
+  db="${DB_PREFIX}${1#"$PREFIX"}"
+  assert_safe_db "$db" || die "unsafe preview database name: ${db}"
+  printf '%s\n' "$db"
+}
+
 # The current workload, from PREVIEW_WORKLOAD or derived from PREVIEW_BRANCH.
 current_workload() {
   local workload="${PREVIEW_WORKLOAD:-}"
@@ -128,6 +172,14 @@ cmd_self_test() {
   [ "${#long}" -le "$(max_workload)" ] || die "${long} is too long"
   ! assert_safe "awesome-alt-clouds-uk" 2> /dev/null || die "guard allowed awesome-alt-clouds-uk"
   ! assert_safe "other-app" 2> /dev/null || die "guard allowed a name outside the prefix"
+  [ "$(db_for_workload "${PREFIX}${a}")" = "${DB_PREFIX}${a}" ] || die "database name does not follow the slug"
+  [ "$(db_for_workload "$long")" = "${DB_PREFIX}${long#"$PREFIX"}" ] || die "long database name is wrong"
+  ! assert_safe_db "alt-clouds" 2> /dev/null || die "guard allowed the production database"
+  ! assert_safe_db "alt-clouds-pv" 2> /dev/null || die "guard allowed a database outside the prefix"
+  ! assert_safe_db "other-db" 2> /dev/null || die "guard allowed a database outside the prefix"
+  ! assert_safe_db "alt-clouds-pv-Bad_Name" 2> /dev/null || die "guard allowed an invalid database name"
+  ! TURSO_ORG="$(printf 'o%.0s' $(seq 1 40))" assert_safe_db "${DB_PREFIX}${a}" 2> /dev/null ||
+    die "guard allowed a database host longer than a DNS label"
   log "preview name checks passed"
 }
 
@@ -144,6 +196,7 @@ cmd_names() {
   tag="preview-${slug}-${sha::7}-${PREVIEW_RUN:-0}"
   printf 'slug=%s\n' "$slug"
   printf 'workload=%s\n' "$workload"
+  printf 'db=%s\n' "$(db_for_workload "$workload")"
   printf 'tag=%s\n' "$tag"
   printf 'image=%s:%s\n' "${IMAGE_REPO:-ghcr.io/datum-cloud/awesome-alt-clouds-compute}" "$tag"
 }
@@ -255,6 +308,102 @@ cmd_cleanup() {
   delete_if_present securitypolicy "$workload"
 }
 
+# ---- Preview databases (Turso) ---------------------------------------------
+# The Turso CLI reads TURSO_API_TOKEN (a platform API token) from the
+# environment; no `turso auth login` is needed.
+
+# Installs the pinned Turso CLI into $RUNNER_TEMP/turso-bin and puts it on PATH
+# for later steps (GITHUB_PATH).
+cmd_install_turso() {
+  local dir="${RUNNER_TEMP:-/tmp}/turso-bin" tarball
+  tarball="$(mktemp)"
+  curl -fsSLo "$tarball" \
+    "https://github.com/tursodatabase/turso-cli/releases/download/v${TURSO_CLI_VERSION}/turso-cli_Linux_x86_64.tar.gz"
+  printf '%s  %s\n' "$TURSO_CLI_SHA256" "$tarball" | sha256sum -c - > /dev/null ||
+    die "turso-cli ${TURSO_CLI_VERSION} checksum mismatch"
+  mkdir -p "$dir"
+  tar -xzf "$tarball" -C "$dir" turso
+  rm -f "$tarball"
+  [ -n "${GITHUB_PATH:-}" ] && printf '%s\n' "$dir" >> "$GITHUB_PATH"
+  "$dir/turso" --version >&2
+}
+
+turso_ready() {
+  [ -n "${TURSO_API_TOKEN:-}" ] || die "TURSO_API_TOKEN is not set"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    printf '::add-mask::%s\n' "$TURSO_API_TOKEN" >&2
+  fi
+  if [ -n "${TURSO_ORG:-}" ]; then
+    turso org switch "$TURSO_ORG" > /dev/null || die "could not select Turso organization ${TURSO_ORG}"
+  fi
+}
+
+current_db() {
+  db_for_workload "$(current_workload)"
+}
+
+# Creates the preview database as a copy of production, unless it exists.
+# PREVIEW_RESET_DB=true destroys it first, for a fresh copy.
+cmd_db_ensure() {
+  local db
+  db="$(current_db)"
+  turso_ready
+  if [ "${PREVIEW_RESET_DB:-false}" = "true" ]; then
+    turso db destroy "$db" --yes > /dev/null 2>&1 && log "destroyed database ${db} (reset_db)" ||
+      log "database ${db} did not exist (reset_db)"
+  fi
+  if turso db show "$db" > /dev/null 2>&1; then
+    log "database ${db} exists; keeping its data"
+  else
+    turso db create "$db" --from-db "$PROTECTED_DB" --wait > /dev/null ||
+      die "could not create database ${db} from ${PROTECTED_DB}"
+    log "created database ${db} from ${PROTECTED_DB}"
+  fi
+}
+
+# Prints the preview database's libsql:// URL (not a secret).
+cmd_db_url() {
+  local db url
+  db="$(current_db)"
+  turso_ready
+  url="$(turso db show "$db" --url)" || die "could not read the URL of ${db}"
+  case "$url" in
+    libsql://"$db"-*) ;;
+    *) die "unexpected URL for ${db}: ${url}" ;;
+  esac
+  printf '%s\n' "$url"
+}
+
+# Prints a new token for the preview database, masked in the job log first.
+# PREVIEW_DB_TOKEN_DAYS sets the expiry (default 30).
+cmd_db_token() {
+  local db token days="${PREVIEW_DB_TOKEN_DAYS:-30}"
+  db="$(current_db)"
+  case "$days" in
+    '' | *[!0-9]*) die "PREVIEW_DB_TOKEN_DAYS must be a number of days" ;;
+  esac
+  turso_ready
+  token="$(turso db tokens create "$db" --expiration "${days}d")" || die "could not create a token for ${db}"
+  [ -n "$token" ] || die "empty token for ${db}"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    printf '::add-mask::%s\n' "$token" >&2
+  fi
+  printf '%s\n' "$token"
+}
+
+# Destroys the preview database. Safe to run more than once, and for a branch
+# that never had a preview: a failure is a warning, never a failed cleanup.
+cmd_db_destroy() {
+  local db
+  db="$(current_db)"
+  turso_ready
+  if turso db destroy "$db" --yes > /dev/null 2>&1; then
+    log "destroyed database ${db}"
+  else
+    log "::warning::database ${db} was not destroyed (already gone, or Turso refused)"
+  fi
+}
+
 # Prints the previews in the project as a Markdown table.
 cmd_list() {
   datumctl get workloads -n default --project "$DATUM_PROJECT" -o json |
@@ -300,7 +449,12 @@ main() {
     verify) cmd_verify ;;
     cleanup) cmd_cleanup ;;
     list) cmd_list ;;
-    *) die "usage: preview.sh self-test|names|credentials-check|auth|verify|cleanup|list" ;;
+    install-turso) cmd_install_turso ;;
+    db-ensure) cmd_db_ensure ;;
+    db-url) cmd_db_url ;;
+    db-token) cmd_db_token ;;
+    db-destroy) cmd_db_destroy ;;
+    *) die "usage: preview.sh self-test|names|credentials-check|auth|verify|cleanup|list|install-turso|db-ensure|db-url|db-token|db-destroy" ;;
   esac
 }
 

@@ -160,3 +160,45 @@ def test_main_unreachable_db_fails_loudly(tmp_path, monkeypatch):
 def test_main_without_data_file_is_a_noop(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert ag.main() == 0
+
+
+def test_main_missing_name_writes_error_file(tmp_path, db, db_url, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
+    data = {k: v for k, v in DATA.items() if k != "name"}
+    (tmp_path / "graduation_data.json").write_text(json.dumps(data))
+
+    assert ag.main() == 1
+    assert "name" in (tmp_path / "approval_error.md").read_text()
+    assert get_cloud(db, name="Turbopuffer").unverified is True
+
+
+def test_main_invalid_json_writes_error_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "graduation_data.json").write_text("{not json")
+
+    assert ag.main() == 1
+    assert "graduation_data.json" in (tmp_path / "approval_error.md").read_text()
+
+
+def test_main_read_back_failure_after_commit_says_it_was_written(tmp_path, db, db_url, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
+    (tmp_path / "graduation_data.json").write_text(json.dumps(DATA))
+    real_get = ag.get_cloud
+    calls = {"n": 0}
+
+    def flaky_get(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] >= 3:  # main's check, approve's lookup, then the read-back
+            raise ag.DbError("connection reset")
+        return real_get(*args, **kwargs)
+
+    monkeypatch.setattr(ag, "get_cloud", flaky_get)
+
+    assert ag.main() == 1
+    text = (tmp_path / "approval_error.md").read_text()
+    assert "Nothing was written" not in text
+    assert "was written" in text
+    assert "connection reset" in text
+    assert get_cloud(connect(db_url), name="Turbopuffer").unverified is False

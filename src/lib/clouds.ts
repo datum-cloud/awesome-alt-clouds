@@ -46,6 +46,8 @@ export const RESERVED_SLUGS = new Set<string>([
   "cname",
   "rss.xml",
   "sitemap-index.xml",
+  "healthz",
+  "awesome",
 ]);
 
 /** Canonical slug derivation. Lowercase, alphanumeric, dash-separated. */
@@ -61,13 +63,17 @@ export function slugify(name: string): string {
 /**
  * Attach a slug to every cloud, failing loudly on an empty slug, a reserved
  * path, or a collision between two clouds. Used by the data layer.
+ *
+ * A cloud that already carries a slug (the `clouds.slug` column) keeps it: a
+ * rename keeps the stored slug (see `update_cloud` in scripts/lib/clouds_repo.py),
+ * and profiles join on that column. Only clouds without one get `slugify(name)`.
  */
-export function withSlugs(clouds: Cloud[]): CloudWithSlug[] {
+export function withSlugs(clouds: (Cloud & { slug?: string })[]): CloudWithSlug[] {
   const seen = new Map<string, string>();
   const result: CloudWithSlug[] = [];
 
   for (const cloud of clouds) {
-    const slug = slugify(cloud.name);
+    const slug = cloud.slug ?? slugify(cloud.name);
 
     if (!slug) {
       throw new Error(

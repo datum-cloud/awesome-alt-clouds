@@ -115,3 +115,34 @@ def test_database_failure_exits_non_zero(env, monkeypatch):
     monkeypatch.delenv("TURSO_DATABASE_URL")
     assert wa.main() == 1
     assert "status=error\n" in env.read_text()
+
+
+def test_watchlist_row_and_decision_are_written_atomically(db_url, monkeypatch):
+    db = connect(db_url)
+    [before] = list_submissions(db)
+
+    def broken_decision_stmt(*args, **kwargs):
+        return ("UPDATE no_such_table SET x = 1", ())
+
+    monkeypatch.setattr(wa, "set_decision_stmt", broken_decision_stmt)
+    with pytest.raises(wa.DbError):
+        wa.add_to_watchlist(db, 7, "Acme", URL, "Infrastructure Clouds", "r", "c", "2026-11-25")
+
+    assert list_watchlist(db) == []  # the watchlist insert was rolled back
+    [after] = list_submissions(db)
+    assert (after.decision, after.decided_at) == (before.decision, before.decided_at)
+
+
+def test_set_decision_stmt_and_upsert_stmt_run_in_one_batch(db_url, monkeypatch):
+    db = connect(db_url)
+    batches = []
+    real_batch = db.batch
+
+    def spy(stmts):
+        batches.append(stmts)
+        return real_batch(stmts)
+
+    monkeypatch.setattr(db, "batch", spy)
+    assert wa.add_to_watchlist(db, 7, "Acme", URL, "Infra", "r", "c", "2026-11-25") is True
+    assert len(batches) == 1 and len(batches[0]) == 2
+    assert list_submissions(db)[0].decision == "watchlisted"

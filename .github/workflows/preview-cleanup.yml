@@ -1,8 +1,9 @@
 name: Preview Datum Compute cleanup
 
 # Manual only. Lists the previews in the project, or destroys the preview of one
-# branch with its basic-auth Secret and SecurityPolicy. Refuses
-# awesome-alt-clouds-uk and any name outside the alt-cloud-pv- preview prefix.
+# branch with its basic-auth Secret, SecurityPolicy and Turso database
+# (alt-clouds-pv-<slug>). Refuses awesome-alt-clouds-uk, the production database
+# alt-clouds, and any name outside the alt-cloud-pv- / alt-clouds-pv- prefixes.
 # See docs/datum-compute-previews.md.
 on:
   workflow_dispatch:
@@ -86,6 +87,17 @@ jobs:
       - name: Destroy the preview
         if: inputs.action == 'destroy'
         run: bash .github/scripts/preview.sh cleanup
+
+      # alt-clouds-pv-<slug>, named by the same preview.sh helper as the
+      # workload. Never fails the run (a branch may never have had a database).
+      - name: Destroy the preview database
+        if: inputs.action == 'destroy'
+        env:
+          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+        run: |
+          bash .github/scripts/preview.sh install-turso
+          bash .github/scripts/preview.sh db-destroy
 
       - name: List the previews
         run: |

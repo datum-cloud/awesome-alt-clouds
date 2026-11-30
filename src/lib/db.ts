@@ -7,48 +7,9 @@
  */
 import type { Client } from "@libsql/client";
 
-function hostnameOf(url: string): string {
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
+import { assertDbMatchesEnv } from "./db-guard";
 
-/**
- * Refuse to connect to a database that does not belong to `dataEnv`.
- *
- * Turso hosts look like `<db>-<org>.turso.io`. Production must hit
- * `alt-clouds-<org>.`, a preview must hit `alt-clouds-pv-`, and `file:` or bare
- * paths are only allowed when `dataEnv` is unset, empty or `local`.
- */
-export function assertDbMatchesEnv(
-  url: string,
-  dataEnv: string | undefined | null,
-  org: string | undefined | null
-): void {
-  const env = (dataEnv ?? "").trim();
-  if (env === "" || env === "local") return;
-  if (env !== "production" && env !== "preview") {
-    throw new Error(`Unknown DATA_ENV '${env}' (expected production, preview or local)`);
-  }
-  if (url.startsWith("file:") || !url.includes("://")) {
-    throw new Error(`DATA_ENV=${env} refuses a local database URL ('${url}')`);
-  }
-  const host = hostnameOf(url);
-  let expected: string;
-  if (env === "production") {
-    if (!org) throw new Error("DATA_ENV=production requires TURSO_ORG");
-    expected = `alt-clouds-${org}.`;
-  } else {
-    expected = "alt-clouds-pv-";
-  }
-  if (!host.startsWith(expected)) {
-    throw new Error(
-      `DATA_ENV=${env} requires a database host starting with '${expected}', got '${host}'`
-    );
-  }
-}
+export { assertDbMatchesEnv };
 
 let clientPromise: Promise<Client> | undefined;
 

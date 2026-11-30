@@ -118,6 +118,14 @@ def test_failed_migration_is_not_recorded(tmp_path):
         ("preview", "libsql://alt-clouds-pv-x-datum.turso.io", True),
         ("production", "libsql://alt-clouds-datum.turso.io", True),
         ("production", "libsql://alt-clouds-other.turso.io", False),
+        ("production", "http://alt-clouds-datum.turso.io", False),
+        ("production", "ws://alt-clouds-datum.turso.io", False),
+        ("production", "https://alt-clouds-datum.turso.io", True),
+        ("production", "LIBSQL://ALT-CLOUDS-DATUM.TURSO.IO", True),
+        ("production", "libsql://alt-clouds-datum.evil.example", False),
+        ("preview", "libsql://alt-clouds-pv-x-datum.turso.io.evil.example", False),
+        ("preview", "http://alt-clouds-pv-x-datum.turso.io", False),
+        ("preview", "https://alt-clouds-pv-x-datum.turso.io", True),
         ("preview", "file:x.db", False),
         ("bogus", "file:x.db", False),
         ("local", "file:x.db", True),
@@ -131,6 +139,10 @@ def test_assert_db_matches_env(data_env, url, ok):
     else:
         with pytest.raises(DbError):
             db_mod.assert_db_matches_env(url, data_env, "datum")
+
+
+def test_org_is_case_insensitive():
+    db_mod.assert_db_matches_env("libsql://alt-clouds-datum.turso.io", "production", "Datum")
 
 
 def test_production_requires_org():

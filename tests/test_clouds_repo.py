@@ -14,6 +14,8 @@ from lib.clouds_repo import (
     list_clouds,
     to_entry,
     update_cloud,
+    url_key,
+    validate_new_cloud,
 )
 from lib.db import apply_migrations, connect
 from lib.entry_format import Entry
@@ -98,6 +100,37 @@ def test_insert_rejects_duplicate_url(db):
     insert_cloud(db, _row())
     with pytest.raises(ValueError, match="url"):
         insert_cloud(db, _row(name="Other"))
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "https://acme.example",
+        "https://www.acme.example/",
+        "http://ACME.example/",
+        "https://acme.example//",
+    ],
+)
+def test_insert_rejects_duplicate_url_after_normalizing(db, variant):
+    insert_cloud(db, _row())
+    with pytest.raises(ValueError, match="duplicate url"):
+        insert_cloud(db, _row(name="Other", url=variant))
+
+
+def test_different_path_is_not_a_duplicate(db):
+    insert_cloud(db, _row(url="https://acme.example/gpu"))
+    insert_cloud(db, _row(name="Other", url="https://acme.example/cpu"))
+
+
+def test_claimed_urls_compare_normalized(db):
+    with pytest.raises(ValueError, match="duplicate url"):
+        validate_new_cloud(db, _row(), claimed_urls={"https://www.acme.example"})
+
+
+def test_url_key():
+    assert url_key("https://www.X.com/") == url_key("https://x.com") == "x.com"
+    assert url_key("https://x.com/a/") == "x.com/a"
+    assert url_key("x.com/a") == "x.com/a"
 
 
 def test_insert_rejects_duplicate_slug(db):

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from import_to_turso import import_watchlist
 from lib.db import apply_migrations, connect
 from lib.watchlist_repo import WatchlistRow, upsert_watchlist
-from render_watchlist import render_watchlist
+from render_watchlist import RenderRefused, render_watchlist
 
 ROOT = Path(__file__).resolve().parent.parent
 WATCHLIST = ROOT / "WATCHLIST.md"
@@ -66,8 +66,24 @@ def test_watchlist_replaces_rows_and_keeps_surroundings(db):
     assert "|------|-----" in out
 
 
-def test_watchlist_empty_db_leaves_header_only(db):
-    out = render_watchlist(db, TEMPLATE)
-    assert "https://old.example/" not in out
-    assert "| Name |" in out
-    assert out.endswith("\nTrailing note.\n")
+def test_watchlist_refuses_empty_db_over_existing_rows(db):
+    with pytest.raises(RenderRefused, match="0 rows"):
+        render_watchlist(db, TEMPLATE)
+
+
+def test_watchlist_empty_db_and_empty_table_is_fine(db):
+    template = TEMPLATE.replace(
+        "| Old | https://old.example/ | X | 2026-01-01 | r | c | 2026-01-02 |\n", ""
+    )
+    assert render_watchlist(db, template) == template
+
+
+def test_watchlist_main_refuses_without_writing(tmp_path, db, monkeypatch):
+    import render_watchlist as mod
+
+    path = tmp_path / "WATCHLIST.md"
+    path.write_text(TEMPLATE, encoding="utf-8")
+    monkeypatch.setattr(mod, "connect", lambda: db)
+    monkeypatch.setattr(sys, "argv", ["render_watchlist.py", str(path)])
+    assert mod.main() == 1
+    assert path.read_text(encoding="utf-8") == TEMPLATE

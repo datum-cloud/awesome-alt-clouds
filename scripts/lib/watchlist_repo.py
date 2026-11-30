@@ -6,6 +6,7 @@ failures propagate as `lib.db.DbError`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from lib.db import Db
@@ -32,10 +33,9 @@ def list_watchlist(db: Db) -> list[WatchlistRow]:
     return [WatchlistRow(**r) for r in rows]
 
 
-def upsert_watchlist(db: Db, row: WatchlistRow) -> None:
-    """Insert, or update the existing row with the same url (keeping its id and
-    therefore its position in the list)."""
-    db.execute(
+def upsert_watchlist_stmt(row: WatchlistRow) -> tuple[str, Sequence]:
+    """Statement for `upsert_watchlist`, to run inside a larger `Db.batch`."""
+    return (
         "INSERT INTO watchlist (name, url, category, date_added, reason_not_qualifying,"
         " criteria_need, last_reviewed) VALUES (?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(url) DO UPDATE SET name = excluded.name, category = excluded.category,"
@@ -52,6 +52,12 @@ def upsert_watchlist(db: Db, row: WatchlistRow) -> None:
             row.last_reviewed,
         ),
     )
+
+
+def upsert_watchlist(db: Db, row: WatchlistRow) -> None:
+    """Insert, or update the existing row with the same url (keeping its id and
+    therefore its position in the list)."""
+    db.execute(*upsert_watchlist_stmt(row))
 
 
 def remove_watchlist(db: Db, url: str) -> bool:

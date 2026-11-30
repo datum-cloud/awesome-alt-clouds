@@ -1,6 +1,7 @@
 /**
  * llms.txt / llms-full.txt renderers. Ported from the former scripts/generate_llms.py;
- * src/lib/llms.test.ts pins the output byte for byte against goldens that script produced.
+ * src/lib/llms.test.ts pins the output byte for byte against goldens (first produced by that
+ * script, regenerated from this module when the Turso wording replaced the README/git-history wording).
  * URLs here are deliberately hard-coded to the production origin (the files are for LLM crawlers).
  */
 import { getCategoryDescription } from "./categories";
@@ -25,7 +26,7 @@ const PIPELINE_BLOCK = `## Submission & Evaluation Pipeline
 - Evaluation uses Python scripts with web scraping (Jina Reader + requests) and Claude AI for metadata generation
 - Passing services (score ≥ 2) get an automatic PR; failing services get a needs-review label for admin override
 - Admin override: comment \`/approve 3\` on any issue to force-approve with score override
-- clouds.json is regenerated on every PR merge; dateAdded comes from git history`;
+- The directory lives in a Turso (libSQL) database: the site, clouds.json and llms.txt are served live from it, and README.md is re-rendered from it after each change`;
 
 const CONTACT_BLOCK = `## Contact
 
@@ -77,8 +78,8 @@ export function renderLlmsTxt(clouds: readonly CloudLike[]): string {
     "",
     "## Data",
     "",
-    `- [clouds.json](https://www.alt-cloud.org/clouds.json): Machine-readable JSON file with all ${total}+ entries including name, URL, description, score (2 or 3), categories, and dateAdded. Updated automatically on each PR merge.`,
-    "- [README (Awesome List)](https://raw.githubusercontent.com/datum-cloud/awesome-alt-clouds/main/README.md): Canonical markdown source of the directory, organized by category with scoring badges. Hosted on GitHub.",
+    `- [clouds.json](https://www.alt-cloud.org/clouds.json): Machine-readable JSON file with all ${total}+ entries including name, URL, description, score (2 or 3), categories, and dateAdded. Served live from the directory database.`,
+    "- [README (Awesome List)](https://raw.githubusercontent.com/datum-cloud/awesome-alt-clouds/main/README.md): Markdown rendering of the directory (generated from the database), organized by category with scoring badges. Hosted on GitHub.",
     "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Source repository. Contains submission workflows, evaluation scripts, and contribution guidelines.",
     "",
     "## Key Facts",
@@ -118,8 +119,8 @@ export function renderLlmsFullTxt(
     "",
     "- [Directory Homepage](https://www.alt-cloud.org/): Interactive searchable directory. Filter by category, search by name or description, sort alphabetically, by score, or by recently added date. All data loaded from /clouds.json.",
     "- [Submit a Service](https://www.alt-cloud.org/submit/): Web form that creates a GitHub issue, triggers automated AI evaluation (pricing page detection, signup detection, status page detection), and opens a PR on pass.",
-    "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Source of truth. Contains README.md (the awesome list), evaluation scripts in /scripts, and GitHub Actions workflows in .github/workflows.",
-    `- [Machine-Readable Data](https://www.alt-cloud.org/clouds.json): JSON array of all ${total}+ entries with fields: name, url, description, score (2 or 3), categories (array), dateAdded (ISO date from git history).`,
+    "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Contains README.md (the awesome list, rendered from the Turso database that is the source of truth), evaluation scripts in /scripts, and GitHub Actions workflows in .github/workflows.",
+    `- [Machine-Readable Data](https://www.alt-cloud.org/clouds.json): JSON array of all ${total}+ entries with fields: name, url, description, score (2 or 3), categories (array), dateAdded (ISO date the entry was listed).`,
     "",
     CRITERIA_BLOCK,
     "",

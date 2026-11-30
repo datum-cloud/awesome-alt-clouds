@@ -5,6 +5,11 @@ Usage: python scripts/render_readme.py [README.md]
 Everything outside the entry bullets of each `## <Category>` section (intro,
 section prose, Contributing, ...) is kept exactly as it is in the file.
 Prints `changed` or `unchanged`. Exits non-zero on failure.
+
+Safety: it refuses (exit 1, nothing written) when the database returns no
+clouds, or when the rendered entry count is more than 10% below the number of
+entries already in the file -- an empty or truncated database must never wipe
+the README through the sync-readme commit.
 """
 
 import os
@@ -18,6 +23,11 @@ from lib.entry_format import format_entry, parse_entry  # noqa: E402
 from lib.taxonomy import CATEGORIES  # noqa: E402
 
 DEFAULT_PATH = os.path.join(os.path.dirname(__file__), "..", "README.md")
+MAX_DROP = 0.10
+
+
+class RenderRefused(Exception):
+    """The render would remove too much of the file; nothing should be written."""
 
 
 def _is_bullet(line: str) -> bool:
@@ -36,9 +46,16 @@ def _splice_section(section: list[str], bullets: list[str]) -> list[str]:
     return section[: last_text + 1] + [""] + bullets + section[last_text + 1 :]
 
 
-def render_readme(db: Db, template: str) -> str:
+def _count_bullets(lines: list[str]) -> int:
+    return sum(1 for line in lines if _is_bullet(line))
+
+
+def render_readme(db: Db, template: str, max_drop: float = MAX_DROP) -> str:
+    rows = list_clouds(db)
+    if not rows:
+        raise RenderRefused("the database returned 0 clouds; refusing to empty the README")
     by_category: dict[str, list[str]] = {c: [] for c in CATEGORIES}
-    for row in list_clouds(db):
+    for row in rows:
         by_category.setdefault(row.category, []).append(format_entry(to_entry(row)))
 
     lines = template.split("\n")
@@ -51,6 +68,12 @@ def render_readme(db: Db, template: str) -> str:
         if heading in by_category:
             section = _splice_section(section, by_category[heading])
         out.extend(section)
+    before, after = _count_bullets(lines), _count_bullets(out)
+    if before and after < before * (1 - max_drop):
+        raise RenderRefused(
+            f"entry count would drop from {before} to {after} "
+            f"(more than {max_drop:.0%}); refusing to write"
+        )
     return "\n".join(out)
 
 
@@ -60,7 +83,7 @@ def main() -> int:
         with open(path, encoding="utf-8", newline="") as f:
             original = f.read()
         rendered = render_readme(connect(), original)
-    except (DbError, OSError) as exc:
+    except (DbError, OSError, RenderRefused) as exc:
         print(f"Render failed: {exc}", file=sys.stderr)
         return 1
     if rendered == original:

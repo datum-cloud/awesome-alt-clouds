@@ -123,6 +123,45 @@ describe("profiles", () => {
     expect((await getProfiles()).length).toBe(2);
   });
 
+  it("socials keep only http(s) URLs", async () => {
+    await db.client.batch(
+      [
+        {
+          sql: `INSERT INTO clouds (id, slug, name, url, description, score, category)
+                VALUES (3, 'social-co', 'Social Co', 'https://s.example', 'S.', 3, 'Workload Clouds')`,
+          args: [],
+        },
+        {
+          sql: `INSERT INTO profiles (cloud_id, status, regions, services, socials, body_md)
+                VALUES (3, 'reviewed', '[]', '[]', ?, '')`,
+          args: [
+            JSON.stringify({
+              x: "javascript:alert(1)",
+              linkedin: "https://linkedin.com/company/s",
+              github: "data:text/html,hi",
+              website: "/relative",
+            }),
+          ],
+        },
+        {
+          sql: `INSERT INTO clouds (id, slug, name, url, description, score, category)
+                VALUES (4, 'bad-co', 'Bad Co', 'https://b.example', 'B.', 3, 'Workload Clouds')`,
+          args: [],
+        },
+        {
+          sql: `INSERT INTO profiles (cloud_id, status, regions, services, socials, body_md)
+                VALUES (4, 'reviewed', '[]', '[]', ?, '')`,
+          args: [JSON.stringify({ github: "vbscript:x", website: "not a url" })],
+        },
+      ],
+      "write"
+    );
+    expect((await getProfile("social-co"))?.data.socials).toEqual({
+      linkedin: "https://linkedin.com/company/s",
+    });
+    expect((await getProfile("bad-co"))?.data.socials).toBeUndefined();
+  });
+
   it("update links keep only http(s) URLs", async () => {
     const updates = (await getProfile("draft-co"))?.data.updates ?? [];
     expect(updates.map((u) => u.title)).toEqual(["Bad", "Junk"]);

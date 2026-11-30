@@ -23,7 +23,7 @@ Replace every GitHub-issue-driven feature with DB-backed forms, a status page an
 | `[Graduation] <Name>` issue (site `EmergingBanner` + browser extension) | `/graduate/<slug>` form + `POST /api/graduation-requests` (extension calls the same API) |
 | Comment `/approve-graduation [Category]` | Admin graduation **Approve** (category select) |
 | "Comment on the original issue with evidence" (WATCHLIST.md) | `/watchlist/` → **Submit evidence** form → `watchlist_evidence` → admin queue |
-| Issue thread as the audit trail | `audit_log` table + `/admin/audit` |
+| Issue thread as the audit trail | `audit_log` table + `/awesome/audit` |
 
 Kept on GitHub: the footer's "Report an issue" (site bugs, not data) and the `sync-readme.yml` bot commit.
 
@@ -39,7 +39,7 @@ Submitter ─▶ /submit ─▶ POST /api/submissions
 Actions evaluate_submission.py --batch <id>
   status queued→evaluating→evaluated (or duplicate / failed), score, criteria, report_md, suggestions
 
-Maintainer ─▶ /admin/submissions/<id>  (GitHub OAuth + allowlist)
+Maintainer ─▶ /awesome/submissions/<id>  (GitHub OAuth + allowlist)
   Approve  → status=approving + dispatch approve-submission {id, overrides}
              → approve_submission.py --id → clouds + draft profile → status=approved → dispatch data-changed
   Reject   → status=rejected, reject_reason          (direct DB write, audit_log)
@@ -130,7 +130,7 @@ CREATE TABLE rate_limits (
 - **Bot filter:** Cloudflare Turnstile (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`) on every public form, plus a hidden honeypot field.
 - **Rate limits:** submissions 5 batches/IP/hour, max 10 URLs per batch; graduation requests 5/IP/hour; evidence 10/IP/hour; 3 open graduation requests per cloud. All are enforced via `rate_limits`, keyed on `ip_hash`.
 - **URL safety (SSRF, because the evaluator fetches the URL):** `https?` only, no userinfo, no IP literals, no `localhost`/`.local`/`.internal`, port 80/443 or none, max 2048 chars. The Python fetcher re-checks that the resolved IP isn't private.
-- **Admin:** GitHub OAuth (`GITHUB_OAUTH_CLIENT_ID/SECRET`, scope `read:user`). Login is allowed when the user's login is in `ADMIN_GITHUB_LOGINS` (comma list). The session is an HMAC-signed cookie (`SESSION_SECRET`), `HttpOnly; Secure; SameSite=Lax`, 7 days. Every `POST /api/admin/*` checks that `Origin` equals the site origin.
+- **Admin:** GitHub OAuth (`GITHUB_OAUTH_CLIENT_ID/SECRET`, scope `read:user`). Login is allowed when the user's login is in `ADMIN_GITHUB_LOGINS` (comma list). The session is an HMAC-signed cookie (`SESSION_SECRET`), `HttpOnly; Secure; SameSite=Lax`, 7 days. Every `POST /api/awesome/*` checks that `Origin` equals the site origin.
 - **Server privileges change:** the runtime now needs a **read-write** Turso token (Turso tokens are per-database). Production uses an RW token for `alt-clouds`. Each preview already has its own RW DB `alt-clouds-pv-<slug>` (phase 1), so every form and admin action works on previews and writes only there.
 - **The server holds `GITHUB_DISPATCH_TOKEN`:** a fine-grained PAT or App token, limited to this repo, with `contents: write` (required by `repository_dispatch`).
 - **Privacy:** no submitter email is collected. Raw IPs are never stored, only `ip_hash`.

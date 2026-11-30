@@ -3,11 +3,17 @@
 issues -> the Turso (libSQL) database.
 
 Usage:
-  python scripts/import_to_turso.py [--skip-submissions] [--dry-run]
+  python scripts/import_to_turso.py [--skip-submissions] [--dry-run] [--require-dates]
 
 The database comes from $TURSO_DATABASE_URL / $TURSO_AUTH_TOKEN (see
 scripts/lib/db.py). `--dry-run` imports into a throwaway in-memory database and
-prints the counts, so the real data can be checked without touching anything.
+prints the counts, so the real data can be checked without touching anything
+(it ignores $DATA_ENV / $TURSO_DATABASE_URL entirely).
+
+dateAdded is rebuilt from the README's git history. When git is missing, the
+clone is shallow, or more than 5% of entries end up without a date, a loud
+warning goes to stderr; `--require-dates` turns that into a failure (exit 1,
+nothing written). Run the production import from a full clone with it.
 Submissions need a GitHub token (`--token`, or $GH_TOKEN / $GITHUB_TOKEN).
 
 Every step is an upsert, so re-running is safe and picks up changed rows.
@@ -20,6 +26,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -29,7 +36,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from lib.clouds_repo import from_entry, get_cloud, insert_cloud, update_cloud  # noqa: E402
-from lib.db import Db, DbError, apply_migrations, connect  # noqa: E402
+from lib.db import Db, DbError, SqliteDb, apply_migrations, connect  # noqa: E402
 from lib.entry_format import ENTRY_RE, Entry, parse_entry  # noqa: E402
 from lib.profiles_repo import (  # noqa: E402
     parse_profile_md,
@@ -45,6 +52,7 @@ MIGRATIONS_DIR = ROOT / "db" / "migrations"
 DEFAULT_REPO = "datum-cloud/awesome-alt-clouds"
 GITHUB_API = "https://api.github.com"
 PER_PAGE = 100
+MAX_UNDATED = 0.05
 
 
 def _raise_all(what: str, problems: list[str]) -> None:
@@ -75,7 +83,7 @@ def _build_date_added_map(readme_path: str) -> dict[str, str]:
                 "--date=short",  # YYYY-MM-DD
                 "-p",  # include patch
                 "--",
-                readme_path,
+                os.path.abspath(readme_path),
             ],
             capture_output=True,
             text=True,
@@ -216,14 +224,56 @@ def parse_watchlist(content: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
+def _memory_db() -> Db:
+    """A throwaway in-memory database. Built directly (not via `connect()`), so the
+    $DATA_ENV guard never sees it: `--dry-run` and the validation pass work even
+    with DATA_ENV=production exported, and can never reach Turso."""
+    return SqliteDb(":memory:")
+
+
 def _scratch_db() -> Db:
-    db = connect("file::memory:")
+    db = _memory_db()
     apply_migrations(db, MIGRATIONS_DIR)
     return db
 
 
-def import_clouds(db: Db, readme_path: Path) -> int:
+def _is_shallow_clone(readme_path: str) -> bool:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            capture_output=True,
+            text=True,
+            cwd=os.path.dirname(os.path.abspath(readme_path)),
+        )
+    except FileNotFoundError:
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
+def date_warnings(readme_path: str, entries: list[dict]) -> list[str]:
+    """Reasons the rebuilt dateAdded values cannot be trusted (empty when fine)."""
+    warnings = []
+    if shutil.which("git") is None:
+        warnings.append("git is not installed: dateAdded cannot be rebuilt from history")
+    elif _is_shallow_clone(readme_path):
+        warnings.append(
+            "the repository is a shallow clone: dateAdded would come from the wrong "
+            "(truncated) history; use a full clone (fetch-depth: 0)"
+        )
+    undated = sum(1 for e in entries if not e.get("dateAdded"))
+    if entries and undated / len(entries) > MAX_UNDATED:
+        warnings.append(
+            f"{undated} of {len(entries)} entries have no dateAdded "
+            f"(more than {MAX_UNDATED:.0%}; is {readme_path} inside a full git clone?)"
+        )
+    return warnings
+
+
+def import_clouds(db: Db, readme_path: Path, require_dates: bool = False) -> int:
     """Upsert every README entry by url; returns the number of entries.
+
+    Prints a loud stderr warning when dateAdded looks unreliable (see
+    `date_warnings`); with `require_dates` that raises ValueError before any write.
 
     Raises ValueError listing every entry that is not in exactly one category
     or fails validation. Entries are
@@ -231,6 +281,12 @@ def import_clouds(db: Db, readme_path: Path) -> int:
     write; conflicts with rows already in the database can still surface mid-write.
     """
     entries = parse_readme(str(readme_path))
+
+    warnings = date_warnings(str(readme_path), entries)
+    for warning in warnings:
+        print(f"WARNING (dateAdded): {warning}", file=sys.stderr)
+    if require_dates:
+        _raise_all("dateAdded problems (--require-dates)", warnings)
 
     multi = [
         f"{e['name']} ({', '.join(e['categories'])})" for e in entries if len(e["categories"]) != 1
@@ -457,6 +513,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true", help="import into an in-memory database")
     parser.add_argument("--skip-submissions", action="store_true", help="do not call GitHub")
+    parser.add_argument(
+        "--require-dates",
+        action="store_true",
+        help="fail (write nothing) if dateAdded cannot be rebuilt reliably from git",
+    )
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repo (owner/name)")
     parser.add_argument("--token", help="GitHub token (default: $GH_TOKEN or $GITHUB_TOKEN)")
     parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
@@ -473,10 +534,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        db = connect("file::memory:") if args.dry_run else connect()
+        db = _memory_db() if args.dry_run else connect()
         apply_migrations(db, MIGRATIONS_DIR)
         counts = {
-            "clouds": import_clouds(db, args.readme),
+            "clouds": import_clouds(db, args.readme, require_dates=args.require_dates),
             "profiles": import_profiles(db, args.profiles_dir),
             "watchlist": import_watchlist(db, args.watchlist),
         }

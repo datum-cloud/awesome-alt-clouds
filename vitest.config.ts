@@ -7,7 +7,7 @@ export default defineConfig({
     __SITE_BLOCK_BOTS__: "false",
   },
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "compute/**/*.test.js"],
     environment: "node",
   },
 });

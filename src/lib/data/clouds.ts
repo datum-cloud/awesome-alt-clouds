@@ -11,7 +11,7 @@ import { CACHE_TTL_MS, cached } from "./cache";
 export async function loadClouds(db: Client): Promise<CloudWithSlug[]> {
   const [cloudRows, tagRows] = await Promise.all([
     db.execute(
-      "SELECT id, name, url, description, score, unverified, category, date_added FROM clouds ORDER BY lower(name), id"
+      "SELECT id, slug, name, url, description, score, unverified, category, date_added FROM clouds ORDER BY lower(name), id"
     ),
     db.execute("SELECT cloud_id, tag FROM cloud_tags ORDER BY cloud_id, position"),
   ]);
@@ -28,7 +28,9 @@ export async function loadClouds(db: Client): Promise<CloudWithSlug[]> {
   const rank = (category: string) => order.get(category) ?? order.size;
 
   const rows = cloudRows.rows.map((row) => {
-    const cloud: Cloud = {
+    const cloud: Cloud & { slug: string } = {
+      // The stored slug, not slugify(name): it survives a rename and is what profiles join on.
+      slug: String(row.slug ?? ""),
       name: String(row.name),
       url: String(row.url),
       description: String(row.description),
