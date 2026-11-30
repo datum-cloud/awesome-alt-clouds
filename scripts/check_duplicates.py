@@ -2,34 +2,33 @@
 """
 Duplicate detection for awesome-alt-clouds submissions.
 
-Checks two sources in order:
+Library used by the DB-keyed evaluation job (`evaluate_submission.py`). It has no GitHub side
+effects: it only returns what matched.
+
   1. the clouds table in Turso (fail-open: when the database is unset or unreachable the
-     check sees no existing clouds and warns) — blocks re-submission of already-listed
-     services. Matches
-     on exact domain, fuzzy name (including exact-name equality for short
-     brand names), or a live HTTP redirect proving the submitted URL and an
-     existing entry resolve to the same domain (e.g. 'ory.sh' -> 'ory.com').
-  2. the watchlist table in Turso (same fail-open rule) — flags re-submissions of watched
-     candidates without
-     blocking them; lets the normal evaluation run so they can be promoted.
+     check sees no existing clouds and warns). Matches on exact domain, fuzzy name
+     (including exact-name equality for short brand names), or a live HTTP redirect proving
+     the submitted URL and an existing entry resolve to the same domain (e.g. 'ory.sh' ->
+     'ory.com'). The live fetch goes through the SSRF-safe `lib.fetcher.safe_get`.
+  2. the watchlist table in Turso (same fail-open rule), to flag re-submissions of watched
+     candidates without blocking them.
 
-Closed GitHub Issues are intentionally NOT checked. A declined submission
-must be able to re-submit freely — that is the whole point of the watchlist.
-
-Writes is_duplicate=true/false to $GITHUB_OUTPUT.
-Exits 0 always — failures are non-fatal to avoid blocking submissions.
+Closed/rejected submissions are intentionally NOT checked: a declined submission must be able
+to re-submit freely, which is the whole point of the watchlist.
 """
 
 import logging
 import os
 import re
+import sys
 from urllib.parse import urlparse
 
-import requests
+sys.path.insert(0, os.path.dirname(__file__))
 
-from lib.clouds_repo import list_clouds
-from lib.db import connect
-from lib.watchlist_repo import list_watchlist
+from lib.clouds_repo import list_clouds  # noqa: E402
+from lib.db import connect  # noqa: E402
+from lib.fetcher import safe_get  # noqa: E402
+from lib.watchlist_repo import list_watchlist  # noqa: E402
 
 # Noise words stripped during name normalisation.
 # 'io' is included to collapse TLD-style suffixes (e.g. "Fly.io" -> "fly").
@@ -138,7 +137,7 @@ def resolve_final_domain(url: str, timeout: int = 10) -> str:
     """
     try:
         headers = {'User-Agent': 'Mozilla/5.0 (compatible; AwesomeAltCloudsBot/1.0)'}
-        resp = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True, stream=True)
+        resp = safe_get(url, headers=headers, timeout=timeout, stream=True)
         resp.close()
         return normalize_domain(resp.url)
     except Exception as e:
@@ -187,92 +186,6 @@ def check_clouds_json_with_redirects(
             return ('redirect_domain', redirect_match)
 
     return (None, None)
-
-
-def _gh_headers(gh_token: str) -> dict:
-    return {
-        'Authorization': f'Bearer {gh_token}',
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-    }
-
-
-def post_comment(repo: str, issue_number: int, body: str, gh_token: str) -> None:
-    """Post a comment on a GitHub issue. Silently ignores errors."""
-    try:
-        url = f'https://api.github.com/repos/{repo}/issues/{issue_number}/comments'
-        resp = requests.post(url, headers=_gh_headers(gh_token), json={'body': body}, timeout=15)
-        resp.raise_for_status()
-    except Exception as e:
-        logging.warning('Failed to post comment on issue %s: %s', issue_number, e)
-
-
-def add_label(repo: str, issue_number: int, label: str, gh_token: str) -> None:
-    """Add a label to a GitHub issue. Silently ignores errors."""
-    try:
-        url = f'https://api.github.com/repos/{repo}/issues/{issue_number}/labels'
-        resp = requests.post(url, headers=_gh_headers(gh_token), json={'labels': [label]}, timeout=15)
-        resp.raise_for_status()
-    except Exception as e:
-        logging.warning('Failed to add label to issue %s: %s', issue_number, e)
-
-
-def close_issue(repo: str, issue_number: int, gh_token: str) -> None:
-    """Close a GitHub issue. Silently ignores errors."""
-    try:
-        url = f'https://api.github.com/repos/{repo}/issues/{issue_number}'
-        resp = requests.patch(url, headers=_gh_headers(gh_token), json={'state': 'closed'}, timeout=15)
-        resp.raise_for_status()
-    except Exception as e:
-        logging.warning('Failed to close issue %s: %s', issue_number, e)
-
-
-def build_comment(match_type: str, match: dict) -> str:
-    """Build a GitHub comment body for a duplicate match.
-
-    Args:
-        match_type: 'exact_domain' or 'fuzzy_name'
-        match:      the matching entry dict from clouds.json
-    """
-    name = match.get('name', 'Unknown')
-    url = match.get('url', '')
-    desc = match.get('description', '')
-
-    if match_type == 'exact_domain':
-        return (
-            '⚠️ **Duplicate Submission**\n\n'
-            'This service is already included in the Alt Cloud list:\n'
-            f'- **[{name}]({url})** — {desc}\n\n'
-            'Closing this issue as a duplicate. If you believe this is a different '
-            'service or a significant update, please reopen with additional context.'
-        )
-    elif match_type == 'fuzzy_name':
-        return (
-            '⚠️ **Possible Duplicate**\n\n'
-            'A similar service may already be listed:\n'
-            f'- **[{name}]({url})** — {desc}\n\n'
-            'Proceeding with admin review, but flagging as a possible duplicate.'
-        )
-    elif match_type == 'redirect_domain':
-        return (
-            '🔁 **Duplicate via Domain Redirect**\n\n'
-            'This URL redirects to a service already listed in Alt Cloud '
-            '(confirmed via HTTP redirect, not just name similarity):\n'
-            f'- **[{name}]({url})** — {desc}\n\n'
-            'Proceeding with admin review, but flagging as a likely duplicate.'
-        )
-    else:
-        raise ValueError(f'Unknown match_type: {match_type!r}')
-
-
-def _write_github_output(key: str, value: str) -> None:
-    """Write a key=value pair to $GITHUB_OUTPUT (or stdout if not set)."""
-    github_output = os.environ.get('GITHUB_OUTPUT', '')
-    if github_output:
-        with open(github_output, 'a', encoding='utf-8') as f:
-            f.write(f'{key}={value}\n')
-    else:
-        logging.warning('GITHUB_OUTPUT not set; skipping output: %s=%s', key, value)
 
 
 def load_clouds() -> list[dict]:
@@ -327,82 +240,22 @@ def load_watchlist() -> list[dict]:
         return []
 
 
-def main() -> None:
-    issue_body = os.environ.get('ISSUE_BODY', '')
-    issue_number = int(os.environ.get('ISSUE_NUMBER') or '0')
-    issue_title = os.environ.get('ISSUE_TITLE', '')
-    gh_token = os.environ.get('GH_TOKEN', '')
-    repo = os.environ.get('REPO', '')
+def find_duplicate(url: str, name: str = '', clouds: list[dict] | None = None):
+    """Return `(match_type, entry)` for an already-listed service, or `(None, None)`.
 
-    # Extract URLs from issue body (same logic as evaluate_submission.py)
-    urls = []
-    numbered = re.findall(r'^\d+\.\s*(https?://[^\s]+)', issue_body, re.MULTILINE)
-    if numbered:
-        urls.extend(numbered)
-    if not urls:
-        m = re.search(r'\*\*URL:\*\*\s*(https?://[^\s]+)', issue_body)
-        if m:
-            urls.append(m.group(1).strip())
-    if not urls:
-        urls = re.findall(r'https?://[^\s\)]+', issue_body)
-    urls = [u.strip().rstrip('.,;:') for u in urls if 'github.com' not in u][:5]
-
-    if not urls:
-        logging.info('No URLs found in issue body — skipping duplicate check.')
-        _write_github_output('is_duplicate', 'false')
-        _write_github_output('duplicate_reason', 'no_urls')
-        return
-
-    submitted_domain = normalize_domain(urls[0])
-    submitted_name = issue_title
-
-    # 1. Check the existing clouds (database; fail-open to an empty list).
-    # Closed GitHub Issues are intentionally NOT checked: a previously-rejected
-    # submission must be able to re-submit freely.
-    clouds = load_clouds()
-
-    match_type, match = check_clouds_json_with_redirects(submitted_domain, submitted_name, urls[0], clouds)
-
-    if match_type is not None:
-        assert match is not None, f"match_type is {match_type!r} but match is None"
-        comment = build_comment(match_type, match)
-        post_comment(repo, issue_number, comment, gh_token)
-        add_label(repo, issue_number, 'duplicate', gh_token)
-        if match_type == 'exact_domain':
-            close_issue(repo, issue_number, gh_token)
-        _write_github_output('is_duplicate', 'true')
-        _write_github_output('duplicate_reason', match_type)
-        return
-
-    # 2. Check the watchlist — flag re-submissions of watched candidates so
-    # reviewers know this is a repeat attempt, but do NOT block evaluation.
-    # The service may have improved; let the evaluator decide.
-    watchlist = load_watchlist()
-
-    watchlist_match = next(
-        (entry for entry in watchlist if normalize_domain(entry.get('url', '')) == submitted_domain),
-        None,
-    )
-
-    if watchlist_match:
-        criteria = watchlist_match.get('criteriaNeed', 'see watchlist')
-        comment = (
-            '📋 **Watchlist Re-submission**\n\n'
-            'This service is currently on the [Watchlist](https://www.alt-cloud.org/watchlist/) '
-            f'and is being re-evaluated. Previously it did not qualify because: '
-            f'_{watchlist_match.get("reasonNotQualifying", "criteria not met")}_\n\n'
-            f'**Criteria still needed:** {criteria}\n\n'
-            'Proceeding with a fresh evaluation — if the criteria above are now met, '
-            'this submission will be promoted to the main list automatically.'
-        )
-        post_comment(repo, issue_number, comment, gh_token)
-        add_label(repo, issue_number, 'watchlist', gh_token)
-        _write_github_output('is_duplicate', 'false')
-        _write_github_output('duplicate_reason', 'watchlist_resubmission')
-    else:
-        _write_github_output('is_duplicate', 'false')
-        _write_github_output('duplicate_reason', 'no_match')
+    `match_type` is 'exact_domain', 'redirect_domain' or 'fuzzy_name' (see
+    `check_clouds_json_with_redirects`). `clouds` defaults to `load_clouds()`.
+    """
+    if clouds is None:
+        clouds = load_clouds()
+    return check_clouds_json_with_redirects(normalize_domain(url), name, url, clouds)
 
 
-if __name__ == '__main__':
-    main()
+def find_watchlist_match(url: str, watchlist: list[dict] | None = None) -> dict | None:
+    """The watchlist row whose domain equals `url`'s domain, or None. Never blocks a submission."""
+    if watchlist is None:
+        watchlist = load_watchlist()
+    domain = normalize_domain(url)
+    if not domain:
+        return None
+    return next((e for e in watchlist if normalize_domain(e.get('url', '')) == domain), None)

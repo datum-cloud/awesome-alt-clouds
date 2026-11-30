@@ -7,6 +7,7 @@
 //
 // - Listens on HOST (default "::"): Datum networks are IPv6 only, and an
 //   IPv4-only socket starts but never answers. PORT defaults to 3000.
+// - POST /api/* goes straight to the Astro handler (other methods get 405).
 // - GET/HEAD first try a file in dist/client (`format: "directory"`, so /foo and
 //   /foo/ map to foo/index.html). Everything else goes to the Astro handler
 //   (@astrojs/node `mode: "middleware"`, through node:http).
@@ -187,12 +188,14 @@ async function onRequest(req, res) {
     return;
   }
 
-  if (req.method !== "GET" && req.method !== "HEAD") {
+  // Public form endpoints (src/pages/api/*) take POST; everything else stays read-only.
+  const isApiPost = req.method === "POST" && pathname.startsWith("/api/");
+  if (req.method !== "GET" && req.method !== "HEAD" && !isApiPost) {
     sendPlain(res, 405, "Method Not Allowed", { Allow: "GET, HEAD" });
     return;
   }
 
-  const found = await findStatic(pathname);
+  const found = isApiPost ? null : await findStatic(pathname);
   if (found) {
     await serveStatic(req, res, pathname, found);
     return;

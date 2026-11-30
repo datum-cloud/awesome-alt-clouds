@@ -37,6 +37,13 @@ class SubmissionRow:
     decided_at: str | None = None
     cloud_id: int | None = None
     id: int | None = None
+    batch_id: int | None = None
+    status: str = "evaluated"
+    reject_reason: str | None = None
+    suggested: dict = field(default_factory=dict)
+    overrides: dict = field(default_factory=dict)
+    last_error: str | None = None
+    status_changed_at: str | None = None
 
 
 def _check_decision(decision: str) -> None:

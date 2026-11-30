@@ -44,6 +44,20 @@ class TestNormalizeDomain:
         assert cd.normalize_domain('https://example.com:8080/path') == 'example.com'
 
 
+class TestSharedFixtureParity:
+    """tests/fixtures/intake/domains.json is also asserted from src/lib/intake/duplicates.test.ts."""
+
+    _FIXTURE = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'intake', 'domains.json')))
+
+    @pytest.mark.parametrize('raw,expected', _FIXTURE['domains'])
+    def test_domain(self, raw, expected):
+        assert cd.normalize_domain(raw) == expected
+
+    @pytest.mark.parametrize('raw,expected', _FIXTURE['names'])
+    def test_name(self, raw, expected):
+        assert cd.normalize_name(raw) == expected
+
+
 # ---------------------------------------------------------------------------
 # normalize_name
 # ---------------------------------------------------------------------------
@@ -326,287 +340,37 @@ class TestCheckCloudsJsonWithRedirects:
 
 
 # ---------------------------------------------------------------------------
-# post_comment / add_label / close_issue
+# find_duplicate / find_watchlist_match (DB-keyed evaluation job; no GitHub side effects)
 # ---------------------------------------------------------------------------
 
+class TestFindDuplicate:
 
-def _make_gh_response(issues, link_header=None):
-    """Build a mock requests.Response for the GitHub API."""
-    mock = MagicMock()
-    mock.status_code = 200
-    mock.json.return_value = issues
-    mock.headers = {}
-    if link_header:
-        mock.headers['Link'] = link_header
-    mock.raise_for_status = MagicMock()
-    return mock
+    CLOUDS = [{'name': 'Fly.io', 'url': 'https://fly.io', 'description': 'App hosting.'}]
 
-class TestGitHubApiActions:
+    def test_exact_domain_is_returned(self):
+        with patch.object(cd, 'resolve_final_domain', return_value=''):
+            kind, match = cd.find_duplicate('https://www.fly.io/docs', '', clouds=self.CLOUDS)
+        assert kind == 'exact_domain'
+        assert match['name'] == 'Fly.io'
 
-    def _mock_post(self, status=201):
-        mock = MagicMock()
-        mock.status_code = status
-        mock.raise_for_status = MagicMock()
-        return mock
+    def test_redirect_domain_is_returned(self):
+        with patch.object(cd, 'resolve_final_domain', return_value='fly.io'):
+            kind, match = cd.find_duplicate('https://old-fly.example', '', clouds=self.CLOUDS)
+        assert kind == 'redirect_domain'
+        assert match['name'] == 'Fly.io'
 
-    def test_post_comment_calls_correct_endpoint(self):
-        mock_resp = self._mock_post()
-        with patch('requests.post', return_value=mock_resp) as mock_post:
-            cd.post_comment('owner/repo', 42, 'Hello', 'token')
-        mock_post.assert_called_once()
-        call_args = mock_post.call_args
-        assert '/issues/42/comments' in call_args[0][0]
-        assert call_args[1]['json']['body'] == 'Hello'
+    def test_no_match(self):
+        with patch.object(cd, 'resolve_final_domain', return_value=''):
+            assert cd.find_duplicate('https://brandnew.io', '', clouds=self.CLOUDS) == (None, None)
 
-    def test_add_label_calls_correct_endpoint(self):
-        mock_resp = self._mock_post()
-        with patch('requests.post', return_value=mock_resp) as mock_post:
-            cd.add_label('owner/repo', 42, 'duplicate', 'token')
-        mock_post.assert_called_once()
-        call_args = mock_post.call_args
-        assert '/issues/42/labels' in call_args[0][0]
-        assert 'duplicate' in call_args[1]['json']['labels']
+    def test_no_github_side_effects_left(self):
+        for name in ('post_comment', 'add_label', 'close_issue', 'build_comment', 'main'):
+            assert not hasattr(cd, name), name
 
-    def test_close_issue_calls_patch_endpoint(self):
-        mock_resp = MagicMock()
-        mock_resp.raise_for_status = MagicMock()
-        with patch('requests.patch', return_value=mock_resp) as mock_patch:
-            cd.close_issue('owner/repo', 42, 'token')
-        mock_patch.assert_called_once()
-        call_args = mock_patch.call_args
-        assert call_args[0][0].endswith('/issues/42')
-        assert call_args[1]['json']['state'] == 'closed'
-
-    def test_post_comment_does_not_raise_on_api_error(self):
-        with patch('requests.post', side_effect=Exception('API error')):
-            # Should not raise
-            cd.post_comment('owner/repo', 42, 'Hello', 'token')
-
-    def test_add_label_does_not_raise_on_api_error(self):
-        with patch('requests.post', side_effect=Exception('API error')):
-            cd.add_label('owner/repo', 42, 'duplicate', 'token')
-
-    def test_close_issue_does_not_raise_on_api_error(self):
-        with patch('requests.patch', side_effect=Exception('API error')):
-            cd.close_issue('owner/repo', 42, 'token')
-
-
-# ---------------------------------------------------------------------------
-# build_comment
-# ---------------------------------------------------------------------------
-
-class TestBuildComment:
-
-    ENTRY = {
-        'name': 'Fly.io',
-        'url': 'https://fly.io',
-        'description': 'App hosting with global anycast networking.',
-    }
-
-    def test_exact_domain_comment_mentions_name(self):
-        comment = cd.build_comment('exact_domain', self.ENTRY)
-        assert 'Fly.io' in comment
-        assert 'https://fly.io' in comment
-        assert 'App hosting' in comment
-
-    def test_exact_domain_comment_contains_closing_text(self):
-        comment = cd.build_comment('exact_domain', self.ENTRY)
-        assert 'Closing' in comment or 'closing' in comment
-
-    def test_fuzzy_name_comment_says_possible_duplicate(self):
-        comment = cd.build_comment('fuzzy_name', self.ENTRY)
-        assert 'Possible Duplicate' in comment or 'possible duplicate' in comment.lower()
-
-    def test_fuzzy_name_comment_does_not_mention_closing(self):
-        comment = cd.build_comment('fuzzy_name', self.ENTRY)
-        assert 'Closing' not in comment
-
-    def test_redirect_domain_comment_mentions_redirect(self):
-        comment = cd.build_comment('redirect_domain', self.ENTRY)
-        assert 'redirect' in comment.lower()
-        assert 'Fly.io' in comment
-
-    def test_redirect_domain_comment_does_not_mention_closing(self):
-        comment = cd.build_comment('redirect_domain', self.ENTRY)
-        assert 'Closing' not in comment
-
-    def test_unknown_match_type_raises(self):
-        with pytest.raises(ValueError):
-            cd.build_comment('unknown_type', self.ENTRY)
-
-
-# ---------------------------------------------------------------------------
-# main() — integration
-# ---------------------------------------------------------------------------
-
-class TestMain:
-
-    CLOUDS = [
-        {
-            "name": "Fly.io",
-            "url": "https://fly.io",
-            "description": "App hosting.",
-            "score": 3,
-            "categories": ["PaaS & Application Hosting"],
-        }
-    ]
-
-    def _run_main(
-        self,
-        env,
-        clouds=None,
-        watchlist=None,
-        resolve_final_domain=None,
-        post_comment=None,
-        add_label=None,
-        close_issue=None,
-    ):
-        """Helper: run main() with patched env and data loaders.
-
-        By default `resolve_final_domain` is patched to always return '' (as
-        if every live redirect check failed/timed out), so existing tests
-        keep their pre-redirect-detection behaviour without hitting the
-        network. Pass a callable via `resolve_final_domain` to simulate
-        specific redirect outcomes.
-        """
-        output_lines = []
-        no_op = MagicMock()
-        fake_resolve = resolve_final_domain or (lambda url, timeout=10: '')
-        mocks = {
-            'post_comment': post_comment or no_op,
-            'add_label': add_label or no_op,
-            'close_issue': close_issue or no_op,
-        }
-
-        with patch.dict(os.environ, env, clear=True), \
-                patch.object(cd, 'load_clouds', return_value=self.CLOUDS if clouds is None else clouds), \
-                patch.object(cd, 'load_watchlist', return_value=watchlist or []), \
-                patch.object(cd, '_write_github_output', side_effect=lambda k, v: output_lines.append(f'{k}={v}')), \
-                patch.object(cd, 'post_comment', mocks['post_comment']), \
-                patch.object(cd, 'add_label', mocks['add_label']), \
-                patch.object(cd, 'close_issue', mocks['close_issue']), \
-                patch.object(cd, 'resolve_final_domain', side_effect=fake_resolve):
-            cd.main()
-
-        return output_lines, no_op
-
-    def test_exact_domain_match_sets_is_duplicate_true(self):
-        env = {
-            'ISSUE_BODY': '**URL:** https://fly.io',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Add Fly',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        output_lines, _ = self._run_main(env)
-        assert any('is_duplicate=true' in line for line in output_lines)
-
-    def test_exact_domain_match_closes_issue(self):
-        env = {
-            'ISSUE_BODY': '**URL:** https://fly.io',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Add Fly',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        close_mock = MagicMock()
-        self._run_main(env, close_issue=close_mock)
-        close_mock.assert_called_once()
-
-    def test_no_url_in_body_sets_is_duplicate_false(self):
-        env = {
-            'ISSUE_BODY': 'This submission has no URL at all.',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Something',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        output_lines, _ = self._run_main(env)
-        assert any('is_duplicate=false' in line for line in output_lines)
-
-    def test_brand_new_submission_sets_is_duplicate_false(self):
-        env = {
-            'ISSUE_BODY': '**URL:** https://brandnew-cloud-xyz.io',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Brand New Service',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        output_lines, _ = self._run_main(env)
-        assert any('is_duplicate=false' in line for line in output_lines)
-
-    def test_fuzzy_match_does_not_close_issue(self):
-        env = {
-            'ISSUE_BODY': '**URL:** https://totally-different.io',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Fly.io Platform',  # fuzzy match to 'Fly.io'
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        close_mock = MagicMock()
-        self._run_main(env, close_issue=close_mock)
-        close_mock.assert_not_called()
-
-    def test_redirect_domain_match_sets_is_duplicate_true_without_closing(self):
-        # Different name, but the submitted URL redirects to the listed domain.
-        env = {
-            'ISSUE_BODY': '**URL:** https://old-ory-domain.example',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Totally Different Name',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        output_lines, mocks = self._run_main(
-            env,
-            resolve_final_domain=lambda url, timeout=10: 'fly.io',
-        )
-        assert any('is_duplicate=true' in line for line in output_lines)
-        assert any('duplicate_reason=redirect_domain' in line for line in output_lines)
-
-    def test_no_existing_clouds_sets_is_duplicate_false(self):
-        # Fail-open: when no clouds could be loaded, a listed domain is not flagged.
-        env = {
-            'ISSUE_BODY': '**URL:** https://fly.io',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Fly.io',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        output_lines, _ = self._run_main(env, clouds=[])
-        assert any('is_duplicate=false' in line for line in output_lines)
-
-    def test_watchlist_resubmission_sets_is_duplicate_false(self):
-        env = {
-            'ISSUE_BODY': '**URL:** https://iren.com',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Iren',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        watchlist = [{
-            'name': 'Iren',
-            'url': 'https://iren.com',
-            'criteriaNeed': 'Public pricing page; self-service signup',
-            'reasonNotQualifying': 'Score 1/3: no transparent pricing',
-        }]
-        output_lines, mocks = self._run_main(env, watchlist=watchlist)
-        assert any('is_duplicate=false' in line for line in output_lines)
-        assert any('duplicate_reason=watchlist_resubmission' in line for line in output_lines)
-        mocks.assert_called()
-
-    def test_watchlist_resubmission_adds_watchlist_label(self):
-        env = {
-            'ISSUE_BODY': '**URL:** https://iren.com',
-            'ISSUE_NUMBER': '50',
-            'ISSUE_TITLE': 'Iren',
-            'GH_TOKEN': 'token',
-            'REPO': 'owner/repo',
-        }
-        watchlist = [{'name': 'Iren', 'url': 'https://iren.com', 'criteriaNeed': 'pricing'}]
-        label_mock = MagicMock()
-        self._run_main(env, watchlist=watchlist, add_label=label_mock)
-        label_mock.assert_called_once()
-        assert label_mock.call_args[0][2] == 'watchlist'
+    def test_watchlist_match_by_domain(self):
+        wl = [{'name': 'Iren', 'url': 'https://www.iren.com/x', 'criteriaNeed': 'pricing'}]
+        assert cd.find_watchlist_match('https://iren.com', watchlist=wl)['name'] == 'Iren'
+        assert cd.find_watchlist_match('https://other.com', watchlist=wl) is None
 
 
 # ---------------------------------------------------------------------------
@@ -622,62 +386,47 @@ _MIGRATIONS = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'db'
 
 class TestLoadFromDatabase:
 
-    ENV = {
-        'ISSUE_BODY': '**URL:** https://fly.io',
-        'ISSUE_NUMBER': '50',
-        'ISSUE_TITLE': 'Fly.io',
-        'GH_TOKEN': 'token',
-        'REPO': 'owner/repo',
-    }
-
-    def _run(self, env):
-        output = []
-        with patch.dict(os.environ, env, clear=True):
-            with patch.object(cd, '_write_github_output', side_effect=lambda k, v: output.append(f'{k}={v}')):
-                with patch.object(cd, 'resolve_final_domain', return_value=''):
-                    with patch.object(cd, 'post_comment'), patch.object(cd, 'add_label'), \
-                            patch.object(cd, 'close_issue'):
-                        cd.main()
-        return output
-
     def _db(self, tmp_path):
         url = f'file:{tmp_path}/t.db'
         db = connect(url)
         apply_migrations(db, _MIGRATIONS)
         return url, db
 
-    def test_check_duplicates_reads_db(self, tmp_path):
+    def _dup(self, env):
+        with patch.dict(os.environ, env, clear=True):
+            with patch.object(cd, 'resolve_final_domain', return_value=''):
+                return cd.find_duplicate('https://fly.io', 'Fly.io')
+
+    def test_find_duplicate_reads_db(self, tmp_path):
         url, db = self._db(tmp_path)
         insert_cloud(db, CloudRow(
             name='Fly.io', url='https://fly.io/', description='App hosting.',
             score=3, category='Infrastructure Clouds',
         ))
-        output = self._run({**self.ENV, 'TURSO_DATABASE_URL': url})
-        assert 'is_duplicate=true' in output
-        assert 'duplicate_reason=exact_domain' in output
+        kind, match = self._dup({'TURSO_DATABASE_URL': url})
+        assert kind == 'exact_domain'
+        assert match['name'] == 'Fly.io'
 
-    def test_check_duplicates_reads_watchlist_from_db(self, tmp_path):
+    def test_find_watchlist_match_reads_db(self, tmp_path):
         url, db = self._db(tmp_path)
         upsert_watchlist(db, WatchlistRow(
             name='Fly.io', url='https://fly.io', category='Infrastructure Clouds',
             date_added='2026-01-01', reason_not_qualifying='r', criteria_need='c',
             last_reviewed='2026-02-02',
         ))
-        output = self._run({**self.ENV, 'TURSO_DATABASE_URL': url})
-        assert 'is_duplicate=false' in output
-        assert 'duplicate_reason=watchlist_resubmission' in output
+        with patch.dict(os.environ, {'TURSO_DATABASE_URL': url}, clear=True):
+            assert cd.find_watchlist_match('https://fly.io')['name'] == 'Fly.io'
 
     def test_db_error_fails_open_with_warning(self, tmp_path, caplog):
         with patch.object(cd, 'connect', side_effect=DbError('turso down')):
-            output = self._run({**self.ENV, 'TURSO_DATABASE_URL': 'libsql://x.turso.io'})
-        assert 'is_duplicate=false' in output
-        assert 'duplicate_reason=no_match' in output
+            result = self._dup({'TURSO_DATABASE_URL': 'libsql://x.turso.io'})
+        assert result == (None, None)
         assert 'Could not read clouds from the database' in caplog.text
 
     def test_unset_database_url_fails_open_without_connecting(self, caplog):
         with patch.object(cd, 'connect', side_effect=AssertionError('must not connect')):
-            output = self._run(dict(self.ENV))
-        assert 'is_duplicate=false' in output
+            result = self._dup({})
+        assert result == (None, None)
         assert 'TURSO_DATABASE_URL is not set' in caplog.text
 
     def test_load_clouds_dict_shape(self, tmp_path):

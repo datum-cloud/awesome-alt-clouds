@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """
-Evaluate a cloud service submission against the 3 criteria:
+Evaluate queued submissions against the 3 criteria, keyed by database id:
 1. Transparent Public Pricing - Publicly visible pricing page
 2. Usage-based Self-Service - Self-service signup with usage-based billing
 3. Production Indicators - Public SLA or status page
 
-Reads URL from ISSUE_BODY environment variable, outputs:
-- evaluation_results.md: Markdown formatted results for GitHub comment
-- evaluation_score.txt: Score (0-3) for labeling
+    python scripts/evaluate_submission.py --batch <batch_id>
+    python scripts/evaluate_submission.py --id <submission_id>
+
+Per row: compare-and-set queued -> evaluating (a row that is not queued is skipped), then
+duplicate check (-> duplicate) or evaluate_service() + generate_metadata() (-> evaluated, with
+score/criteria/report/suggested). Any exception -> failed + last_error. Always exits 0
+(fail-open: the sweep retries stuck rows); the status page shows the outcome.
 """
 
+import argparse
 import json
 import os
 import re
@@ -26,8 +31,15 @@ from lib.classification import (  # noqa: E402
     classification_prompt_block,
     normalize_classification,
 )
+from check_duplicates import (  # noqa: E402
+    check_clouds_json,
+    find_duplicate,
+    find_watchlist_match,
+    load_clouds,
+    normalize_domain,
+)
 from lib.db import connect  # noqa: E402
-from lib.submissions_repo import SubmissionRow, record_evaluation  # noqa: E402
+from lib.intake_repo import get_batch_submissions, get_submission, transition  # noqa: E402
 from lib.taxonomy import CATEGORIES as _TAXONOMY_CATEGORIES  # noqa: E402
 from lib.fetcher import (  # noqa: E402  re-exported for backward compatibility
     fetch_page,
@@ -35,61 +47,13 @@ from lib.fetcher import (  # noqa: E402  re-exported for backward compatibility
     _jina_markdown_to_soup,
     _soup_has_meaningful_content,
     _probe_url,
+    UnsafeUrlError,
+    assert_public_url,
+    safe_head,
 )
 
 # Categories available in the awesome list (single source of truth: lib/taxonomy.py)
 CATEGORIES = list(_TAXONOMY_CATEGORIES)
-
-
-def extract_field_from_issue(issue_body, field_name):
-    """Extract a field value from the issue body"""
-    pattern = rf'\*\*{field_name}:\*\*\s*(.+?)(?:\n|$)'
-    match = re.search(pattern, issue_body)
-    if match:
-        return match.group(1).strip()
-    return None
-
-
-def extract_submission_data(issue_body):
-    """Extract all submission data from the issue body"""
-    return {
-        'name': extract_field_from_issue(issue_body, 'Name'),
-        'url': extract_field_from_issue(issue_body, 'URL'),
-        'description': extract_field_from_issue(issue_body, 'Description'),
-        'category': extract_field_from_issue(issue_body, 'Category'),
-        'submitter': extract_field_from_issue(issue_body, 'Submitter'),
-    }
-
-
-def extract_urls_from_issue(issue_body):
-    """Extract all submitted URLs from the issue body"""
-    urls = []
-
-    # Look for numbered list format: 1. https://...
-    numbered_matches = re.findall(r'^\d+\.\s*(https?://[^\s]+)', issue_body, re.MULTILINE)
-    if numbered_matches:
-        urls.extend(numbered_matches)
-
-    # Fallback: Look for **URL:** pattern (single URL format)
-    if not urls:
-        match = re.search(r'\*\*URL:\*\*\s*(https?://[^\s]+)', issue_body)
-        if match:
-            urls.append(match.group(1).strip())
-
-    # Last fallback: find any URLs
-    if not urls:
-        urls = re.findall(r'https?://[^\s\)]+', issue_body)
-
-    # Clean and deduplicate
-    cleaned_urls = []
-    seen = set()
-    for url in urls:
-        url = url.strip().rstrip('.,;:')
-        if url not in seen and 'github.com' not in url:
-            seen.add(url)
-            cleaned_urls.append(url)
-
-    return cleaned_urls[:5]  # Max 5 URLs
 
 
 def find_link_matching(soup, base_url, patterns):
@@ -256,7 +220,7 @@ def check_production_indicators(soup, base_url):
 
     for status_url in common_status_urls:
         try:
-            response = requests.head(status_url, timeout=5, allow_redirects=True)
+            response = safe_head(status_url, timeout=5)
             if response.status_code == 200:
                 result['passed'] = True
                 result['evidence'] = f'Status page found: {status_url}'
@@ -646,6 +610,11 @@ Respond in this exact JSON format only, no other text:
 
 def generate_metadata(url, page_content=None):
     """Dispatch metadata generation to the provider selected by LLM_PROVIDER."""
+    try:
+        assert_public_url(url)  # never hand a private URL to a third-party LLM tool
+    except UnsafeUrlError as e:
+        print(f"Refusing metadata generation for {url}: {e}")
+        return None
     if LLM_PROVIDER == "qwen":
         return generate_metadata_with_qwen(url, page_content)
     return generate_metadata_with_claude(url, page_content)
@@ -653,6 +622,11 @@ def generate_metadata(url, page_content=None):
 
 def evaluate_with_llm(url):
     """Dispatch last-resort LLM evaluation to the provider selected by LLM_PROVIDER."""
+    try:
+        assert_public_url(url)  # web_search would fetch the URL from a third party
+    except UnsafeUrlError as e:
+        print(f"Refusing LLM evaluation for {url}: {e}")
+        return None
     if LLM_PROVIDER == "qwen":
         return evaluate_with_qwen(url)
     return evaluate_with_claude(url)
@@ -661,6 +635,7 @@ def evaluate_with_llm(url):
 def evaluate_service(url):
     """Evaluate a service against all 3 criteria using the fetch cascade."""
     print(f"Evaluating: {url}")
+    assert_public_url(url)  # raises UnsafeUrlError BEFORE any stage (Jina, direct, web_search)
 
     soup, final_url, fetch_method = fetch_page_with_fallback(url)
 
@@ -837,200 +812,131 @@ No services passed the evaluation criteria. Please review and resubmit.
 _CRITERIA_KEYS = ('pricing', 'self_service', 'sla')
 
 
-def record_evaluations(results_list, issue_number, report_md):
-    """Record each evaluated URL as a pending submission in the database.
+def _now():
+    return datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
 
-    Fail-open: any error (no database configured, Turso down, ...) is logged as
-    a warning and swallowed, so it never changes the script's outputs or exit code.
-    """
+
+def _duplicate_report(match_type, match):
+    name = match.get('name', 'Unknown')
+    url = match.get('url', '')
+    how = {
+        'exact_domain': 'the same domain',
+        'redirect_domain': 'a domain it redirects to (confirmed via HTTP redirect)',
+    }.get(match_type, 'a similar name')
+    return (
+        '## Duplicate\n\n'
+        f'This service is already listed: **[{name}]({url})** shares {how}.\n'
+    )
+
+
+def _suggested_and_name(result, metadata):
+    """(suggested dict, display name). Falls back to the scraped company name."""
+    if metadata:
+        suggested = {
+            'name': metadata.get('name'),
+            'description': metadata.get('description'),
+            'category': metadata.get('category'),
+            'tags': list(metadata.get('tags') or []),
+        }
+        return suggested, metadata.get('name') or result.get('company_name')
+    name = result.get('company_name')
+    return {'name': name, 'description': None, 'category': None, 'tags': []}, name
+
+
+def evaluate_row(db, submission_id, clouds):
+    """Evaluate one submission row. Returns the status it ended in, or 'skipped'."""
+    row = get_submission(db, submission_id)
+    if not transition(db, 'submissions', submission_id, 'queued', 'evaluating',
+                      actor='evaluate', action='evaluate.start'):
+        print(f"Submission {submission_id} is not queued; skipping")
+        return 'skipped'
+    try:
+        kind, match = find_duplicate(row.url, '', clouds=clouds)
+        if kind in ('exact_domain', 'redirect_domain'):
+            transition(db, 'submissions', submission_id, 'evaluating', 'duplicate',
+                       actor='evaluate', action='evaluate.duplicate',
+                       fields={'decision': 'duplicate', 'report_md': _duplicate_report(kind, match),
+                               'evaluated_at': _now(), 'last_error': None})
+            return 'duplicate'
+
+        result = evaluate_service(row.url)
+        metadata = result.get('ai_metadata')
+        if not metadata:
+            metadata = generate_metadata(row.url, result.get('page_content', ''))
+        suggested, name = _suggested_and_name(result, metadata)
+        if metadata:
+            result['ai_metadata'] = metadata
+            result['company_name'] = name
+
+        report_md = generate_single_result_markdown(result, result.get('ai_metadata'))
+        notes = []
+        fuzzy, fuzzy_match = check_clouds_json(normalize_domain(row.url), name or '', clouds)
+        if fuzzy == 'fuzzy_name':
+            notes.append(f"Possible duplicate of **{fuzzy_match.get('name')}** "
+                         f"({fuzzy_match.get('url')}): similar name.")
+        wl = find_watchlist_match(row.url)
+        if wl:
+            notes.append(f"On the watchlist as **{wl.get('name')}** "
+                         f"(needed: {wl.get('criteriaNeed', 'see watchlist')}).")
+        if notes:
+            report_md += '\n---\n\n' + '\n\n'.join(notes) + '\n'
+
+        metadata = metadata or {}
+        transition(db, 'submissions', submission_id, 'evaluating', 'evaluated',
+                   actor='evaluate', action='evaluate.finish',
+                   fields={
+                       'name': name,
+                       'score': result['score'],
+                       'criteria': {k: bool(c['passed']) for k, c in zip(_CRITERIA_KEYS, result['criteria'])},
+                       'category': metadata.get('category'),
+                       'tags': list(metadata.get('tags') or []),
+                       'report_md': report_md,
+                       'suggested': suggested,
+                       'evaluated_at': _now(),
+                       'last_error': None,
+                       'decision': 'pending',
+                   })
+        return 'evaluated'
+    except Exception as e:  # fail-open: record the failure, never crash the job
+        print(f"Evaluation of submission {submission_id} failed: {e}", file=sys.stderr)
+        try:
+            transition(db, 'submissions', submission_id, 'evaluating', 'failed',
+                       actor='evaluate', action='evaluate.fail',
+                       fields={'last_error': f"{type(e).__name__}: {e}"[:500]})
+        except Exception as e2:
+            print(f"Could not mark submission {submission_id} failed: {e2}", file=sys.stderr)
+        return 'failed'
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--batch', type=int, help='evaluate every queued row of this batch id')
+    group.add_argument('--id', type=int, help='evaluate this submission id')
+    args = parser.parse_args(argv)
+
     try:
         db = connect()
-        evaluated_at = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
-        number = int(issue_number) if str(issue_number).isdigit() else None
-        for result in results_list:
-            metadata = result.get('ai_metadata') or {}
-            record_evaluation(db, SubmissionRow(
-                issue_number=number,
-                url=result['url'],
-                evaluated_at=evaluated_at,
-                name=metadata.get('name') or result.get('company_name'),
-                score=result['score'],
-                criteria={
-                    key: bool(c['passed']) for key, c in zip(_CRITERIA_KEYS, result['criteria'])
-                },
-                category=metadata.get('category'),
-                tags=list(metadata.get('tags') or []),
-                report_md=report_md,
-            ))
-    except Exception as e:
-        print(f"Warning: could not record evaluation in the database: {e}", file=sys.stderr)
-
-
-def main():
-    # Get issue body from environment
-    issue_body = os.environ.get('ISSUE_BODY', '')
-    issue_number = os.environ.get('ISSUE_NUMBER', '')
-
-    # Check for admin override
-    admin_approved = os.environ.get('ADMIN_APPROVED', '').lower() == 'true'
-    admin_score_override = os.environ.get('ADMIN_SCORE_OVERRIDE', '')
-    admin_target_url = os.environ.get('ADMIN_TARGET_URL', 'all').strip()
-
-    if admin_approved:
-        print("=== ADMIN APPROVAL MODE ===")
-        if admin_target_url and admin_target_url != 'all':
-            print(f"Target URL: {admin_target_url}")
-        if admin_score_override:
-            print(f"Score override: {admin_score_override}")
-
-    if not issue_body:
-        print("Error: ISSUE_BODY environment variable not set")
-        sys.exit(1)
-
-    # Extract URLs from issue
-    urls = extract_urls_from_issue(issue_body)
-
-    if not urls:
-        # Write error results
-        with open('evaluation_results.md', 'w') as f:
-            f.write("## Evaluation Error\n\nCould not extract any URLs from submission. Please ensure URLs are properly formatted.")
-        with open('evaluation_score.txt', 'w') as f:
-            f.write('0')
-        sys.exit(0)
-
-    print(f"Found {len(urls)} URL(s) to evaluate")
-
-    # Filter URLs if admin specified a target
-    if admin_approved and admin_target_url and admin_target_url.lower() != 'all':
-        target = admin_target_url.lower()
-        # Remove protocol if present for matching
-        if target.startswith('http://') or target.startswith('https://'):
-            target = urlparse(target).netloc
-        # Remove www. prefix for matching
-        target = target.replace('www.', '')
-
-        filtered_urls = []
-        for url in urls:
-            url_domain = urlparse(url).netloc.replace('www.', '').lower()
-            if target in url_domain or url_domain in target:
-                filtered_urls.append(url)
-
-        if filtered_urls:
-            print(f"Admin targeting specific URL: {admin_target_url}")
-            print(f"Matched URLs: {filtered_urls}")
-            urls = filtered_urls
+        if args.batch is not None:
+            ids = [r.id for r in get_batch_submissions(db, args.batch)]
+            if not ids:
+                print(f"Batch {args.batch} has no submissions")
         else:
-            print(f"ERROR: No URLs matched target '{admin_target_url}'")
-            print(f"Available URLs: {urls}")
-            with open('evaluation_results.md', 'w') as f:
-                f.write(f"## Approval Error\n\nNo URLs matched target `{admin_target_url}`.\n\nAvailable URLs in this submission:\n")
-                for u in urls:
-                    f.write(f"- {u}\n")
-            with open('evaluation_score.txt', 'w') as f:
-                f.write('0')
-            sys.exit(0)
+            ids = [args.id]
+        clouds = load_clouds()
+    except Exception as e:
+        print(f"Warning: could not start evaluation: {e}", file=sys.stderr)
+        return 0
 
-    # Evaluate each URL
-    results_list = []
-    passing_services = []
-
-    for url in urls:
-        print(f"\n--- Evaluating: {url} ---")
-
-        # Evaluate against criteria (fetch cascade is handled inside evaluate_service)
-        result = evaluate_service(url)
-
-        # Apply admin score override if provided
-        if admin_approved and admin_score_override:
-            original_score = result['score']
-            result['score'] = int(admin_score_override)
-            result['admin_override'] = True
-            print(f"Admin override: {original_score}/3 -> {result['score']}/3")
-
-        should_pass = admin_approved or result['score'] >= 2
-
-        if should_pass:
-            # LLM fallback already generated metadata — use it directly
-            if result.get('fetch_method') in ('qwen', 'claude') and result.get('ai_metadata'):
-                ai_metadata = result['ai_metadata']
-                result['company_name'] = ai_metadata['name']
-                passing_services.append({
-                    'name': ai_metadata['name'],
-                    'url': url,
-                    'description': ai_metadata['description'],
-                    'category': ai_metadata['category'],
-                    'tags': ai_metadata.get('tags', []),
-                    'score': result['score'],
-                    'needs_manual_review': result.get('needs_manual_review', False),
-                    'admin_approved': admin_approved,
-                })
-            else:
-                # Scraped successfully — call the selected LLM for metadata
-                page_content = result.get('page_content', '')
-                ai_metadata = generate_metadata(url, page_content)
-                if ai_metadata:
-                    result['company_name'] = ai_metadata['name']
-                    result['ai_metadata'] = ai_metadata
-                    passing_services.append({
-                        'name': ai_metadata['name'],
-                        'url': url,
-                        'description': ai_metadata['description'],
-                        'category': ai_metadata['category'],
-                        'tags': ai_metadata.get('tags', []),
-                        'score': result['score'],
-                        'needs_manual_review': False if admin_approved else result.get('needs_manual_review', False),
-                        'admin_approved': admin_approved,
-                    })
-                elif admin_approved:
-                    fallback_name = result['company_name']
-                    print(f"Warning: LLM metadata call failed, using fallback for {fallback_name}")
-                    passing_services.append({
-                        'name': fallback_name,
-                        'url': url,
-                        'description': "Cloud service provider.",
-                        'category': 'Infrastructure Clouds',
-                        'tags': [],
-                        'score': result['score'],
-                        'needs_manual_review': True,
-                        'admin_approved': admin_approved,
-                    })
-                    result['ai_metadata'] = {
-                        'name': fallback_name,
-                        'description': 'Cloud service provider.',
-                        'category': 'Infrastructure Clouds',
-                        'fallback': True,
-                    }
-
-        results_list.append(result)
-        print(f"Score: {result['score']}/3")
-
-    # Calculate max score for labeling
-    max_score = max(r['score'] for r in results_list) if results_list else 0
-
-    # Write results (only in non-admin mode to avoid duplicate comments)
-    if not admin_approved:
-        report_md = generate_markdown_results(results_list)
-        with open('evaluation_results.md', 'w') as f:
-            f.write(report_md)
-        # Admin re-runs skip this: they have no report and must not overwrite the
-        # original evaluation (approve_submission.py records the decision itself).
-        record_evaluations(results_list, issue_number, report_md)
-
-    with open('evaluation_score.txt', 'w') as f:
-        f.write(str(max_score))
-
-    # Save submission data for PR creation (if any services passed)
-    if passing_services:
-        submission_data = {
-            'services': passing_services,
-            'issue_number': issue_number,
-        }
-        with open('submission_data.json', 'w') as f:
-            json.dump(submission_data, f, indent=2)
-        print(f"\n{len(passing_services)} service(s) saved for PR creation")
-
-    print(f"\nEvaluation complete. {len(passing_services)}/{len(urls)} passed.")
+    for sid in ids:
+        try:
+            outcome = evaluate_row(db, sid, clouds)
+        except Exception as e:  # e.g. unknown id or a database outage
+            print(f"Warning: submission {sid}: {e}", file=sys.stderr)
+            continue
+        print(f"Submission {sid}: {outcome}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

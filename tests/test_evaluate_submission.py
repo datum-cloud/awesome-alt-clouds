@@ -532,11 +532,11 @@ class TestEvaluateServiceCascade:
 
 
 # ---------------------------------------------------------------------------
-# main(): recording the evaluation in the database
+# DB-keyed evaluation job: main(--batch / --id)
 # ---------------------------------------------------------------------------
 
-from lib.db import DbError, apply_migrations, connect  # noqa: E402
-from lib.submissions_repo import list_submissions  # noqa: E402
+from lib.db import apply_migrations, connect  # noqa: E402
+from lib.intake_repo import get_submission  # noqa: E402
 
 _MIGRATIONS = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'db', 'migrations'))
 
@@ -559,64 +559,153 @@ _METADATA = {
     'category': 'Infrastructure Clouds',
     'tags': ['gpu'],
 }
+_OLD = '2020-01-01T00:00:00Z'
 
 
 @pytest.fixture
-def run_main(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for var in ('DATA_ENV', 'TURSO_ORG', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'ADMIN_APPROVED'):
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv('ISSUE_BODY', '**URL:** https://acme.example/')
-    monkeypatch.setenv('ISSUE_NUMBER', '42')
-
-    def run():
-        with patch.object(ev, 'evaluate_service', return_value=dict(_RESULT)):
-            with patch.object(ev, 'generate_metadata', return_value=dict(_METADATA)):
-                ev.main()
-
-    return run
-
-
-def test_evaluate_records_submission(tmp_path, run_main, monkeypatch):
+def job(tmp_path, monkeypatch):
+    """A migrated sqlite DB with one batch of queued rows; returns (db, run)."""
     url = f'file:{tmp_path}/t.db'
-    apply_migrations(connect(url), _MIGRATIONS)
+    db = connect(url)
+    apply_migrations(db, _MIGRATIONS)
+    db.execute("INSERT INTO submission_batches (id, token, source, created_at) VALUES (1, 't', 'form', ?)", (_OLD,))
+    for i in (1, 2):
+        db.execute(
+            "INSERT INTO submissions (id, url, evaluated_at, batch_id, status, status_changed_at)"
+            " VALUES (?, ?, ?, 1, 'queued', ?)",
+            (i, f'https://acme{i}.example/', _OLD, _OLD),
+        )
+    for var in ('DATA_ENV', 'TURSO_ORG', 'TURSO_AUTH_TOKEN', 'ISSUE_BODY'):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv('TURSO_DATABASE_URL', url)
+    monkeypatch.chdir(tmp_path)
 
-    run_main()
+    def run(argv, evaluate=None, metadata=None, dup=(None, None)):
+        with patch.object(ev, 'evaluate_service', evaluate or (lambda u: dict(_RESULT, url=u))), \
+                patch.object(ev, 'generate_metadata', metadata or (lambda u, c=None: dict(_METADATA))), \
+                patch.object(ev, 'find_duplicate', return_value=dup):
+            return ev.main(argv)
 
-    [sub] = list_submissions(connect(url))
-    assert (sub.issue_number, sub.url, sub.decision) == (42, 'https://acme.example/', 'pending')
-    assert sub.name == 'Acme Cloud'
+    return db, run
+
+
+def _audit(db, sid):
+    return [
+        r['action'] for r in db.execute(
+            "SELECT action FROM audit_log WHERE target_type='submission' AND target_id=? ORDER BY id", (sid,)
+        )
+    ]
+
+
+def test_evaluate_batch_sets_evaluated_with_suggestions(job):
+    db, run = job
+    assert run(['--batch', '1']) == 0
+    sub = get_submission(db, 1)
+    assert sub.status == 'evaluated'
     assert sub.score == 2
     assert sub.criteria == {'pricing': True, 'self_service': True, 'sla': False}
+    assert sub.name == 'Acme Cloud'
     assert sub.category == 'Infrastructure Clouds'
     assert sub.tags == ['gpu']
-    assert sub.report_md == (tmp_path / 'evaluation_results.md').read_text()
-    assert sub.evaluated_at.endswith('Z')
-    assert (tmp_path / 'submission_data.json').exists()
+    assert sub.suggested == _METADATA
+    assert sub.report_md and 'Acme' in sub.report_md
+    assert sub.decision == 'pending'  # legacy column stays consistent with 'evaluated'
+    assert sub.last_error is None
+    assert sub.evaluated_at != _OLD and sub.evaluated_at.endswith('Z')  # real evaluation time
+    assert get_submission(db, 2).status == 'evaluated'
+    assert _audit(db, 1) == ['evaluate.start', 'evaluate.finish']
 
 
-def test_evaluate_records_submission_fail_open(tmp_path, run_main, monkeypatch):
-    monkeypatch.setenv('TURSO_DATABASE_URL', 'libsql://alt-clouds-x.turso.io')
-    with patch.object(ev, 'connect', side_effect=DbError('turso down')):
-        run_main()  # must not raise or exit non-zero
-
-    assert 'Acme Cloud' in (tmp_path / 'evaluation_results.md').read_text()
-    assert (tmp_path / 'evaluation_score.txt').read_text() == '2'
-    assert (tmp_path / 'submission_data.json').exists()
+def test_evaluate_single_id(job):
+    db, run = job
+    run(['--id', '2'])
+    assert get_submission(db, 1).status == 'queued'
+    assert get_submission(db, 2).status == 'evaluated'
 
 
-def test_evaluate_without_database_configured_is_fail_open(tmp_path, run_main):
-    run_main()  # TURSO_DATABASE_URL unset
-    assert (tmp_path / 'evaluation_results.md').exists()
+def test_evaluate_marks_duplicate(job):
+    db, run = job
+    calls = []
+
+    def evaluate(u):
+        calls.append(u)
+        return dict(_RESULT, url=u)
+
+    run(['--id', '1'], evaluate=evaluate, dup=('exact_domain', {'name': 'Fly.io', 'url': 'https://fly.io'}))
+    sub = get_submission(db, 1)
+    assert sub.status == 'duplicate'
+    assert sub.decision == 'duplicate'
+    assert 'Fly.io' in sub.report_md
+    assert calls == []  # no LLM / fetch spend on a duplicate
+    assert sub.evaluated_at != _OLD
 
 
-def test_evaluate_skips_recording_in_admin_mode(tmp_path, run_main, monkeypatch):
-    url = f'file:{tmp_path}/t.db'
-    apply_migrations(connect(url), _MIGRATIONS)
-    monkeypatch.setenv('TURSO_DATABASE_URL', url)
-    monkeypatch.setenv('ADMIN_APPROVED', 'true')
+def test_evaluate_exception_marks_failed_exit_0(job):
+    db, run = job
 
-    run_main()
+    def boom(u):
+        raise RuntimeError('fetch exploded')
 
-    assert list_submissions(connect(url)) == []
+    assert run(['--batch', '1'], evaluate=boom) == 0
+    for i in (1, 2):
+        sub = get_submission(db, i)
+        assert sub.status == 'failed'
+        assert 'fetch exploded' in sub.last_error
+    assert _audit(db, 1) == ['evaluate.start', 'evaluate.fail']
+
+
+def test_evaluate_private_url_marks_failed(job):
+    db, run = job
+    from lib.fetcher import UnsafeUrlError
+
+    def refuse(u):
+        raise UnsafeUrlError('resolves to a private address')
+
+    assert run(['--id', '1'], evaluate=refuse) == 0
+    assert get_submission(db, 1).status == 'failed'
+
+
+def test_evaluate_skips_row_not_queued(job):
+    db, run = job
+    db.execute("UPDATE submissions SET status = 'evaluated' WHERE id = 1")
+    seen = []
+
+    def evaluate(u):
+        seen.append(u)
+        return dict(_RESULT, url=u)
+
+    run(['--id', '1'], evaluate=evaluate)
+    assert seen == []
+    assert get_submission(db, 1).status == 'evaluated'
+    assert _audit(db, 1) == []
+
+
+def test_metadata_failure_still_evaluates_with_fallback_name(job):
+    db, run = job
+    run(['--id', '1'], metadata=lambda u, c=None: None)
+    sub = get_submission(db, 1)
+    assert sub.status == 'evaluated'
+    assert sub.name == 'Acme'
+    assert sub.suggested['name'] == 'Acme'
+
+
+def test_llm_fallback_metadata_is_reused(job):
+    db, run = job
+    res = dict(_RESULT, fetch_method='claude', ai_metadata=dict(_METADATA, name='From LLM'))
+
+    def no_meta(u, c=None):
+        raise AssertionError('must not call generate_metadata again')
+
+    run(['--id', '1'], evaluate=lambda u: dict(res, url=u), metadata=no_meta)
+    assert get_submission(db, 1).name == 'From LLM'
+
+
+def test_main_requires_batch_or_id(job):
+    _, run = job
+    with pytest.raises(SystemExit):
+        run([])
+
+
+def test_no_issue_body_parsing_left():
+    for name in ('extract_urls_from_issue', 'extract_submission_data', 'extract_field_from_issue'):
+        assert not hasattr(ev, name), name

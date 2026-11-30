@@ -1,0 +1,26 @@
+{
+  "domains": [
+    ["https://www.stripe.com/billing?ref=x", "stripe.com"],
+    ["http://example.com", "example.com"],
+    ["https://fly.io/docs/", "fly.io"],
+    ["https://render.com?foo=bar", "render.com"],
+    ["example.com", "example.com"],
+    ["not a url", ""],
+    ["www.example.com", "example.com"],
+    ["HTTPS://EXAMPLE.COM", "example.com"],
+    ["https://example.com:8080/path", "example.com"],
+    ["  https://Sub.Example.com/  ", "sub.example.com"],
+    ["localhost", ""]
+  ],
+  "names": [
+    ["ZeroTier", "zerotier"],
+    ["ZeroTier Labs", "zerotier"],
+    ["Fly.io", "fly"],
+    ["Acme Cloud AI Inc", "acme"],
+    ["The Platform", "platform"],
+    ["", ""],
+    ["Cloud AI Labs", ""],
+    ["Acme Storage", "acme storage"],
+    ["Namecheap", "namecheap"]
+  ]
+}

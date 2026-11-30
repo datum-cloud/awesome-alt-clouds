@@ -25,6 +25,8 @@ export interface Props {
   nav?: NavKey;
   /** Render site header / newsletter band / footer (default true) */
   chrome?: boolean;
+  /** Always emit a noindex robots meta (private per-token pages) */
+  noindex?: boolean;
 }
 
 const {
@@ -37,6 +39,7 @@ const {
   showCompareTray = true,
   nav,
   chrome = true,
+  noindex = false,
 } = Astro.props;
 
 /* Alliance No.1 is licensed; files live in public/fonts (self-hosted, base-path aware). */
@@ -59,6 +62,7 @@ const fontFaces = [
     <title>{title}</title>
     <meta name="description" content={description} />
 
+    {noindex && !blockSearchBots && <meta name="robots" content="noindex, nofollow, noarchive" />}
     {
       blockSearchBots && (
         <>

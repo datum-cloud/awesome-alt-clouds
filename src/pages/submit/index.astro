@@ -1,5 +1,5 @@
 ---
-export const prerender = true;
+export const prerender = false;
 
 import Base from "../../layouts/Base.astro";
 import { asset } from "../../lib/assets";
@@ -8,6 +8,11 @@ import { absoluteUrl } from "../../lib/site-urls";
 
 const homeUrl = asset("");
 const submitCanonical = `${absoluteUrl("submit")}/`;
+// Runtime env, read per request (never baked into the build).
+const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY ?? "";
+const apiUrl = asset("api/submissions");
+const statusBase = asset("submit/status/");
+const listBase = asset("");
 ---
 
 <Base
@@ -63,7 +68,7 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
           Expand the cloud atlas! Submit a service and our bot will evaluate it against our
           <a href={`${homeUrl}#criteria`} class="text-bright-tangerine font-medium hover:opacity-80"
             >3 criteria</a
-          >. If it passes, a PR gets created automatically.
+          >. You'll get a private status link where the evaluation report appears.
         </p>
 
         <div
@@ -87,10 +92,10 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
           >
         </div>
 
-        <form id="submission-form">
+        <form id="submission-form" data-api={apiUrl} data-status-base={statusBase} data-list-base={listBase}>
           <div class="mb-6">
             <label class="block text-rich-earth font-medium mb-2 text-sm"
-              >Service URLs (up to 5)</label
+              >Service URLs (up to 10)</label
             >
             <div id="url-inputs">
               <input
@@ -115,21 +120,6 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
 
           <div class="mb-6">
             <label
-              for="submitter-name"
-              class="block text-rich-earth font-medium mb-2 text-sm"
-              >Your name (optional)</label
-            >
-            <input
-              type="text"
-              id="submitter-name"
-              name="submitter-name"
-              placeholder="Cloud Explorer"
-              class="w-full px-4 py-3.5 border-2 border-clay-beige rounded-xl text-base bg-cream text-charcoal focus:border-soft-sage focus:outline-none focus:ring-2 focus:ring-soft-sage/15 transition-all placeholder:text-warm-stone/60"
-            />
-          </div>
-
-          <div class="mb-6">
-            <label
               for="notes"
               class="block text-rich-earth font-medium mb-2 text-sm">Notes (optional)</label
             >
@@ -148,16 +138,29 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
             <label for="website">Website</label>
             <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
           </div>
+          {
+            turnstileSiteKey ? (
+              <div class="cf-turnstile mb-6" data-sitekey={turnstileSiteKey} data-theme="light" />
+            ) : (
+              <p class="mb-6 text-sm text-warm-stone">
+                Submissions are temporarily unavailable. Please try again later.
+              </p>
+            )
+          }
+
           <div
-            class="pointer-events-none absolute top-0 left-0 z-[-1] h-0 w-0 overflow-hidden opacity-0"
-            aria-hidden="true">
-            <label for="email">Email</label>
-            <input type="email" id="email" name="email" tabindex="-1" autocomplete="off" />
+            id="form-error"
+            role="alert"
+            class="hidden mb-4 border-2 border-midnight bg-cream p-3 text-sm"
+          >
+          </div>
+          <div id="duplicate-box" class="hidden mb-4 border-2 border-midnight bg-mint p-3 text-sm">
           </div>
 
           <button
             type="submit"
             id="submit-btn"
+            disabled={!turnstileSiteKey}
             class="bg-rich-earth hover:bg-charcoal text-cream py-4 px-8 rounded-xl text-base font-semibold w-full hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:translate-y-0"
           >
             Submit for Review
@@ -165,73 +168,6 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
         </form>
       </div>
 
-      <!-- Step 2: Copy & open GitHub (mobile fallback) -->
-      <div id="step2-section" class="hidden">
-        <a
-          href={homeUrl}
-          data-history-back
-          class="back-link inline-flex items-center gap-1.5 text-warm-stone hover:text-rich-earth text-sm mb-5 no-underline transition-colors"
-        >
-          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M15 19l-7-7 7-7"></path>
-          </svg>
-          Back
-        </a>
-        <div class="mb-5">
-          <h2 class="font-serif text-2xl font-semibold text-rich-earth mb-1.5">
-            Almost there!
-          </h2>
-          <p class="text-sm text-warm-stone leading-relaxed">
-            Copy the text below, then open GitHub. Paste it into the issue body when prompted.
-          </p>
-        </div>
-        <div class="mb-5">
-          <label
-            class="block text-xs font-semibold uppercase tracking-wider text-warm-stone mb-1.5"
-            >Issue body</label
-          >
-          <textarea
-            id="issueBodyText"
-            readonly
-            class="w-full min-h-[180px] resize-none font-mono text-xs leading-relaxed px-4 py-3.5 border-2 border-clay-beige rounded-xl bg-cream text-charcoal"
-          ></textarea>
-        </div>
-        <button
-          id="copyBtn"
-          class="w-full py-3 bg-soft-sage hover:bg-[#8fa876] hover:text-white text-rich-earth font-semibold rounded-xl text-base transition-all mb-3"
-        >
-          📋 Copy to clipboard
-        </button>
-        <a
-          id="githubLink"
-          href="#"
-          target="_blank"
-          rel="noopener"
-          class="flex items-center justify-center gap-2 w-full py-4 bg-rich-earth hover:bg-charcoal text-cream font-semibold rounded-xl text-base no-underline hover:-translate-y-0.5 hover:shadow-lg transition-all"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-            <path
-              d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"
-            ></path>
-          </svg>
-          Open GitHub to create issue
-        </a>
-        <p class="text-center text-xs text-warm-stone mt-3 leading-relaxed">
-          GitHub will open a blank issue — paste the copied text into the body field.
-        </p>
-      </div>
-
-      <!-- Fake success shown to spam bots -->
-      <div id="success" class="hidden text-center p-8">
-        <h2 class="font-serif text-2xl font-semibold text-rich-earth mb-3">
-          Thanks for expanding the atlas!
-        </h2>
-        <p class="text-warm-stone">Your submission has been received.</p>
-      </div>
     </div>
   </div>
 
@@ -255,29 +191,11 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
       });
     });
 
-    const pageLoadTime = Date.now();
-    const MIN_SUBMIT_TIME = 3000;
-    const MAX_URLS = 5;
-    const GITHUB_OWNER = "datum-cloud";
-    const GITHUB_REPO = "awesome-alt-clouds";
+    const MAX_URLS = 10;
     let urlCount = 1;
 
     const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
       document.getElementById(id) as T | null;
-
-    function isSpamSubmission(): boolean {
-      const hpWebsite = ($("website") as HTMLInputElement | null)?.value;
-      const hpEmail = ($("email") as HTMLInputElement | null)?.value;
-      if (hpWebsite || hpEmail) {
-        console.log("Spam detected: honeypot filled");
-        return true;
-      }
-      if (Date.now() - pageLoadTime < MIN_SUBMIT_TIME) {
-        console.log("Spam detected: submitted too quickly");
-        return true;
-      }
-      return false;
-    }
 
     function ensureProtocol(url: string): string {
       if (url && !url.startsWith("http://") && !url.startsWith("https://")) {
@@ -291,28 +209,14 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
       try {
         const parsed = new URL(url);
         parsed.hostname = parsed.hostname.toLowerCase();
-        parsed.pathname = parsed.pathname.toLowerCase();
         return parsed.toString();
       } catch {
-        return url.toLowerCase();
-      }
-    }
-
-    function extractDomain(url: string): string {
-      try {
-        const domain = new URL(url).hostname.replace("www.", "");
-        const first = domain.split(".")[0];
-        return first.charAt(0).toUpperCase() + first.slice(1);
-      } catch {
-        return "Unknown";
+        return url;
       }
     }
 
     function addUrlInput() {
-      if (urlCount >= MAX_URLS) {
-        alert("Maximum 5 URLs allowed");
-        return;
-      }
+      if (urlCount >= MAX_URLS) return;
       urlCount++;
       const container = $("url-inputs");
       const input = document.createElement("input");
@@ -341,115 +245,115 @@ const submitCanonical = `${absoluteUrl("submit")}/`;
       true
     );
 
-    async function copyIssueBody() {
-      const textarea = $<HTMLTextAreaElement>("issueBodyText");
-      const btn = $("copyBtn");
-      if (!textarea || !btn) return;
-      try {
-        await navigator.clipboard.writeText(textarea.value);
-        btn.textContent = "✓ Copied!";
-        setTimeout(() => {
-          btn.textContent = "📋 Copy to clipboard";
-        }, 2000);
-      } catch {
-        textarea.select();
-        btn.textContent = "Select all → copy manually";
-      }
+    function showError(message: string) {
+      const box = $("form-error");
+      if (!box) return;
+      box.textContent = message;
+      box.classList.remove("hidden");
     }
 
-    $("copyBtn")?.addEventListener("click", copyIssueBody);
+    function showDuplicate(
+      url: string,
+      cloud: { name: string; url: string; slug: string; listed: boolean; hasProfile: boolean },
+      listBase: string
+    ) {
+      const box = $("duplicate-box");
+      if (!box) return;
+      box.textContent = "";
+      const lead = document.createElement("span");
+      lead.textContent = cloud.listed
+        ? `${url} is already listed as ${cloud.name}. `
+        : `${url} was already submitted and is under review. `;
+      box.appendChild(lead);
+      const link = document.createElement("a");
+      link.className = "underline font-medium";
+      if (cloud.listed && cloud.hasProfile && cloud.slug) {
+        link.href = `${listBase}${encodeURIComponent(cloud.slug)}/`;
+        link.textContent = `View ${cloud.name}`;
+      } else {
+        link.href = cloud.url;
+        link.rel = "noopener";
+        link.textContent = `Visit ${cloud.name}`;
+      }
+      box.appendChild(link);
+      box.classList.remove("hidden");
+    }
+
+    // Cloudflare Turnstile (api.js) is loaded below; reset gives a fresh single-use token.
+    const resetTurnstile = () => {
+      try {
+        (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
+      } catch {
+        // widget not ready
+      }
+    };
 
     $("submission-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const form = e.currentTarget as HTMLFormElement;
+      $("form-error")?.classList.add("hidden");
+      $("duplicate-box")?.classList.add("hidden");
 
-      if (isSpamSubmission()) {
-        $("form-section")?.classList.add("hidden");
-        $("success")?.classList.remove("hidden");
-        return;
-      }
-
-      const urlInputs = document.querySelectorAll<HTMLInputElement>(".url-input");
-      const urls = Array.from(urlInputs)
+      const urls = Array.from(document.querySelectorAll<HTMLInputElement>(".url-input"))
         .map((input) => normalizeUrl(input.value.trim()))
         .filter((url) => url.length > 0);
-
       if (urls.length === 0) {
-        alert("Please enter at least one URL");
+        showError("Please enter at least one URL.");
         return;
       }
-
-      const submitterName = ($("submitter-name") as HTMLInputElement | null)?.value || "";
-      const notes = ($("notes") as HTMLTextAreaElement | null)?.value || "";
-
-      const issueTitle =
-        urls.length === 1
-          ? `[Submission] ${extractDomain(urls[0])}`
-          : `[Submission] ${urls.length} services`;
-
-      const urlsList = urls.map((url, i) => `${i + 1}. ${url}`).join("\n");
-
-      const issueBody = `## Cloud Service Submission
-
-### URLs
-${urlsList}
-
-**Submitter:** ${submitterName || "Anonymous"}
-**Submitted:** ${new Date().toISOString()}
-**Count:** ${urls.length}
-
-### Notes
-${notes || "No additional notes provided."}
-
----
-*This issue was automatically created via the submission form. A GitHub Action will evaluate each service and use AI to generate name, description, and category. Services that pass (2/3 or 3/3 criteria) will be added to a PR.*`;
-
-      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-      if (isMobile) {
-        const issueUrl =
-          `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/issues/new?` +
-          `title=${encodeURIComponent(issueTitle)}&labels=submission`;
-
-        const textarea = $<HTMLTextAreaElement>("issueBodyText");
-        const link = $<HTMLAnchorElement>("githubLink");
-        if (textarea) textarea.value = issueBody;
-        if (link) link.href = issueUrl;
-
-        $("form-section")?.classList.add("hidden");
-        $("step2-section")?.classList.remove("hidden");
-
-        try {
-          await navigator.clipboard.writeText(issueBody);
-          const btn = $("copyBtn");
-          if (btn) {
-            btn.textContent = "✓ Copied!";
-            setTimeout(() => {
-              btn.textContent = "📋 Copy to clipboard";
-            }, 2000);
-          }
-        } catch {
-          // Clipboard unavailable
-        }
-      } else {
-        const issueUrl =
-          `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/issues/new?` +
-          `title=${encodeURIComponent(issueTitle)}&body=${encodeURIComponent(issueBody)}&labels=submission`;
-
-        const btn = $<HTMLButtonElement>("submit-btn");
-        if (btn) {
-          btn.disabled = true;
-          btn.textContent = "Opening GitHub…";
-        }
-
-        window.open(issueUrl, "_blank", "noopener");
-
-        setTimeout(() => {
-          if (btn) {
-            btn.disabled = false;
-            btn.textContent = "Submit for Review";
-          }
-        }, 4000);
+      const turnstileToken =
+        (form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]')?.value ?? "") || "";
+      if (!turnstileToken) {
+        showError("Please wait for the verification to finish, then try again.");
+        return;
       }
+      const notes = ($("notes") as HTMLTextAreaElement | null)?.value.trim() || undefined;
+      const website = ($("website") as HTMLInputElement | null)?.value || undefined;
+
+      const btn = $<HTMLButtonElement>("submit-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Submitting…";
+      }
+      const restore = () => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Submit for Review";
+        }
+        resetTurnstile();
+      };
+
+      try {
+        const res = await fetch(form.dataset.api ?? "", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ urls, notes, turnstileToken, website }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 201 && typeof data.token === "string") {
+          location.assign(`${form.dataset.statusBase}${encodeURIComponent(data.token)}`);
+          return;
+        }
+        if (res.status === 409 && data.cloud) {
+          showDuplicate(String(data.url ?? ""), data.cloud, form.dataset.listBase ?? "/");
+        } else if (res.status === 429) {
+          showError("Too many submissions from your network. Please try again in an hour.");
+        } else {
+          showError(
+            typeof data.error === "string" && res.status === 400
+              ? data.error
+              : "Something went wrong. Please try again."
+          );
+        }
+      } catch {
+        showError("Network error. Please try again.");
+      }
+      restore();
     });
   </script>
+  {
+    turnstileSiteKey && (
+      <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
+    )
+  }
 </Base>

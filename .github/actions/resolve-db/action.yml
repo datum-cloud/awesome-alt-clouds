@@ -1,0 +1,97 @@
+name: Resolve database
+description: >
+  First step of every dispatched job (evaluate-*, approve-*, sweep). Validates the dispatch
+  payload's `target`/`db` in Python (scripts/lib/db_target.py, fail closed) and exports
+  TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, TURSO_ORG and DATA_ENV for the rest of the job.
+  Production uses the read-write secret; a preview mints a 1h token with the Turso CLI.
+  Requires the repository to be checked out first.
+
+inputs:
+  target:
+    description: github.event.client_payload.target (validated in Python, never in shell)
+    required: false
+    default: ""
+  db:
+    description: github.event.client_payload.db (validated in Python, never in shell)
+    required: false
+    default: ""
+  turso-org:
+    description: vars.TURSO_ORG
+    required: true
+  prod-url:
+    description: secrets.TURSO_DATABASE_URL (production database URL)
+    required: true
+  prod-token:
+    description: secrets.TURSO_AUTH_TOKEN_RW (production read-write token)
+    required: true
+  turso-api-token:
+    description: secrets.TURSO_API_TOKEN (platform token; only used to mint a preview token)
+    required: false
+    default: ""
+
+outputs:
+  env:
+    description: production or preview
+    value: ${{ steps.target.outputs.env }}
+  db:
+    description: Resolved database name
+    value: ${{ steps.target.outputs.db }}
+
+runs:
+  using: composite
+  steps:
+    - id: target
+      name: Validate the dispatch target
+      shell: bash
+      env:
+        # Untrusted: only ever read through the environment, validated by resolve_target().
+        TARGET: ${{ inputs.target }}
+        DB: ${{ inputs.db }}
+      run: python3 -I scripts/lib/db_target.py
+
+    - name: Production database
+      if: steps.target.outputs.env == 'production'
+      shell: bash
+      env:
+        PROD_URL: ${{ inputs.prod-url }}
+        PROD_TOKEN: ${{ inputs.prod-token }}
+        TURSO_ORG: ${{ inputs.turso-org }}
+      run: |
+        set -euo pipefail
+        [ -n "$PROD_URL" ] && [ -n "$PROD_TOKEN" ] || { echo "::error::production Turso secrets are not set"; exit 1; }
+        echo "::add-mask::$PROD_TOKEN"
+        {
+          echo "TURSO_DATABASE_URL=$PROD_URL"
+          echo "TURSO_AUTH_TOKEN=$PROD_TOKEN"
+          echo "TURSO_ORG=$TURSO_ORG"
+          echo "DATA_ENV=production"
+        } >> "$GITHUB_ENV"
+
+    - name: Preview database (1h token)
+      if: steps.target.outputs.env == 'preview'
+      shell: bash
+      env:
+        TURSO_API_TOKEN: ${{ inputs.turso-api-token }}
+        TURSO_ORG: ${{ inputs.turso-org }}
+        # Already validated by resolve_target(); preview.sh's assert_safe_db checks it again
+        # (only alt-clouds-pv-* may be touched).
+        PREVIEW_DB_NAME: ${{ steps.target.outputs.db }}
+        PREVIEW_DB_TOKEN_EXPIRY: 1h
+      run: |
+        set -euo pipefail
+        [ -n "$TURSO_ORG" ] || { echo "::error::the TURSO_ORG variable is not set"; exit 1; }
+        script="$RUNNER_TEMP/preview.sh"
+        cp .github/scripts/preview.sh "$script"
+        bash "$script" install-turso
+        export PATH="$RUNNER_TEMP/turso-bin:$PATH"
+        # `db-url` fails when `turso db show` cannot find the database.
+        url="$(bash "$script" db-url)"
+        token="$(bash "$script" db-token)"
+        # The CLI keeps the platform token's settings here; later steps must not see them.
+        rm -rf "$HOME/.config/turso" "$RUNNER_TEMP/turso-bin" "$script"
+        {
+          echo "TURSO_DATABASE_URL=$url"
+          echo "TURSO_AUTH_TOKEN=$token"
+          echo "TURSO_ORG=$TURSO_ORG"
+          echo "DATA_ENV=preview"
+        } >> "$GITHUB_ENV"

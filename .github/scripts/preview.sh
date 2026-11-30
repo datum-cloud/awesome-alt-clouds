@@ -180,6 +180,13 @@ cmd_self_test() {
   ! assert_safe_db "alt-clouds-pv-Bad_Name" 2> /dev/null || die "guard allowed an invalid database name"
   ! TURSO_ORG="$(printf 'o%.0s' $(seq 1 40))" assert_safe_db "${DB_PREFIX}${a}" 2> /dev/null ||
     die "guard allowed a database host longer than a DNS label"
+  [ "$(PREVIEW_DB_NAME="${DB_PREFIX}dispatch-1" current_db)" = "${DB_PREFIX}dispatch-1" ] ||
+    die "PREVIEW_DB_NAME was not honoured"
+  ! (PREVIEW_DB_NAME="alt-clouds" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed the production database"
+  ! (PREVIEW_DB_NAME="other-db" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed a database outside the prefix"
+  ! (PREVIEW_DB_NAME="${DB_PREFIX}x; rm" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed an invalid name"
+  ! (PREVIEW_DB_TOKEN_EXPIRY="1h; x" PREVIEW_DB_NAME="${DB_PREFIX}ok" cmd_db_token) > /dev/null 2>&1 ||
+    die "a malformed token expiry was accepted"
   log "preview name checks passed"
 }
 
@@ -338,7 +345,16 @@ turso_ready() {
   fi
 }
 
+# The preview database: PREVIEW_DB_NAME when set (used by dispatched jobs, which get the name
+# from the dispatch payload after scripts/lib/db_target.py validated it), otherwise derived from
+# the workload. Either way assert_safe_db has the last word: only alt-clouds-pv-* is ever touched.
 current_db() {
+  local db="${PREVIEW_DB_NAME:-}"
+  if [ -n "$db" ]; then
+    assert_safe_db "$db" || die "unsafe preview database name: ${db}"
+    printf '%s\n' "$db"
+    return
+  fi
   db_for_workload "$(current_workload)"
 }
 
@@ -375,15 +391,21 @@ cmd_db_url() {
 }
 
 # Prints a new token for the preview database, masked in the job log first.
-# PREVIEW_DB_TOKEN_DAYS sets the expiry (default 30).
+# PREVIEW_DB_TOKEN_DAYS sets the expiry (default 30); PREVIEW_DB_TOKEN_EXPIRY (for example
+# 1h) overrides it with a Turso duration, for short-lived job tokens.
 cmd_db_token() {
-  local db token days="${PREVIEW_DB_TOKEN_DAYS:-30}"
+  local db token days="${PREVIEW_DB_TOKEN_DAYS:-30}" expiry="${PREVIEW_DB_TOKEN_EXPIRY:-}"
   db="$(current_db)"
   case "$days" in
     '' | *[!0-9]*) die "PREVIEW_DB_TOKEN_DAYS must be a number of days" ;;
   esac
+  if [ -n "$expiry" ]; then
+    printf '%s' "$expiry" | grep -qE '^[0-9]{1,3}[hd]$' || die "PREVIEW_DB_TOKEN_EXPIRY must look like 1h or 7d"
+  else
+    expiry="${days}d"
+  fi
   turso_ready
-  token="$(turso db tokens create "$db" --expiration "${days}d")" || die "could not create a token for ${db}"
+  token="$(turso db tokens create "$db" --expiration "$expiry")" || die "could not create a token for ${db}"
   [ -n "$token" ] || die "empty token for ${db}"
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
     printf '::add-mask::%s\n' "$token" >&2
