@@ -2,27 +2,63 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from unittest.mock import patch
 
 import audit_emerging_badges as aeb
+from lib.clouds_repo import CloudRow, get_cloud, insert_cloud
+from lib.db import apply_migrations, connect
+from lib.taxonomy import INFRASTRUCTURE, SERVICE, WORKLOAD
 
-SAMPLE_README = """# Alt Cloud
+MIGRATIONS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "db", "migrations"))
 
-## Workload Clouds
 
-* 🟢 [Alpha DB](https://alpha.example.com/) - A database.
-* 🟢🔵 [Turbopuffer](https://turbopuffer.com/) - Vector database. <!-- tags: vector -->
+@pytest.fixture
+def db_url(tmp_path, monkeypatch):
+    for var in ("DATA_ENV", "TURSO_ORG", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    url = f"file:{tmp_path}/t.db"
+    apply_migrations(connect(url), MIGRATIONS)
+    return url
 
-## Service Clouds
 
-* 🟢🔵 [LaunchDarkly](https://launchdarkly.com/) - Feature management, enterprise-only pricing.
-
-## Infrastructure Clouds
-
-* 🟢🔵 [Oxide Computer](https://oxide.computer/) - Rack-scale computer, sold as hardware.
-"""
+@pytest.fixture
+def db(db_url):
+    conn = connect(db_url)
+    rows = [
+        CloudRow("Alpha DB", "https://alpha.example.com/", "A database.", 3, WORKLOAD),
+        CloudRow(
+            "Turbopuffer",
+            "https://turbopuffer.com/",
+            "Vector database.",
+            3,
+            WORKLOAD,
+            unverified=True,
+            tags=("vector",),
+        ),
+        CloudRow(
+            "LaunchDarkly",
+            "https://launchdarkly.com/",
+            "Feature management.",
+            3,
+            SERVICE,
+            unverified=True,
+        ),
+        CloudRow(
+            "Oxide Computer",
+            "https://oxide.computer/",
+            "Rack-scale computer.",
+            3,
+            INFRASTRUCTURE,
+            unverified=True,
+        ),
+    ]
+    for row in rows:
+        insert_cloud(conn, row)
+    return conn
 
 
 def _result(score):
@@ -37,63 +73,117 @@ def _result(score):
     }
 
 
-class TestAudit:
-    def test_corrects_mismatched_badges(self):
-        def fake_evaluate(url):
-            if "turbopuffer" in url:
-                return _result(3)
-            if "launchdarkly" in url:
-                return _result(2)
-            return _result(1)
+def _fake(url):
+    if "turbopuffer" in url:
+        return _result(3)
+    if "launchdarkly" in url:
+        return _result(2)
+    return _result(1)
 
-        with patch.object(aeb, "evaluate_service", side_effect=fake_evaluate):
-            new_content, changed, flagged, total = aeb.audit(SAMPLE_README)
+
+class TestAudit:
+    def test_audit_updates_score_keeps_unverified(self, db):
+        with patch.object(aeb, "evaluate_service", side_effect=_fake):
+            changed, flagged, total = aeb.audit(db)
 
         assert total == 3
-        names_changed = {c["name"] for c in changed}
-        assert names_changed == {"LaunchDarkly", "Oxide Computer"}
-        assert "🟢🔵 [Turbopuffer]" in new_content
-        assert "🟡🔵 [LaunchDarkly]" in new_content  # score corrected, 🔵 kept
-        assert "🟡🔵 [Oxide Computer]" in new_content
-        assert "<!-- tags: vector -->" in new_content  # tags untouched
+        assert {c["name"] for c in changed} == {"LaunchDarkly"}
+        ld = get_cloud(db, name="LaunchDarkly")
+        assert ld.score == 2
+        assert ld.unverified is True  # the audit never graduates
+        assert ld.category == SERVICE
+        tp = get_cloud(db, name="Turbopuffer")
+        assert (tp.score, tp.unverified, tp.tags) == (3, True, ("vector",))
 
-    def test_flags_entries_scoring_below_two(self):
+    def test_below_two_is_flagged_not_written(self, db):
         with patch.object(aeb, "evaluate_service", return_value=_result(1)):
-            _, _, flagged, _ = aeb.audit(SAMPLE_README)
+            changed, flagged, total = aeb.audit(db)
 
-        assert len(flagged) == 3
+        assert changed == []
+        assert {f["name"] for f in flagged} == {"Turbopuffer", "LaunchDarkly", "Oxide Computer"}
         assert all(f["score"] == 1 for f in flagged)
+        assert get_cloud(db, name="Oxide Computer").score == 3  # DB only stores 2 or 3
 
-    def test_leaves_verified_entries_untouched(self):
-        with patch.object(aeb, "evaluate_service", return_value=_result(1)):
-            new_content, _, _, _ = aeb.audit(SAMPLE_README)
+    def test_verified_entries_are_not_evaluated(self, db):
+        seen = []
 
-        assert "🟢 [Alpha DB]" in new_content
+        def spy(url):
+            seen.append(url)
+            return _result(2)
+
+        with patch.object(aeb, "evaluate_service", side_effect=spy):
+            aeb.audit(db)
+
+        assert "https://alpha.example.com/" not in seen
+        assert get_cloud(db, name="Alpha DB").score == 3
+
+    def test_a_failed_write_does_not_stop_the_audit(self, db):
+        real = aeb.update_cloud
+        calls = []
+
+        def flaky(db_, row):
+            calls.append(row.name)
+            if row.name == "LaunchDarkly":
+                raise aeb.DbError("boom")
+            real(db_, row)
+
+        with patch.object(aeb, "evaluate_service", return_value=_result(2)):
+            with patch.object(aeb, "update_cloud", side_effect=flaky):
+                changed, _, total = aeb.audit(db)
+
+        assert total == 3
+        assert "Oxide Computer" in calls
+        assert {c["name"] for c in changed} == {"Turbopuffer", "Oxide Computer"}
 
 
 class TestMain:
-    def test_writes_report_and_updates_readme_on_change(self, tmp_path, monkeypatch):
+    def test_writes_report_updates_db_and_sets_output(self, tmp_path, db, db_url, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        (tmp_path / "README.md").write_text(SAMPLE_README)
+        monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
+        out = tmp_path / "gh_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(out))
 
         with patch.object(aeb, "evaluate_service", return_value=_result(2)):
-            aeb.main()
+            assert aeb.main() == 0
 
         report = (tmp_path / "audit_report.md").read_text()
         assert "Badges corrected" in report
-        readme = (tmp_path / "README.md").read_text()
-        assert "🟡🔵 [Turbopuffer]" in readme
+        assert get_cloud(connect(db_url), name="Turbopuffer").score == 2
+        assert "changed=true\n" in out.read_text()
+        assert "changed_count=3\n" in out.read_text()
 
-    def test_no_op_when_no_entries_found(self, tmp_path, monkeypatch):
+    def test_no_change_reports_false(self, tmp_path, db, db_url, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        no_emerging_section = (
-            "# Alt Cloud\n\n"
-            "## Workload Clouds\n\n"
-            "* 🟢 [Alpha DB](https://alpha.example.com/) - A database.\n"
+        monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
+        out = tmp_path / "gh_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+
+        with patch.object(aeb, "evaluate_service", return_value=_result(3)):
+            aeb.main()
+
+        assert "changed=false\n" in out.read_text()
+        assert "No badge corrections needed" in (tmp_path / "audit_report.md").read_text()
+
+    def test_no_op_when_no_entries_found(self, tmp_path, db_url, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
+        monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+        insert_cloud(
+            connect(db_url), CloudRow("Alpha DB", "https://alpha.example.com/", "x", 3, WORKLOAD)
         )
-        (tmp_path / "README.md").write_text(no_emerging_section)
 
-        aeb.main()
+        assert aeb.main() == 0
 
-        report = (tmp_path / "audit_report.md").read_text()
-        assert "nothing to audit" in report
+        assert "nothing to audit" in (tmp_path / "audit_report.md").read_text()
+
+    def test_unreachable_database_is_fail_open(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        for var in ("DATA_ENV", "TURSO_ORG", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
+            monkeypatch.delenv(var, raising=False)
+        out = tmp_path / "gh_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+
+        assert aeb.main() == 0
+
+        assert "database" in (tmp_path / "audit_report.md").read_text().lower()
+        assert "changed=false\n" in out.read_text()

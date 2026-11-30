@@ -1,8 +1,8 @@
 """Shared README.md category-section helpers.
 
-Used by create_submission_pr.py (add a new service) and
-create_graduation_pr.py (move an existing service between categories).
-Both read/write the same `* <badge> [Name](url) - description` bullet
+Legacy helpers for the README bullet format: the README is now rendered from the
+database (render_readme.py), so only the badge helpers are still used by pipeline scripts.
+They read/writes the `* <badge> [Name](url) - description` bullet
 format documented in CLAUDE.md.
 """
 

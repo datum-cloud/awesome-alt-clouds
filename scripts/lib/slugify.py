@@ -25,3 +25,34 @@ def slugify(name: str) -> str:
     s = _NON_ALNUM_RUN.sub("-", s)
     s = _TRIM_DASHES.sub("", s)
     return s
+
+
+# Slugs owned by static routes / public files. Mirrors RESERVED_SLUGS in src/lib/clouds.ts;
+# tests/test_taxonomy_sync.py fails if the two drift.
+RESERVED_SLUGS = frozenset(
+    {
+        "blog",
+        "submit",
+        "watchlist",
+        "compare",
+        "categories",
+        "list",
+        "definitions",
+        "extension",
+        "404",
+        "clouds.json",
+        "llms.txt",
+        "llms-full.txt",
+        "watchlist.json",
+        "og-image.png",
+        "altclouds-logo.png",
+        "favicon.svg",
+        "favicon-32.png",
+        "apple-touch-icon.png",
+        "logos",
+        "robots.txt",
+        "cname",
+        "rss.xml",
+        "sitemap-index.xml",
+    }
+)

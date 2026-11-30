@@ -529,3 +529,94 @@ class TestEvaluateServiceCascade:
             result = ev.evaluate_service('https://example.com')
         assert 'page_content' in result
         assert 'Hello world' in result['page_content']
+
+
+# ---------------------------------------------------------------------------
+# main(): recording the evaluation in the database
+# ---------------------------------------------------------------------------
+
+from lib.db import DbError, apply_migrations, connect  # noqa: E402
+from lib.submissions_repo import list_submissions  # noqa: E402
+
+_MIGRATIONS = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'db', 'migrations'))
+
+_RESULT = {
+    'url': 'https://acme.example/',
+    'company_name': 'Acme',
+    'score': 2,
+    'criteria': [
+        {'name': 'Transparent Public Pricing', 'passed': True, 'evidence': 'x'},
+        {'name': 'Usage-based Self-Service', 'passed': True, 'evidence': 'x'},
+        {'name': 'Production Indicators', 'passed': False, 'evidence': 'x'},
+    ],
+    'fetch_failed': False,
+    'fetch_method': 'requests',
+    'page_content': 'page',
+}
+_METADATA = {
+    'name': 'Acme Cloud',
+    'description': 'Hosts things.',
+    'category': 'Infrastructure Clouds',
+    'tags': ['gpu'],
+}
+
+
+@pytest.fixture
+def run_main(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for var in ('DATA_ENV', 'TURSO_ORG', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'ADMIN_APPROVED'):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv('ISSUE_BODY', '**URL:** https://acme.example/')
+    monkeypatch.setenv('ISSUE_NUMBER', '42')
+
+    def run():
+        with patch.object(ev, 'evaluate_service', return_value=dict(_RESULT)):
+            with patch.object(ev, 'generate_metadata', return_value=dict(_METADATA)):
+                ev.main()
+
+    return run
+
+
+def test_evaluate_records_submission(tmp_path, run_main, monkeypatch):
+    url = f'file:{tmp_path}/t.db'
+    apply_migrations(connect(url), _MIGRATIONS)
+    monkeypatch.setenv('TURSO_DATABASE_URL', url)
+
+    run_main()
+
+    [sub] = list_submissions(connect(url))
+    assert (sub.issue_number, sub.url, sub.decision) == (42, 'https://acme.example/', 'pending')
+    assert sub.name == 'Acme Cloud'
+    assert sub.score == 2
+    assert sub.criteria == {'pricing': True, 'self_service': True, 'sla': False}
+    assert sub.category == 'Infrastructure Clouds'
+    assert sub.tags == ['gpu']
+    assert sub.report_md == (tmp_path / 'evaluation_results.md').read_text()
+    assert sub.evaluated_at.endswith('Z')
+    assert (tmp_path / 'submission_data.json').exists()
+
+
+def test_evaluate_records_submission_fail_open(tmp_path, run_main, monkeypatch):
+    monkeypatch.setenv('TURSO_DATABASE_URL', 'libsql://alt-clouds-x.turso.io')
+    with patch.object(ev, 'connect', side_effect=DbError('turso down')):
+        run_main()  # must not raise or exit non-zero
+
+    assert 'Acme Cloud' in (tmp_path / 'evaluation_results.md').read_text()
+    assert (tmp_path / 'evaluation_score.txt').read_text() == '2'
+    assert (tmp_path / 'submission_data.json').exists()
+
+
+def test_evaluate_without_database_configured_is_fail_open(tmp_path, run_main):
+    run_main()  # TURSO_DATABASE_URL unset
+    assert (tmp_path / 'evaluation_results.md').exists()
+
+
+def test_evaluate_skips_recording_in_admin_mode(tmp_path, run_main, monkeypatch):
+    url = f'file:{tmp_path}/t.db'
+    apply_migrations(connect(url), _MIGRATIONS)
+    monkeypatch.setenv('TURSO_DATABASE_URL', url)
+    monkeypatch.setenv('ADMIN_APPROVED', 'true')
+
+    run_main()
+
+    assert list_submissions(connect(url)) == []

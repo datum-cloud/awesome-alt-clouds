@@ -68,3 +68,11 @@ def test_astro_config_prefixes_base_onto_redirect_destinations():
     config = open(os.path.join(ROOT, "astro.config.mjs")).read()
     assert "withBase" in config and "redirects," in config
     assert "redirects: legacyCategoryRedirects" not in config  # would drop the preview base
+
+
+def test_reserved_slugs_match():
+    from lib import slugify as slugify_mod
+
+    clouds_ts = open(os.path.join(ROOT, "src", "lib", "clouds.ts")).read()
+    block = re.search(r"RESERVED_SLUGS = new Set<string>\(\[(.*?)\]\)", clouds_ts, re.S).group(1)
+    assert set(_strings(block)) == set(slugify_mod.RESERVED_SLUGS)

@@ -57,7 +57,7 @@ jobs:
             const issue_number = context.issue.number;
 
             // Remove labels that block or mis-categorise the submission
-            for (const label of ['duplicate', 'needs-review', 'auto-approved', 'approved', 'watchlist']) {
+            for (const label of ['duplicate', 'needs-review', 'ready-to-approve', 'auto-approved', 'approved', 'watchlist']) {
               try {
                 await github.rest.issues.removeLabel({ owner, repo, issue_number, name: label });
               } catch (_) {

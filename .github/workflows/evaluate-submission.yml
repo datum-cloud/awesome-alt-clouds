@@ -27,8 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      contents: write
-      pull-requests: write
+      contents: read
 
     steps:
       - name: Skip multi-URL submissions (handled by split-submission workflow)
@@ -68,6 +67,10 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
           python scripts/check_duplicates.py
 
@@ -80,6 +83,10 @@ jobs:
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
           python scripts/evaluate_submission.py
 
@@ -112,28 +119,40 @@ jobs:
       - name: Add result label
         if: steps.guard.outputs.skip != 'true' && steps.check_duplicate.outputs.is_duplicate != 'true'
         uses: actions/github-script@v9
+        env:
+          HAS_DATA: ${{ steps.read_outputs.outputs.has_data }}
         with:
           script: |
             const fs = require('fs');
             const score = parseInt(fs.readFileSync('evaluation_score.txt', 'utf8').trim());
+            const hasData = process.env.HAS_DATA === 'true';
 
-            let label = 'needs-review';
-            if (score === 3) {
-              label = 'auto-approved';
-            } else if (score === 2) {
-              label = 'needs-review';
-            } else {
-              label = 'needs-review';  // Even rejected ones go to needs-review for admin decision
+            // Human gate: a passing evaluation never publishes anything by itself.
+            // It only marks the issue so a maintainer can comment /approve.
+            if (score >= 2 && hasData) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                labels: ['ready-to-approve'],
+              });
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: `✅ This submission scored ${score}/3.\n\nComment \`/approve\` to publish.`,
+              });
+              return;
             }
 
+            // Even rejected ones go to needs-review for an admin decision
             await github.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              labels: [label]
+              labels: ['needs-review'],
             });
 
-            // Add info comment for low scores
             if (score < 2) {
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
@@ -150,17 +169,3 @@ jobs:
           name: submission-data-${{ github.event.issue.number }}
           path: submission_data.json
           retention-days: 90
-
-      - name: Create PR if score >= 2
-        if: steps.guard.outputs.skip != 'true' && steps.check_duplicate.outputs.is_duplicate != 'true' && fromJSON(steps.read_outputs.outputs.score) >= 2 && steps.read_outputs.outputs.has_data == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
-        run: |
-          # create_submission_pr.py also calls scripts/generate_cloud_profile.py
-          # to stage a draft MDX detail page next to the README change.
-          # Generation failure is non-fatal: the README PR still ships.
-          python scripts/create_submission_pr.py

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate a draft MDX profile for a cloud provider.
+Generate a draft profile for a cloud provider and store it in the database.
 
 Env vars (required unless noted):
   CLOUD_NAME        — e.g. "Neon"
@@ -8,15 +8,18 @@ Env vars (required unless noted):
   CLOUD_SCORE       — "2" or "3" (default: "3")
   CLOUD_CATEGORIES  — comma-separated, e.g. "Databases & Storage"
   CLOUD_DESCRIPTION — one-line description from clouds.json
-  OUTPUT_PATH       — defaults to src/content/clouds/<slug>.mdx
   LLM_PROVIDER      — "claude" (default) or "qwen"
   ANTHROPIC_API_KEY — Claude API key (required when LLM_PROVIDER=claude)
   QWEN_BASE_URL     — self-hosted Qwen endpoint (OpenAI-compatible, required when LLM_PROVIDER=qwen)
-  DRY_RUN           — if "true", print MDX to stdout instead of writing file
+  DRY_RUN           — if "true", print MDX to stdout instead of writing to the database
+  TURSO_DATABASE_URL / TURSO_AUTH_TOKEN — the database (the cloud must already exist there)
 
-On success (non-dry-run), writes:
-  - <OUTPUT_PATH> — the MDX file (starts with status: draft)
-  - profile_generation_report.json — { slug, fetch_method, output_path, needs_verification }
+Library use: `build_profile(service)` returns a `ProfileRow` (status "draft",
+cloud_id unresolved) or None; callers write it themselves.
+
+On success (non-dry-run), writes the profile with `upsert_profile(overwrite=False)`
+(an existing profile is never touched) and:
+  - profile_generation_report.json — { slug, fetch_method, truncated, needs_verification, written }
 """
 
 import json
@@ -26,7 +29,16 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+from lib.clouds_repo import get_cloud
+from lib.db import DbError, connect
 from lib.fetcher import fetch_page_with_fallback
+from lib.profiles_repo import (
+    PRICING_MODELS,
+    ProfileRow,
+    parse_profile_md,
+    profile_from_frontmatter,
+    upsert_profile,
+)
 from lib.slugify import slugify
 
 PROFILE_MAX_TOKENS = 2048
@@ -241,6 +253,50 @@ def generate_profile(
     }
 
 
+def profile_row_from_mdx(mdx: str) -> ProfileRow:
+    """Parse generated MDX into a draft ProfileRow (cloud_id is a placeholder, 0).
+
+    Raises ValueError if the MDX has no usable frontmatter. LLM output is
+    untrusted: an unknown pricingModel is dropped rather than failing the write.
+    """
+    frontmatter, body = parse_profile_md(mdx)
+    row = profile_from_frontmatter(0, frontmatter, body)
+    row.status = "draft"
+    if row.pricing_model not in PRICING_MODELS:
+        row.pricing_model = None
+    return row
+
+
+def _categories_for(service: dict) -> list[str]:
+    categories = service.get("categories")
+    if not categories:
+        categories = [service["category"]] if service.get("category") else []
+    return [c for c in categories if c]
+
+
+def build_profile(service: dict) -> ProfileRow | None:
+    """Generate a draft profile for a submission dict via the LLM path.
+
+    `service` has name/url/description/category(ies)/score. Returns a ProfileRow
+    with `status="draft"` (cloud_id unresolved: write it with
+    `upsert_profile_stmts(row, cloud_url=service["url"])`), or None on any
+    failure, which is logged. Never raises.
+    """
+    name = service.get("name") or "?"
+    try:
+        result = generate_profile(
+            service["name"],
+            service["url"],
+            int(service.get("score", 3)),
+            _categories_for(service),
+            service.get("description", ""),
+        )
+        return profile_row_from_mdx(result["mdx"])
+    except (Exception, SystemExit) as exc:  # missing API key exits the process
+        print(f"WARNING: profile generation failed for {name}: {exc!r}", file=sys.stderr)
+        return None
+
+
 def main():
     name = os.environ.get("CLOUD_NAME")
     url = os.environ.get("CLOUD_URL")
@@ -253,9 +309,6 @@ def main():
         c.strip() for c in os.environ.get("CLOUD_CATEGORIES", "").split(",") if c.strip()
     ]
     description = os.environ.get("CLOUD_DESCRIPTION", "")
-    output_path = os.environ.get(
-        "OUTPUT_PATH", f"src/content/clouds/{slugify(name)}.mdx"
-    )
     dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
 
     result = generate_profile(name, url, score, categories, description)
@@ -268,24 +321,31 @@ def main():
         print(result["mdx"])
         return
 
-    if os.path.exists(output_path):
-        print(f"SKIP: {output_path} already exists.")
+    try:
+        row = profile_row_from_mdx(result["mdx"])
+        db = connect()
+        cloud = get_cloud(db, url=url)
+        if cloud is None:
+            print(f"ERROR: no cloud with url {url!r} in the database", file=sys.stderr)
+            sys.exit(1)
+        row.cloud_id = cloud.id
+        written = upsert_profile(db, row, overwrite=False)
+    except (ValueError, DbError) as exc:
+        print(f"ERROR: could not store profile for {name}: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    if written:
+        print(f"Stored draft profile for {result['slug']}")
+    else:
+        print(f"SKIP: {result['slug']} already has a profile.")
         sys.exit(0)
-
-    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
-    with open(output_path, "w") as f:
-        f.write(result["mdx"])
-        if not result["mdx"].endswith("\n"):
-            f.write("\n")
-
-    print(f"Written: {output_path}")
 
     report = {
         "slug": result["slug"],
         "fetch_method": result["fetch_method"],
-        "output_path": output_path,
         "truncated": result["truncated"],
         "needs_verification": result["fetch_method"] == "failed" or result["truncated"],
+        "written": True,
     }
     with open("profile_generation_report.json", "w") as f:
         json.dump(report, f, indent=2)

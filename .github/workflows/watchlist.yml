@@ -52,8 +52,6 @@ jobs:
       - name: Checkout
         if: steps.check-permission.outputs.allowed == 'true'
         uses: actions/checkout@v7
-        with:
-          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Python
         if: steps.check-permission.outputs.allowed == 'true'
@@ -66,53 +64,59 @@ jobs:
         run: pip install requests
 
       - name: Add to watchlist
+        id: add
         if: steps.check-permission.outputs.allowed == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          DATA_ENV: production
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: python scripts/watchlist_add.py
 
-      - name: Regenerate watchlist.json
-        if: steps.check-permission.outputs.allowed == 'true'
-        run: python scripts/generate_watchlist_json.py
-
-      - name: Commit and push
-        if: steps.check-permission.outputs.allowed == 'true'
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          changed=$(cat /tmp/watchlist_changed.txt 2>/dev/null || echo "false")
-          if [ "$changed" = "true" ]; then
-            name=$(cat /tmp/watchlist_name.txt 2>/dev/null || echo "entry")
-            EXPECTED_HEAD="$(git rev-parse HEAD)" scripts/sign-commit main "chore: add ${name} to watchlist [skip ci]" \
-              WATCHLIST.md public/watchlist.json
-          else
-            echo "No changes to commit."
-          fi
-
-      - name: Comment result
-        if: steps.check-permission.outputs.allowed == 'true'
+      - name: Report watchlist failure
+        if: always() && steps.add.outcome == 'failure'
         uses: actions/github-script@v9
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
-            const fs = require('fs');
-            const changed = fs.readFileSync('/tmp/watchlist_changed.txt', 'utf8').trim();
-            const name = fs.existsSync('/tmp/watchlist_name.txt')
-              ? fs.readFileSync('/tmp/watchlist_name.txt', 'utf8').trim()
-              : 'This service';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `❌ **Could not add to the Watchlist**\n\nThe bot found no evaluation to read or could not write to the database. See the [workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}). Nothing was changed; run \`/watchlist\` again once it is fixed.`,
+            });
 
-            const skipReason = fs.existsSync('/tmp/watchlist_skip_reason.txt')
-              ? fs.readFileSync('/tmp/watchlist_skip_reason.txt', 'utf8').trim()
-              : '';
+      - name: Trigger WATCHLIST.md sync
+        if: steps.add.outputs.status == 'added'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WATCHLIST_NAME: ${{ steps.add.outputs.name }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
+            -f event_type=data-changed \
+            -f "client_payload[message]=data: watchlist ${WATCHLIST_NAME} (#${ISSUE_NUMBER})"
+
+      - name: Comment result
+        if: steps.add.outputs.status != ''
+        uses: actions/github-script@v9
+        env:
+          STATUS: ${{ steps.add.outputs.status }}
+          WATCHLIST_NAME: ${{ steps.add.outputs.name }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const status = process.env.STATUS;
+            const name = process.env.WATCHLIST_NAME || 'This service';
 
             let body;
-            if (skipReason === 'score_zero') {
+            if (status === 'score_zero') {
               body = `⛔ **Not added to Watchlist**\n\n${name} scored 0/3 — no qualifying signals (no pricing, no self-service, no status page). The watchlist tracks services with real potential: at least one criterion already met. A 0/3 submission has nothing to build on and should be closed.`;
-            } else if (changed === 'true') {
-              body = `📋 **Added to Watchlist**\n\n${name} has been added to [WATCHLIST.md](../blob/main/WATCHLIST.md). It will be re-evaluated once the criteria listed in the evaluation results above have been addressed.`;
+            } else if (status === 'added') {
+              body = `📋 **Added to Watchlist**\n\n${name} has been added to the watchlist. [WATCHLIST.md](../blob/main/WATCHLIST.md) will update shortly. It will be re-evaluated once the criteria listed in the evaluation results above have been addressed.`;
             } else {
               body = `ℹ️ **Already on Watchlist**\n\n${name} is already tracked in [WATCHLIST.md](../blob/main/WATCHLIST.md).`;
             }

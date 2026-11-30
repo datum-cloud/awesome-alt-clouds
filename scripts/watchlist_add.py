@@ -1,10 +1,17 @@
-#!/usr/bin/env python3
-"""Add a declined submission to WATCHLIST.md.
+"""Add a declined submission to the watchlist (database).
 
 Required env vars:
   ISSUE_NUMBER - GitHub issue number
   GH_TOKEN or GITHUB_TOKEN - GitHub token for API access
   REPO or GITHUB_REPOSITORY - GitHub repo in owner/name format
+  TURSO_DATABASE_URL / TURSO_AUTH_TOKEN (+ DATA_ENV, TURSO_ORG) - the database to write
+
+Writes the watchlist row and marks the issue's submission `watchlisted`; the
+WATCHLIST.md table is re-rendered from the database by the sync-readme workflow.
+
+On success it appends to $GITHUB_OUTPUT (when set):
+  status=added|exists|score_zero|error   and   name=<service name>
+A failed write exits 1: the admin asked for it, so it must not look like success.
 """
 
 import os
@@ -14,8 +21,11 @@ from datetime import date
 
 import requests
 
-WATCHLIST_FILE = "WATCHLIST.md"
-TABLE_SEP_PREFIX = "|------|-----|"
+sys.path.insert(0, os.path.dirname(__file__))
+
+from lib.db import Db, DbError, connect  # noqa: E402
+from lib.submissions_repo import set_decision  # noqa: E402
+from lib.watchlist_repo import WatchlistRow, list_watchlist, upsert_watchlist  # noqa: E402
 
 
 def get_comments(repo, issue_number, token):
@@ -60,29 +70,51 @@ def parse_evaluation(comments):
     return {}
 
 
-def add_to_watchlist(name, url, category, reason, criteria, today):
-    with open(WATCHLIST_FILE, encoding="utf-8") as f:
-        content = f.read()
+def _cell(text):
+    """Table cells are rendered into WATCHLIST.md: keep them on one line, free of pipes."""
+    return " ".join(str(text).replace("|", "/").split())
 
-    url_base = url.rstrip("/")
-    if url_base in content:
+
+def add_to_watchlist(db: Db, issue_number, name, url, category, reason, criteria, today):
+    """Write the watchlist row and mark the submission watchlisted.
+
+    Returns False (and writes nothing) when the url is already on the watchlist.
+    A missing submission row (evaluation never recorded) is logged, not fatal.
+    """
+    base = url.rstrip("/")
+    if any(r.url.rstrip("/") == base for r in list_watchlist(db)):
         print(f"  {url} already in watchlist — skipping.")
         return False
 
-    sep_pos = content.find(TABLE_SEP_PREFIX)
-    if sep_pos == -1:
-        print(f"ERROR: Could not find table separator in {WATCHLIST_FILE}")
-        sys.exit(1)
-
-    newline_pos = content.index("\n", sep_pos)
-    new_row = f"\n| {name} | {url} | {category} | {today} | {reason} | {criteria} | {today} |"
-    content = content[:newline_pos] + new_row + content[newline_pos:]
-
-    with open(WATCHLIST_FILE, "w", encoding="utf-8") as f:
-        f.write(content)
+    upsert_watchlist(
+        db,
+        WatchlistRow(
+            name=_cell(name),
+            url=url,
+            category=_cell(category),
+            date_added=today,
+            reason_not_qualifying=_cell(reason),
+            criteria_need=_cell(criteria),
+            last_reviewed=today,
+        ),
+    )
+    try:
+        set_decision(db, int(issue_number), url, "watchlisted", decided_at=today)
+    except ValueError as exc:
+        print(f"WARNING: submission not marked watchlisted: {exc}", file=sys.stderr)
 
     print(f"  Added {name} ({url}) to watchlist.")
     return True
+
+
+def _write_output(status, name):
+    path = os.environ.get("GITHUB_OUTPUT", "")
+    if not path:
+        print(f"GITHUB_OUTPUT not set; status={status} name={name}")
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"status={status}\n")
+        f.write(f"name={_cell(name)}\n")
 
 
 def main():
@@ -92,7 +124,7 @@ def main():
 
     if not all([token, repo, issue_number]):
         print("ERROR: Required env vars: GH_TOKEN, REPO (or GITHUB_REPOSITORY), ISSUE_NUMBER")
-        sys.exit(1)
+        return 1
 
     print(f"Processing issue #{issue_number} in {repo}")
     comments = get_comments(repo, issue_number, token)
@@ -103,7 +135,7 @@ def main():
             "ERROR: No evaluation comment found or could not parse URL. "
             "Ensure the bot has evaluated this issue before running /watchlist."
         )
-        sys.exit(1)
+        return 1
 
     name = data["name"] or f"Issue #{issue_number}"
     url = data["url"]
@@ -121,13 +153,8 @@ def main():
 
     if score_int == 0:
         print("  Score is 0/3 — no qualifying signals found. Not adding to watchlist.")
-        with open("/tmp/watchlist_changed.txt", "w", encoding="utf-8") as f:
-            f.write("false")
-        with open("/tmp/watchlist_name.txt", "w", encoding="utf-8") as f:
-            f.write(name)
-        with open("/tmp/watchlist_skip_reason.txt", "w", encoding="utf-8") as f:
-            f.write("score_zero")
-        return
+        _write_output("score_zero", name)
+        return 0
 
     if failed:
         reason = f"Score {score}/3: {'; '.join(c.lower() for c in failed)}"
@@ -137,14 +164,18 @@ def main():
         criteria = "See evaluation results"
 
     today = date.today().isoformat()
-    added = add_to_watchlist(name, url, category, reason, criteria, today)
+    try:
+        added = add_to_watchlist(
+            connect(), issue_number, name, url, category, reason, criteria, today
+        )
+    except DbError as exc:
+        print(f"ERROR: could not write the watchlist: {exc}", file=sys.stderr)
+        _write_output("error", name)
+        return 1
 
-    with open("/tmp/watchlist_name.txt", "w", encoding="utf-8") as f:
-        f.write(name)
-
-    with open("/tmp/watchlist_changed.txt", "w", encoding="utf-8") as f:
-        f.write("true" if added else "false")
+    _write_output("added" if added else "exists", name)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -14,6 +14,8 @@ import json
 import os
 import re
 import sys
+from datetime import UTC, datetime
+
 import requests
 from urllib.parse import urlparse, urljoin
 from bs4 import BeautifulSoup
@@ -24,6 +26,8 @@ from lib.classification import (  # noqa: E402
     classification_prompt_block,
     normalize_classification,
 )
+from lib.db import connect  # noqa: E402
+from lib.submissions_repo import SubmissionRow, record_evaluation  # noqa: E402
 from lib.taxonomy import CATEGORIES as _TAXONOMY_CATEGORIES  # noqa: E402
 from lib.fetcher import (  # noqa: E402  re-exported for backward compatibility
     fetch_page,
@@ -830,6 +834,38 @@ No services passed the evaluation criteria. Please review and resubmit.
     return md
 
 
+_CRITERIA_KEYS = ('pricing', 'self_service', 'sla')
+
+
+def record_evaluations(results_list, issue_number, report_md):
+    """Record each evaluated URL as a pending submission in the database.
+
+    Fail-open: any error (no database configured, Turso down, ...) is logged as
+    a warning and swallowed, so it never changes the script's outputs or exit code.
+    """
+    try:
+        db = connect()
+        evaluated_at = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+        number = int(issue_number) if str(issue_number).isdigit() else None
+        for result in results_list:
+            metadata = result.get('ai_metadata') or {}
+            record_evaluation(db, SubmissionRow(
+                issue_number=number,
+                url=result['url'],
+                evaluated_at=evaluated_at,
+                name=metadata.get('name') or result.get('company_name'),
+                score=result['score'],
+                criteria={
+                    key: bool(c['passed']) for key, c in zip(_CRITERIA_KEYS, result['criteria'])
+                },
+                category=metadata.get('category'),
+                tags=list(metadata.get('tags') or []),
+                report_md=report_md,
+            ))
+    except Exception as e:
+        print(f"Warning: could not record evaluation in the database: {e}", file=sys.stderr)
+
+
 def main():
     # Get issue body from environment
     issue_body = os.environ.get('ISSUE_BODY', '')
@@ -973,8 +1009,12 @@ def main():
 
     # Write results (only in non-admin mode to avoid duplicate comments)
     if not admin_approved:
+        report_md = generate_markdown_results(results_list)
         with open('evaluation_results.md', 'w') as f:
-            f.write(generate_markdown_results(results_list))
+            f.write(report_md)
+        # Admin re-runs skip this: they have no report and must not overwrite the
+        # original evaluation (approve_submission.py records the decision itself).
+        record_evaluations(results_list, issue_number, report_md)
 
     with open('evaluation_score.txt', 'w') as f:
         f.write(str(max_score))
