@@ -4,6 +4,13 @@ issues -> the Turso (libSQL) database.
 
 Usage:
   python scripts/import_to_turso.py [--skip-submissions] [--dry-run] [--require-dates]
+  python scripts/import_to_turso.py --open-issues-only [--dry-run] [--notify-issues]
+
+`--open-issues-only` is the phase-2 cutover step: it skips everything above and turns each
+OPEN `submission` issue into a submission batch (source `issue-import`, one row per URL,
+`queued`, or `evaluated` when the evaluation bot already commented). It is idempotent (keyed
+on issue number + normalized URL) and never touches GitHub unless `--notify-issues` is also
+given, which comments the status-page URL and closes the issue with `migrated-to-db`.
 
 The database comes from $TURSO_DATABASE_URL / $TURSO_AUTH_TOKEN (see
 scripts/lib/db.py). `--dry-run` imports into a throwaway in-memory database and
@@ -24,12 +31,16 @@ than stopping at the first bad row.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
@@ -43,7 +54,9 @@ from lib.profiles_repo import (  # noqa: E402
     profile_from_frontmatter,
     upsert_profile,
 )
+from lib.readme_text import clean_text, clean_url  # noqa: E402
 from lib.submissions_repo import SubmissionRow, record_evaluation  # noqa: E402
+from lib.taxonomy import CATEGORIES  # noqa: E402
 from lib.watchlist_repo import WatchlistRow, upsert_watchlist  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -149,7 +162,7 @@ def _build_date_added_map(readme_path: str) -> dict[str, str]:
 def parse_readme(readme_path):
     """Parse README.md and extract all cloud services."""
 
-    with open(readme_path, "r", encoding="utf-8") as f:
+    with open(readme_path, encoding="utf-8") as f:
         content = f.read()
 
     date_map = _build_date_added_map(readme_path)
@@ -535,6 +548,257 @@ def import_submissions(db: Db, repo: str, token: str) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Open issues -> submission batches (phase-2 cutover, `--open-issues-only`)
+# ---------------------------------------------------------------------------
+
+STATUS_URL = "https://www.alt-cloud.org/submit/status/{token}"
+MIGRATED_LABEL = "migrated-to-db"
+MAX_URLS_PER_ISSUE = 5
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def normalize_submission_url(raw: str) -> str:
+    """Python mirror of `normalizeUrl` in src/lib/intake/repo.ts: lowercase scheme and host,
+    drop the fragment and a default port, bare origin gets `/`. Raises ValueError."""
+    parts = urlsplit(raw.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("url must be http or https")
+    host = parts.hostname.lower()
+    port = parts.port
+    if (parts.scheme == "https" and port == 443) or (parts.scheme == "http" and port == 80):
+        port = None
+    netloc = host if port is None else f"{host}:{port}"
+    if parts.username or parts.password:
+        raise ValueError("url must not contain credentials")
+    path = parts.path or "/"
+    return f"{parts.scheme}://{netloc}{path}" + (f"?{parts.query}" if parts.query else "")
+
+
+def _identity(url: str) -> str:
+    """Idempotency key for a URL: normalized, case-insensitive, no trailing slash."""
+    try:
+        url = normalize_submission_url(url)
+    except ValueError:
+        pass
+    return url.lower().rstrip("/")
+
+
+def extract_issue_urls(body: str) -> list[str]:
+    """The submitted URLs of an issue body (numbered list, `**URL:**` line, or any link),
+    github.com links excluded, at most MAX_URLS_PER_ISSUE (the rules of the issue-based
+    intake this replaces)."""
+    body = body or ""
+    candidates = re.findall(r"^\d+\.\s*(https?://[^\s]+)", body, re.MULTILINE)
+    if not candidates:
+        m = re.search(r"\*\*URL:\*\*\s*(https?://[^\s]+)", body)
+        if m:
+            candidates = [m.group(1).strip()]
+    if not candidates:
+        candidates = re.findall(r"https?://[^\s\)]+", body)
+    seen: set[str] = set()
+    urls: list[str] = []
+    for url in candidates:
+        url = url.strip().rstrip(".,;:")
+        if url and url not in seen and "github.com" not in url:
+            seen.add(url)
+            urls.append(url)
+    return urls[:MAX_URLS_PER_ISSUE]
+
+
+def _latest_evaluations(comments: list[dict]) -> dict[str, tuple[dict, str, str]]:
+    """identity -> (parsed evaluation, created_at, comment body), newest bot comment wins."""
+    latest: dict[str, tuple[dict, str, str]] = {}
+    for comment in comments:
+        body = comment.get("body") or ""
+        if (comment.get("user") or {}).get("type") != "Bot" or "Evaluation Results" not in body:
+            continue
+        for parsed in _evaluations_in(body):
+            latest[_identity(parsed["url"])] = (parsed, comment.get("created_at") or _now(), body)
+    return latest
+
+
+def _prepare_row(url: str, evaluation: tuple[dict, str, str] | None, clouds: set[str]):
+    """(row dict, note) for one URL, or (None, reason) when it must be skipped. An evaluation
+    comment whose name is not README-safe is ignored (the row is queued for re-evaluation)."""
+    try:
+        clean = normalize_submission_url(clean_url(url))
+    except ValueError as exc:
+        return None, f"skipped {url}: {exc}"
+    if _identity(clean) in clouds:
+        return None, f"skipped {clean}: already listed as a cloud"
+    row = {"url": clean, "status": "queued", "evaluated_at": _now()}
+    note = "queued"
+    if evaluation:
+        parsed, created_at, body = evaluation
+        try:
+            name = clean_text("name", parsed.get("name"))
+        except ValueError as exc:
+            return row, f"queued (evaluation ignored: {exc})"
+        score = parsed["score"]
+        category = parsed.get("category")
+        row.update(
+            status="evaluated",
+            evaluated_at=created_at,
+            name=name,
+            score=int(score) if score.isdigit() else None,
+            criteria=_criteria_from_failed(parsed["failed"]),
+            category=category if category in CATEGORIES else None,
+            report_md=body,
+        )
+        note = "evaluated"
+    return row, note
+
+
+def import_open_issues(db: Db, repo: str, token: str, *, log=print) -> dict:
+    """Create one batch per open `submission` issue that has URLs not yet imported.
+
+    Returns counts plus `issues`: [{number, labels, token}] for the issues that now have a
+    batch (new or from an earlier run), which `notify_issues` consumes. Never writes to GitHub.
+    """
+    clouds = {_identity(r["url"]) for r in db.execute("SELECT url FROM clouds")}
+    counts = {"issues": [], "batches": 0, "rows": 0, "skipped": 0, "already": 0, "adopted": 0}
+    issues = _github_get(f"/repos/{repo}/issues", token, {"labels": "submission", "state": "open"})
+    for issue in sorted(issues, key=lambda i: i["number"]):
+        if "pull_request" in issue:
+            continue
+        n = issue["number"]
+        evaluations = _latest_evaluations(_github_get(f"/repos/{repo}/issues/{n}/comments", token))
+        urls = extract_issue_urls(issue.get("body") or "")
+        urls += [
+            p[0]["url"]
+            for p in evaluations.values()
+            if _identity(p[0]["url"]) not in {_identity(u) for u in urls}
+        ]
+
+        existing_rows = db.execute(
+            "SELECT url, batch_id FROM submissions WHERE issue_number = ?", (n,)
+        )
+        have = {_identity(r["url"]) for r in existing_rows}
+        # Rows a phase-1 import left without a batch (no status page): adopt them below.
+        orphans = [r for r in existing_rows if r["batch_id"] is None]
+        rows = []
+        for url in urls:
+            if _identity(url) in have:
+                counts["already"] += 1
+                log(f"#{n} {url}: already imported")
+                continue
+            row, note = _prepare_row(url, evaluations.get(_identity(url)), clouds)
+            if row is None:
+                counts["skipped"] += 1
+                log(f"#{n} {note}")
+                continue
+            if _identity(row["url"]) in {_identity(r["url"]) for r in rows}:
+                continue  # same URL twice in one issue
+            log(f"#{n} {row['url']}: {note}")
+            rows.append(row)
+
+        if rows or orphans:
+            token_ = secrets.token_urlsafe(32)
+            ts = _now()
+            stmts = [
+                (
+                    "INSERT INTO submission_batches (token, notes, source, ip_hash, created_at)"
+                    " VALUES (?, ?, 'issue-import', NULL, ?)",
+                    (token_, f"Imported from GitHub issue #{n}", ts),
+                )
+            ]
+            if orphans:
+                # Same batch as the insert, status/evaluation untouched (never requeued).
+                stmts.append(
+                    (
+                        "UPDATE submissions SET batch_id ="
+                        " (SELECT id FROM submission_batches WHERE token = ?)"
+                        " WHERE issue_number = ? AND batch_id IS NULL",
+                        (token_, n),
+                    )
+                )
+                counts["adopted"] += len(orphans)
+                for r in orphans:
+                    log(f"#{n} {r['url']}: adopted into a new batch (kept its status)")
+            for r in rows:
+                stmts.append(
+                    (
+                        "INSERT INTO submissions (issue_number, url, name, score, criteria,"
+                        " category,"
+                        " tags, decision, report_md, evaluated_at, batch_id, status, suggested,"
+                        " status_changed_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, '[]', 'pending', ?, ?,"
+                        " (SELECT id FROM submission_batches WHERE token = ?), ?, ?, ?)",
+                        (
+                            n,
+                            r["url"],
+                            r.get("name"),
+                            r.get("score"),
+                            json.dumps(r.get("criteria", {}), ensure_ascii=False),
+                            r.get("category"),
+                            r.get("report_md"),
+                            r["evaluated_at"],
+                            token_,
+                            r["status"],
+                            json.dumps(
+                                {"name": r.get("name"), "category": r.get("category")}
+                                if r["status"] == "evaluated"
+                                else {}
+                            ),
+                            ts,
+                        ),
+                    )
+                )
+            db.batch(stmts)
+            counts["batches"] += 1
+            counts["rows"] += len(rows)
+
+        existing = db.execute(
+            "SELECT b.token AS token FROM submissions s JOIN submission_batches b"
+            " ON b.id = s.batch_id WHERE s.issue_number = ? ORDER BY s.id LIMIT 1",
+            (n,),
+        )
+        if existing:
+            counts["issues"].append(
+                {
+                    "number": n,
+                    "token": existing[0]["token"],
+                    "labels": {lbl["name"] for lbl in issue.get("labels", [])},
+                }
+            )
+        elif not rows:
+            log(f"#{n}: nothing to import")
+    return counts
+
+
+def notify_issues(repo: str, gh_token: str, issues: list[dict], *, http=requests, log=print) -> int:
+    """Comment the status-page URL on each imported issue and close it with `migrated-to-db`.
+    Skips issues that already carry the label. Returns the number notified. This is the only
+    code path here that writes to GitHub."""
+    headers = {"Authorization": f"token {gh_token}", "Accept": "application/vnd.github+json"}
+    base = f"{GITHUB_API}/repos/{repo}/issues"
+    done = 0
+    for item in issues:
+        n = item["number"]
+        if MIGRATED_LABEL in item["labels"]:
+            log(f"#{n}: already notified")
+            continue
+        url = STATUS_URL.format(token=item["token"])
+        body = (
+            "This submission moved to the new intake system and is tracked there now: "
+            f"{url}\n\nThis issue is being closed."
+        )
+        for method, path, payload in (
+            ("post", f"/{n}/comments", {"body": body}),
+            ("post", f"/{n}/labels", {"labels": [MIGRATED_LABEL]}),
+            ("patch", f"/{n}", {"state": "closed", "state_reason": "completed"}),
+        ):
+            resp = getattr(http, method)(base + path, headers=headers, json=payload, timeout=30)
+            resp.raise_for_status()
+        log(f"#{n}: notified and closed")
+        done += 1
+    return done
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -548,6 +812,17 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="fail (write nothing) if dateAdded cannot be rebuilt reliably from git",
     )
+    parser.add_argument(
+        "--open-issues-only",
+        action="store_true",
+        help="only import open `submission` issues as batches (source issue-import)",
+    )
+    parser.add_argument(
+        "--notify-issues",
+        action="store_true",
+        help="with --open-issues-only: comment the status URL and close each imported issue "
+        f"with the `{MIGRATED_LABEL}` label (off by default; ignored by --dry-run)",
+    )
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repo (owner/name)")
     parser.add_argument("--token", help="GitHub token (default: $GH_TOKEN or $GITHUB_TOKEN)")
     parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
@@ -559,6 +834,36 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     token = args.token or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if args.notify_issues and not args.open_issues_only:
+        print("error: --notify-issues needs --open-issues-only")
+        return 2
+    if args.open_issues_only:
+        if not token:
+            print("error: open issues need --token or $GH_TOKEN/$GITHUB_TOKEN")
+            return 2
+        try:
+            db = _memory_db() if args.dry_run else connect()
+            apply_migrations(db, MIGRATIONS_DIR)
+            prefix = "DRY RUN (in-memory database, nothing written): " if args.dry_run else ""
+            result = import_open_issues(db, args.repo, token, log=lambda m: print(prefix + m))
+            notified = 0
+            if args.notify_issues and not args.dry_run:
+                notified = notify_issues(args.repo, token, result["issues"])
+            elif args.notify_issues:
+                print(
+                    "DRY RUN: --notify-issues would comment on and close "
+                    f"{len(result['issues'])} issue(s); skipped"
+                )
+        except (ValueError, DbError, requests.RequestException) as exc:
+            print(f"error: {exc}")
+            return 1
+        print(
+            f"batches={result['batches']} rows={result['rows']} "
+            f"adopted={result['adopted']} already_imported={result['already']} "
+            f"skipped={result['skipped']} "
+            f"notified={notified}"
+        )
+        return 0
     if not args.skip_submissions and not token:
         print("error: submissions need --token or $GH_TOKEN/$GITHUB_TOKEN (or --skip-submissions)")
         return 2

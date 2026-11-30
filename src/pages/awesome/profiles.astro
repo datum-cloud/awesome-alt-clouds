@@ -30,8 +30,9 @@ const button =
     }
   </nav>
   <p class="mb-3 text-sm">
-    Profile pages are published only when reviewed (previews also show drafts). Changes reach other
-    server instances within a minute.
+    Profile pages are published only when reviewed (previews also show drafts). Each server
+    instance refreshes within about a minute, but public pages are cached by browsers and shared
+    caches (up to about 65 minutes), so an unpublished profile can stay visible that long.
   </p>
   {
     items.length === 0 ? (

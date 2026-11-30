@@ -36,6 +36,8 @@ export interface SubmissionRow {
   name: string | null;
   score: number | null;
   category: string | null;
+  /** The row's own `tags` column (phase-1 carried-over rows have these but `suggested='{}'`). */
+  tags: unknown[];
   status: string;
   criteria: unknown;
   suggested: Record<string, unknown>;
@@ -55,7 +57,7 @@ const asObject = (v: unknown): Record<string, unknown> =>
 export async function loadSubmission(id: number): Promise<SubmissionRow | null> {
   const db = await getDb();
   const { rows } = await db.execute({
-    sql: "SELECT id, url, name, score, category, status, criteria, suggested, overrides FROM submissions WHERE id = ?",
+    sql: "SELECT id, url, name, score, category, tags, status, criteria, suggested, overrides FROM submissions WHERE id = ?",
     args: [id],
   });
   if (!rows.length) return null;
@@ -66,6 +68,7 @@ export async function loadSubmission(id: number): Promise<SubmissionRow | null> 
     name: r.name == null ? null : String(r.name),
     score: r.score == null ? null : Number(r.score),
     category: r.category == null ? null : String(r.category),
+    tags: Array.isArray(parseJson(r.tags, [])) ? (parseJson(r.tags, []) as unknown[]) : [],
     status: String(r.status),
     criteria: parseJson(r.criteria, {}),
     suggested: asObject(parseJson(r.suggested, {})),
@@ -81,10 +84,17 @@ function text(field: "name" | "description", v: unknown): Checked<string> {
   return r.ok ? r : fail(field, r.error);
 }
 
-/** Validate the admin's `overrides` (only known keys) against the effective submission values. */
+/**
+ * Validate the admin's `overrides` (only known keys) against the effective submission values and
+ * return the FULLY RESOLVED effective values (name, description, url, category, tags, score):
+ * override, else the evaluator's suggestion, else the stored row column. The approve job gets
+ * exactly what was validated here (the admin form only sends changed fields, and phase-1 rows
+ * have `suggested = '{}'`).
+ */
 export function validateOverrides(
   raw: unknown,
-  row: Pick<SubmissionRow, "score" | "category" | "suggested" | "name" | "url">
+  row: Pick<SubmissionRow, "score" | "category" | "suggested" | "name" | "url"> &
+    Partial<Pick<SubmissionRow, "tags">>
 ): Checked<Record<string, unknown>> {
   if (raw === undefined || raw === null) raw = {};
   if (typeof raw !== "object" || Array.isArray(raw))
@@ -151,13 +161,25 @@ export function validateOverrides(
   if (typeof category !== "string" || !(CATEGORIES as readonly string[]).includes(category)) {
     return fail("category", "Choose a category");
   }
-  const tags = (out.tags ?? row.suggested.tags ?? []) as unknown;
+  const tags = (out.tags ?? row.suggested.tags ?? row.tags ?? []) as unknown;
+  if (!Array.isArray(tags) || tags.some((t) => typeof t !== "string" || !isValidTag(t)))
+    return fail("tags", "tags must be a list of valid tag names");
   if (Array.isArray(tags) && category !== "Workload Clouds") {
     const workload = tags.filter((t) => typeof t === "string" && tagFamily(t));
     if (workload.length)
       return fail("tags", `Workload tags only apply to Workload Clouds: ${workload.join(", ")}`);
   }
-  return { ok: true, value: out };
+  return {
+    ok: true,
+    value: {
+      name: name.value,
+      description: description.value,
+      url: url.value,
+      category,
+      tags,
+      score,
+    },
+  };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -219,9 +241,18 @@ function failedCriteria(criteria: unknown): string[] {
     .map(([k]) => CRITERIA_LABELS[k] ?? k);
 }
 
-/** Watchlist cells are rendered into WATCHLIST.md: one line, no pipes (same as the old `_cell`). */
+/**
+ * Watchlist cells are rendered into WATCHLIST.md: one line, no pipes (same as the old `_cell`),
+ * and no `[ ] < >` (a markdown link or HTML in a cell would go live on `main`).
+ */
 const cell = (s: string, max: number) =>
-  s.replace(/\|/g, "/").split(/\s+/).filter(Boolean).join(" ").slice(0, max);
+  s
+    .replace(/\|/g, "/")
+    .replace(/[[\]<>]/g, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, max);
 
 function note(field: string, v: unknown): Checked<string | null> {
   if (v === undefined || v === null || v === "") return { ok: true, value: null };
@@ -247,10 +278,14 @@ export async function watchlist(
   if (row.status !== "evaluated") return conflict(`Submission is '${row.status}', not 'evaluated'`);
 
   const failed = failedCriteria(row.criteria);
-  const name = cell(
-    String(row.name ?? row.suggested.name ?? new URL(row.url).hostname),
-    LIMITS.name
-  );
+  // The name is LLM output or a page <title>: it must pass the README-safe validator (else the
+  // hostname is used), and the URL the README-safe URL rules, before reaching WATCHLIST.md.
+  const url = cleanReadmeUrl(row.url);
+  if (!url.ok) return bad(url.error, "url");
+  const nameCheck = cleanReadmeText("name", row.name ?? row.suggested.name);
+  const name = cell(nameCheck.ok ? nameCheck.value : new URL(url.value).hostname, LIMITS.name);
+  // A raw `|` can survive URL serialization and would split the table row.
+  const watchUrl = url.value.replace(/\|/g, "%7C");
   const category = cell(String(row.category ?? row.suggested.category ?? "To be determined"), 100);
   const reasonText =
     reason.value ??
@@ -274,7 +309,7 @@ export async function watchlist(
           " last_reviewed = excluded.last_reviewed",
         args: [
           name,
-          row.url,
+          watchUrl,
           category,
           date,
           cell(reasonText, LIMITS.watchNote),

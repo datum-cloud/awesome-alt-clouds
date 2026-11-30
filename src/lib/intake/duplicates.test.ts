@@ -43,12 +43,14 @@ describe("findListedDuplicate", () => {
   });
   it("matches a non-terminal submission by domain, ignores terminal ones", async () => {
     const { submissionIds } = await createBatch({
-      urls: ["https://pending.example.com/"],
+      urls: ["https://pending.example.com/secret/path?token=abc"],
       notes: null,
       source: "form",
       ipHash: null,
     });
-    expect(await findListedDuplicate("https://www.pending.example.com/x")).toBeDefined();
+    const dup = await findListedDuplicate("https://www.pending.example.com/x");
+    expect(dup).toBeDefined();
+    expect(dup?.url).toBe("pending.example.com"); // never the stored path/query
     await t.client.execute({
       sql: "UPDATE submissions SET status='rejected' WHERE id = ?",
       args: [submissionIds[0]],

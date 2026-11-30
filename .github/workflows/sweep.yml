@@ -23,6 +23,7 @@ env:
 jobs:
   sweep:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Generate GitHub App token
         id: app-token

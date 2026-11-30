@@ -270,12 +270,13 @@ const listBase = asset("");
       if (cloud.listed && cloud.hasProfile && cloud.slug) {
         link.href = `${listBase}${encodeURIComponent(cloud.slug)}/`;
         link.textContent = `View ${cloud.name}`;
-      } else {
+      } else if (cloud.listed) {
         link.href = cloud.url;
         link.rel = "noopener";
         link.textContent = `Visit ${cloud.name}`;
       }
-      box.appendChild(link);
+      // A pending match carries only a bare domain (never another visitor's URL): no link.
+      if (link.href) box.appendChild(link);
       box.classList.remove("hidden");
     }
 

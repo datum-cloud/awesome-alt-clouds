@@ -35,3 +35,4 @@ profile_generation_report.json
 
 # Local database
 local.db*
+.vitest/

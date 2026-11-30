@@ -208,6 +208,28 @@ describe("POST /api/graduation-requests", () => {
     expect((await call(base, { ip: "6.6.6.6" })).status).toBe(201);
   });
 
+  it("addresses in one IPv6 /64 share the per-client limit; another /64 does not", async () => {
+    for (let i = 0; i < 5; i++) {
+      await call({ slug: "fly-io" }, { ip: `2001:db8:1:2::${i + 1}`, origin: EXT });
+    }
+    const blocked = await call({ slug: "fly-io" }, { ip: "2001:db8:1:2:aaaa::9", origin: EXT });
+    expect(blocked.status).toBe(429);
+    const other = await call({ slug: "fly-io" }, { ip: "2001:db8:1:3::1", origin: EXT });
+    expect(other.status).toBe(404);
+  });
+
+  it("extension (Turnstile-skipped) requests share a global hourly cap of 30 -> 429", async () => {
+    for (let i = 0; i < 30; i++) {
+      const r = await call({ slug: "fly-io" }, { ip: `30.0.${i}.1`, origin: EXT });
+      expect(r.status).toBe(404);
+    }
+    const capped = await call({ slug: "fly-io" }, { ip: "31.0.0.1", origin: EXT });
+    expect(capped.status).toBe(429);
+    expect(capped.headers.get("access-control-allow-origin")).toBe(EXT);
+    // form requests (Turnstile) are not counted against the extension bucket
+    expect((await call({ ...base, slug: "fly-io" }, { ip: "32.0.0.1" })).status).toBe(404);
+  });
+
   it("oversized body -> 413 no-store, nothing stored, turnstile not called", async () => {
     const res = await call({ ...base, reason: "x".repeat(70_000) });
     expect(res.status).toBe(413);

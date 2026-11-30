@@ -30,8 +30,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # repository_dispatch sent with GITHUB_TOKEN would not trigger sync-readme.yml, so the
-      # `data-changed` dispatch uses a GitHub App token (same as sweep.yml).
+      # The `data-changed` dispatch uses a GitHub App token (same as sweep.yml and
+      # sync-readme.yml), not GITHUB_TOKEN: this job's token is read-only (`contents: read`)
+      # and creating a repository_dispatch event needs write access. (An event created with
+      # GITHUB_TOKEN does trigger repository_dispatch workflows; that is the documented
+      # exception to the rule that GITHUB_TOKEN events trigger nothing.)
       - name: Generate GitHub App token
         id: app-token
         uses: actions/create-github-app-token@v3

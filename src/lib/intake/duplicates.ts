@@ -49,7 +49,8 @@ export async function findListedDuplicate(url: string): Promise<CloudWithSlug | 
   return {
     slug: "",
     name: domain,
-    url: String(pending.url),
+    // Only the domain: the stored URL (path/query) belongs to another visitor's pending submission.
+    url: domain,
     description: "Already submitted and under review.",
     score: 2,
     categories: [],

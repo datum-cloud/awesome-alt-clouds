@@ -14,20 +14,21 @@ touching production. `deploy-datum.yml` (one workload,
 
 ## Use it
 
-**For now (until `redesign` is merged):** previews run only for the `redesign`
-branch, automatically on every push to it. The URL is in the run summary and on
-the `datum-compute-preview` environment. The manual workflows (Run workflow,
-cleanup) need the files on `main`, so until then remove the preview by hand if
-needed:
+Previews are started by hand only: there is no push trigger (a push would run
+`preview-datum.yml` and `preview.sh` from the pushed commit with the Turso platform
+token and the Datum credentials, so any token able to push a ref could run code with
+them). The manual workflows need the files on `main`. Restrict the
+`datum-compute-preview` environment to a deployment-branch policy (only the refs you
+preview from), and keep branch/tag rulesets such that no automation token can create
+or update refs. To remove a preview by hand if the cleanup workflow is unavailable:
 
 ```bash
-datumctl compute destroy alt-cloud-pv-redesign-62ed61 --project datum-cloud --yes
-datumctl delete secret alt-cloud-pv-redesign-62ed61-basic-auth -n default --project datum-cloud
-datumctl delete securitypolicy alt-cloud-pv-redesign-62ed61 -n default --project datum-cloud
+datumctl compute destroy alt-cloud-pv-<slug> --project datum-cloud --yes
+datumctl delete secret alt-cloud-pv-<slug>-basic-auth -n default --project datum-cloud
+datumctl delete securitypolicy alt-cloud-pv-<slug> -n default --project datum-cloud
 ```
 
-Once `redesign` is merged, deleting the branch removes its preview (autoclean),
-and the push trigger in `preview-datum.yml` should be dropped. From then on:
+Deleting a branch removes its preview (autoclean). To preview:
 
 1. Actions -> **Preview Datum Compute** -> Run workflow. Pick the branch in
    "Use workflow from" (or type it in `branch`). Leave `project` empty.
@@ -143,6 +144,24 @@ short time between the rollout and the policy reaching the edge.
   at www.alt-cloud.org. The `preview: true` mode is for the GitHub Pages fork,
   whose base path (`/awesome-alt-clouds/`) would break on a root URL. Basic auth
   keeps crawlers out.
+- **Intake pipeline.** A preview runs the whole intake flow (submit form, graduation
+  API, `/awesome` admin console) against its own database. It gets Cloudflare's
+  always-pass Turnstile test keys, its own `IP_HASH_SALT` and dispatch token, and no
+  `SESSION_SECRET`/OAuth settings: the Basic Auth in front is the admin login
+  (`ADMIN_AUTH_MODE=preview`, actor `preview:<user>`). Dispatched Actions jobs run the
+  **default branch's** workflows against the preview database, and a preview never
+  sends `data-changed`, so README/WATCHLIST never mirror a preview.
+- **Why the deploy runs twice.** Previews hold **copies of production intake data**
+  (submissions, status-page tokens, submitter notes, audit rows). Preview-mode admin
+  trusts any well-formed `Authorization: Basic` header (it relies on the load balancer
+  having validated it), and the Basic Auth policy can only be created after the
+  first deploy. So pass 1 deploys **without** `ADMIN_AUTH_MODE` (admin answers 503),
+  `preview.sh auth` applies the Basic Auth, and pass 2 redeploys the `-o` tag of the
+  same image (a new tag, because Datum does not replace an instance whose image tag is
+  unchanged) with `ADMIN_AUTH_MODE=preview` and `ADMIN_SITE_ORIGIN` (the preview's own
+  origin, learned from pass 1). A final probe against the running instance checks the
+  Origin rule (own origin -> 303, foreign origin -> 403) and fails the run, destroying
+  the preview, if it does not hold.
 
 ## One-time setup
 
@@ -159,16 +178,21 @@ short time between the rollout and the policy reaching the edge.
 4. `DATUM_SA_CREDENTIALS` is already a repository secret (used by
    `deploy-datum.yml`); environment jobs can read it. Set it on the environment
    instead to use a separate service account.
-5. The GHCR package `awesome-alt-clouds-compute` is already public with this
+5. For the intake flow add the environment secrets **`PREVIEW_IP_HASH_SALT`**
+   (`openssl rand -base64 48`) and **`PREVIEW_INTAKE_DISPATCH_TOKEN`** (a fine-grained
+   token with `contents: write` on this repository only, separate from production's
+   `INTAKE_DISPATCH_TOKEN`), and optionally the repository variable
+   **`EXTENSION_ORIGINS`**. The deploy job stops if the first two are missing.
+6. The GHCR package `awesome-alt-clouds-compute` is already public with this
    repository on the Write role (see docs/datum-compute.md). Preview tags go to
    the same package, so **anyone can pull a preview image**, including unmerged
    code. Don't preview a branch whose content must stay private.
-6. Merge the three workflows and `.github/scripts/preview.sh` to `main` first.
+7. Merge the three workflows and `.github/scripts/preview.sh` to `main` first.
    GitHub only offers (and accepts) a `workflow_dispatch` run for a workflow
    that exists on the default branch, and the `delete` event of autoclean also
    runs the default branch's workflow. After that, a preview can be started for
    any branch.
-7. Run a preview on a test branch, open the URL, then delete the branch and check
+8. Run a preview on a test branch, open the URL, then delete the branch and check
    that autoclean removed it and its database (`turso db list`).
 
 ## Security

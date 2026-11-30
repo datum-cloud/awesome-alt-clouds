@@ -87,3 +87,23 @@ def test_watchlist_main_refuses_without_writing(tmp_path, db, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["render_watchlist.py", str(path)])
     assert mod.main() == 1
     assert path.read_text(encoding="utf-8") == TEMPLATE
+
+
+def test_format_row_escapes_markdown_and_table_characters():
+    from render_watchlist import format_row
+
+    row = WatchlistRow(
+        "[Verify account](https://phish.example)",
+        "https://x.example/a|b",
+        "<b>Cat</b>",
+        "2026-02-01",
+        "why | not",
+        "need",
+        "2026-02-02",
+    )
+    line = format_row(row)
+    assert "[" not in line.replace("\\[", "") and "]" not in line.replace("\\]", "")
+    assert line.count("|") - line.count("\\|") == 8  # 7 cells -> 8 real separators
+    assert "\\[Verify account\\](https://phish.example)" in line
+    assert "https://x.example/a\\|b" in line
+    assert "<" not in line.replace("\\<", "")
