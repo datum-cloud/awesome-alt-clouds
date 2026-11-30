@@ -1,4 +1,3 @@
-import cloudsData from "../../public/clouds.json";
 import { CATEGORIES } from "./taxonomy";
 
 export interface Cloud {
@@ -19,11 +18,11 @@ export interface CloudWithSlug extends Cloud {
 
 /**
  * Slugs that must remain owned by static routes / public files.
- * If a cloud's slug ever equals one of these, the build fails (see assertion below).
+ * If a cloud's slug ever equals one of these, `withSlugs` throws (see below).
  * Items with dots cannot realistically collide with a slug (slugify strips dots),
  * but they are kept here for defense-in-depth and documentation.
  */
-const RESERVED_SLUGS = new Set<string>([
+export const RESERVED_SLUGS = new Set<string>([
   "blog",
   "submit",
   "watchlist",
@@ -59,11 +58,15 @@ export function slugify(name: string): string {
     .replace(/^-|-$/g, "");
 }
 
-function buildCloudsWithSlugs(): CloudWithSlug[] {
+/**
+ * Attach a slug to every cloud, failing loudly on an empty slug, a reserved
+ * path, or a collision between two clouds. Used by the data layer.
+ */
+export function withSlugs(clouds: Cloud[]): CloudWithSlug[] {
   const seen = new Map<string, string>();
   const result: CloudWithSlug[] = [];
 
-  for (const cloud of cloudsData as Cloud[]) {
+  for (const cloud of clouds) {
     const slug = slugify(cloud.name);
 
     if (!slug) {
@@ -94,11 +97,7 @@ function buildCloudsWithSlugs(): CloudWithSlug[] {
   return result;
 }
 
-export const clouds: CloudWithSlug[] = buildCloudsWithSlugs();
-
-export const cloudsBySlug = new Map<string, CloudWithSlug>(clouds.map((c) => [c.slug, c]));
-
-export function getCategories(): string[] {
+export function getCategories(clouds: readonly Cloud[]): string[] {
   const set = new Set<string>();
   for (const cloud of clouds) {
     for (const cat of cloud.categories) set.add(cat);
@@ -116,13 +115,13 @@ export function categoryToSlug(cat: string): string {
     .replace(/^-|-$/g, "");
 }
 
-export function countByCategory(category: string): number {
+export function countByCategory(clouds: readonly Cloud[], category: string): number {
   if (category === "All") return clouds.length;
   return clouds.filter((c) => c.categories.includes(category)).length;
 }
 
 /** Count of clouds per tag, across all clouds. */
-export function getTagCounts(): Map<string, number> {
+export function getTagCounts(clouds: readonly Cloud[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const cloud of clouds) {
     const tags = cloud.unverified ? [...(cloud.tags ?? []), "unverified"] : (cloud.tags ?? []);
@@ -163,7 +162,7 @@ export function cloudLink(
 }
 
 /** Newest first by `dateAdded` (entries without a date sort last). */
-export function newestClouds(limit: number): CloudWithSlug[] {
+export function newestClouds<T extends Cloud>(clouds: readonly T[], limit: number): T[] {
   return [...clouds]
     .sort((a, b) => (b.dateAdded ?? "").localeCompare(a.dateAdded ?? ""))
     .slice(0, limit);

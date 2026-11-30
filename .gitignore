@@ -25,6 +25,9 @@ __pycache__/
 # Generated (regenerated on deploy / local build)
 docs/llms.txt
 docs/llms-full.txt
+# Served at runtime from the database now (src/pages/*.json.ts, llms*.txt.ts); never commit them
+public/clouds.json
+public/watchlist.json
 public/llms.txt
 public/llms-full.txt
 backfill_summary.json

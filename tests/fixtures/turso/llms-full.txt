@@ -1,0 +1,81 @@
+# Alt Cloud — Full Reference
+
+> Curated directory of 25+ alternative cloud providers for developers who need specialized infrastructure beyond AWS, GCP, and Azure. Each service is independently evaluated against 3 public criteria: transparent pricing, self-service signup, and a public SLA or status page.
+
+## About This Directory
+
+- [Directory Homepage](https://www.alt-cloud.org/): Interactive searchable directory. Filter by category, search by name or description, sort alphabetically, by score, or by recently added date. All data loaded from /clouds.json.
+- [Submit a Service](https://www.alt-cloud.org/submit/): Web form that creates a GitHub issue, triggers automated AI evaluation (pricing page detection, signup detection, status page detection), and opens a PR on pass.
+- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Source of truth. Contains README.md (the awesome list), evaluation scripts in /scripts, and GitHub Actions workflows in .github/workflows.
+- [Machine-Readable Data](https://www.alt-cloud.org/clouds.json): JSON array of all 25+ entries with fields: name, url, description, score (2 or 3), categories (array), dateAdded (ISO date from git history).
+
+## Evaluation Criteria
+
+Services are scored against 3 criteria. A minimum score of 2/3 is required for inclusion:
+
+1. **Transparent Public Pricing** — a publicly accessible pricing page with actual prices or tiers visible without signing up or contacting sales.
+2. **Usage-Based Self-Service** — ability to sign up and start using the service without sales intervention; includes free trials, free tiers, or pay-as-you-go billing.
+3. **Production Indicators** — a public SLA commitment, status page, or uptime transparency indicator (e.g. statuspage.io, status subdomain).
+
+Score legend: 🟢 = 3/3 criteria met | 🟡 = 2/3 criteria met
+Badge: 🔵 = Emerging & Unverified (shown next to the score; a criterion still needs verification)
+
+## Categories
+
+### Infrastructure Clouds (18 services)
+
+Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.
+
+Services: Arcade, Hétzner Test, Bare Metal 01, Bare Metal 02, Bare Metal 03, Bare Metal 04, Bare Metal 05, Bare Metal 06, Bare Metal 07, Bare Metal 08, Bare Metal 09, Bare Metal 10, Bare Metal 11, Bare Metal 12, Bare Metal 13, and 3 more.
+
+### Workload Clouds (3 services)
+
+The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.
+
+Services: Modalish, Neondb, Emerging One.
+
+### Service Clouds (2 services)
+
+Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.
+
+Services: AuthKit, Billy.
+
+### Sovereign Clouds (1 services)
+
+Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.
+
+Services: OVH Sovereign.
+
+### Vertical Clouds (1 services)
+
+An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.
+
+Services: Payrail.
+
+## Submission & Evaluation Pipeline
+
+- Submission form at https://www.alt-cloud.org/submit/ creates a GitHub issue
+- For single-URL submissions: evaluate-submission.yml workflow runs automatically
+- For multi-URL submissions: split-submission.yml creates one child issue per URL, evaluates each independently
+- Evaluation uses Python scripts with web scraping (Jina Reader + requests) and Claude AI for metadata generation
+- Passing services (score ≥ 2) get an automatic PR; failing services get a needs-review label for admin override
+- Admin override: comment `/approve 3` on any issue to force-approve with score override
+- clouds.json is regenerated on every PR merge; dateAdded comes from git history
+
+## Key Facts
+
+- 25+ services as of 2026-11-25
+- 5 categories covering the full developer cloud ecosystem
+- 17 services meet all 3 criteria (🟢); 8 meet 2 of 3 (🟡)
+- Minimum inclusion score: 2/3 criteria
+- Machine-readable data: https://www.alt-cloud.org/clouds.json
+- Source: https://github.com/datum-cloud/awesome-alt-clouds
+- License: CC BY 4.0
+- Maintained by: Datum Cloud (https://github.com/datum-cloud)
+- Accepts community submissions via https://www.alt-cloud.org/submit/
+
+## Contact
+
+- Website: https://www.alt-cloud.org
+- GitHub Issues: https://github.com/datum-cloud/awesome-alt-clouds/issues
+- Submit a service: https://www.alt-cloud.org/submit/

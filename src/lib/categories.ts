@@ -1,9 +1,8 @@
 /**
  * Category taxonomy metadata for landing pages and SEO.
- * Keep in sync with `scripts/generate_llms.py:_CAT_DESCRIPTIONS` and
- * `scripts/evaluate_submission.py:CATEGORIES`.
+ * Descriptions come from taxonomy.ts (mirrors `scripts/lib/taxonomy.py`; also used by llms.ts).
  */
-import { categoryToSlug, getCategories } from "./clouds";
+import { categoryToSlug, getCategories, type Cloud } from "./clouds";
 import { CATEGORY_DEFINITIONS } from "./taxonomy";
 
 export const DEFAULT_CAT_DESCRIPTION = "Cloud services in this category.";
@@ -14,14 +13,14 @@ export function getCategoryDescription(category: string): string {
   return categoryDescriptions[category] ?? DEFAULT_CAT_DESCRIPTION;
 }
 
-export function getCategoryBySlug(slug: string): string | undefined {
-  return getCategories()
+export function getCategoryBySlug(clouds: readonly Cloud[], slug: string): string | undefined {
+  return getCategories(clouds)
     .filter((cat) => cat !== "All")
     .find((cat) => categoryToSlug(cat) === slug);
 }
 
-export function getAllCategorySlugs(): string[] {
-  return getCategories()
+export function getAllCategorySlugs(clouds: readonly Cloud[]): string[] {
+  return getCategories(clouds)
     .filter((cat) => cat !== "All")
     .map((cat) => categoryToSlug(cat));
 }

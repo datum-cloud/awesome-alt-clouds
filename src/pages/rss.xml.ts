@@ -3,6 +3,8 @@ import type { APIContext } from "astro";
 import { siteConfig } from "../../site.config.mjs";
 import { getPublishablePosts, postUrl, sortedByDate } from "../lib/blog";
 
+export const prerender = true;
+
 export async function GET(context: APIContext) {
   const posts = sortedByDate(await getPublishablePosts());
 

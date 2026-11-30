@@ -1,8 +1,10 @@
 ---
 import Base from "../../layouts/Base.astro";
-import { faviconUrl, watchlist } from "../../lib/watchlist";
+import { getWatchlist } from "../../lib/data/watchlist";
+import { faviconUrl } from "../../lib/watchlist";
 import { absoluteUrl } from "../../lib/site-urls";
 
+const watchlist = await getWatchlist();
 const watchlistCanonical = `${absoluteUrl("watchlist")}/`;
 const entryCount = watchlist.length;
 const entryLabel = entryCount === 1 ? "candidate" : "candidates";

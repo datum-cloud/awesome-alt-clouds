@@ -1,5 +1,7 @@
+import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,6 +34,102 @@ def db(tmp_path, monkeypatch):
 
 def _count(db, table):
     return db.execute(f"SELECT count(*) AS n FROM {table}")[0]["n"]
+
+
+# --- README / WATCHLIST.md parsers (moved from parse_readme_to_json.py) -----
+
+PARSE_README = """# T
+
+## Workload Clouds
+
+* 🟢 [Alpha](https://alpha.io/) - Runs models. <!-- tags: llm-inference, gpu -->
+* 🟡🔵 [Beta](https://beta.io/) - Early thing.
+
+## Service Clouds
+
+* 🟢 [Alpha](https://alpha.io/) - Runs models. <!-- tags: agent-native -->
+* 🟢 [Gamma](https://gamma.io/) - Legacy bullet.
+"""
+
+
+def _parse(tmp_path):
+    p = tmp_path / "README.md"
+    p.write_text(PARSE_README)
+    return {c["name"]: c for c in imp.parse_readme(str(p))}
+
+
+def test_parse_readme_tags_and_description_split(tmp_path):
+    a = _parse(tmp_path)["Alpha"]
+    assert a["description"] == "Runs models."
+    assert a["tags"] == ["llm-inference", "gpu", "agent-native"]
+    assert a["categories"] == ["Workload Clouds", "Service Clouds"]
+
+
+def test_parse_readme_unverified_flag(tmp_path):
+    b = _parse(tmp_path)["Beta"]
+    assert b["unverified"] is True and b["score"] == 2
+
+
+def test_parse_readme_legacy_bullet_has_no_new_keys(tmp_path):
+    g = _parse(tmp_path)["Gamma"]
+    assert "tags" not in g and "unverified" not in g and g["score"] == 3
+
+
+def test_parse_readme_output_is_json_serializable(tmp_path):
+    json.dumps(list(_parse(tmp_path).values()))
+
+
+def _git(repo, *args, date=None):
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    if date:
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = date
+    subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+
+
+def test_build_date_added_map_uses_first_commit_adding_each_url(tmp_path):
+    _git(tmp_path, "init", "-q")
+    readme = tmp_path / "README.md"
+    readme.write_text("## Workload Clouds\n\n* 🟢 [A](https://a.io/) - One.\n")
+    _git(tmp_path, "add", "README.md")
+    _git(tmp_path, "commit", "-q", "-m", "a", date="2025-01-02T12:00:00")
+    readme.write_text(readme.read_text() + "* 🟢 [B](https://b.io/) - Two.\n")
+    _git(tmp_path, "commit", "-q", "-am", "b", date="2025-03-04T12:00:00")
+
+    assert imp._build_date_added_map(str(readme)) == {
+        "https://a.io/": "2025-01-02",
+        "https://b.io/": "2025-03-04",
+    }
+    # Entries carry their dateAdded; works regardless of the process CWD.
+    entries = {e["name"]: e for e in imp.parse_readme(str(readme))}
+    assert entries["B"]["dateAdded"] == "2025-03-04"
+
+
+def test_build_date_added_map_outside_a_repo_is_empty(tmp_path):
+    readme = tmp_path / "README.md"
+    readme.write_text("## X\n\n* 🟢 [A](https://a.io/) - One.\n")
+    assert imp._build_date_added_map(str(readme)) == {}
+
+
+def test_parse_watchlist_rows():
+    md = (
+        "| Name | URL | Category | Date Added | Reason | Criteria Needed | Last Reviewed |\n"
+        "|------|-----|----------|------------|--------|-----------------|---------------|\n"
+        "| Iren | https://iren.com | GPU | 2026-03-18 | No pricing | Pricing | 2026-06-22 |\n"
+        "| Short | https://short.example | too few cells |\n"
+        "\nNot a table row.\n"
+    )
+    assert imp.parse_watchlist(md) == [
+        {
+            "name": "Iren",
+            "url": "https://iren.com",
+            "category": "GPU",
+            "dateAdded": "2026-03-18",
+            "reasonNotQualifying": "No pricing",
+            "criteriaNeed": "Pricing",
+            "lastReviewed": "2026-06-22",
+        }
+    ]
 
 
 # --- clouds ----------------------------------------------------------------

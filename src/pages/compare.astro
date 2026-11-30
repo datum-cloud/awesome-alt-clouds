@@ -3,7 +3,7 @@ import Base from "../layouts/Base.astro";
 import CompareCloudPicker from "../components/CompareCloudPicker.astro";
 import CompareTable from "../components/CompareTable.astro";
 import { COMPARE_ROWS, toCompareCloud, type CompareCloud } from "../lib/compare";
-import { clouds } from "../lib/clouds";
+import { getClouds } from "../lib/data/clouds";
 import { getAllMergedClouds, getFeaturedSlugs } from "../lib/profile";
 import { absoluteUrl } from "../lib/site-urls";
 
@@ -13,8 +13,9 @@ const pageDescription =
   "Get side-by-side comparisons of alternative cloud, neo cloud, and specialized cloud providers";
 const canonical = `${absoluteUrl("compare")}/`;
 
+const clouds = await getClouds();
 const featuredSlugs = await getFeaturedSlugs();
-const mergedClouds = await getAllMergedClouds();
+const mergedClouds = await getAllMergedClouds(clouds);
 const compareBySlug = Object.fromEntries(
   mergedClouds.map((cloud) => [cloud.slug, toCompareCloud(cloud, featuredSlugs.has(cloud.slug))])
 );
