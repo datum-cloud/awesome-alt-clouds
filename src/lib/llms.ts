@@ -20,12 +20,10 @@ Badge: 🔵 = Emerging & Unverified (shown next to the score; a criterion still 
 
 const PIPELINE_BLOCK = `## Submission & Evaluation Pipeline
 
-- Submission form at https://www.alt-cloud.org/submit/ creates a GitHub issue
-- For single-URL submissions: evaluate-submission.yml workflow runs automatically
-- For multi-URL submissions: split-submission.yml creates one child issue per URL, evaluates each independently
-- Evaluation uses Python scripts with web scraping (Jina Reader + requests) and Claude AI for metadata generation
-- Passing services (score ≥ 2) get an automatic PR; failing services get a needs-review label for admin override
-- Admin override: comment \`/approve 3\` on any issue to force-approve with score override
+- Submission form at https://www.alt-cloud.org/submit/ queues each URL (up to 10 per submission) and returns a private status-page link
+- Evaluation runs automatically in GitHub Actions: Python scripts with web scraping (Jina Reader + requests) and Claude AI for metadata generation
+- A maintainer reviews every result in an admin console and approves it (optionally overriding the score), rejects it with a reason, or adds it to the watchlist
+- Approved services are written to the database and appear on the site within a minute
 - The directory lives in a Turso (libSQL) database: the site, clouds.json and llms.txt are served live from it, and README.md is re-rendered from it after each change`;
 
 const CONTACT_BLOCK = `## Contact
@@ -87,7 +85,7 @@ export function renderLlmsTxt(clouds: readonly CloudLike[]): string {
     `- ${total}+ cloud services listed across ${numCats} categories`,
     "- Services must meet at least 2 of 3 criteria to be included: (1) transparent public pricing, (2) usage-based self-service signup, (3) public SLA or status page",
     "- Score legend: 🟢 = all 3 criteria met, 🟡 = 2 of 3 criteria met; 🔵 = Emerging & Unverified (badge shown next to the score)",
-    "- Automated submission pipeline: form → GitHub issue → AI evaluation → PR → merge",
+    "- Automated submission pipeline: form → AI evaluation → maintainer review → published",
     `- Largest categories: ${top5}`,
     "- Community-maintained; maintained by Datum Cloud",
     "- Data available as JSON at /clouds.json and Markdown on GitHub",
@@ -118,7 +116,7 @@ export function renderLlmsFullTxt(
     "## About This Directory",
     "",
     "- [Directory Homepage](https://www.alt-cloud.org/): Interactive searchable directory. Filter by category, search by name or description, sort alphabetically, by score, or by recently added date. All data loaded from /clouds.json.",
-    "- [Submit a Service](https://www.alt-cloud.org/submit/): Web form that creates a GitHub issue, triggers automated AI evaluation (pricing page detection, signup detection, status page detection), and opens a PR on pass.",
+    "- [Submit a Service](https://www.alt-cloud.org/submit/): Web form that queues a service for automated AI evaluation (pricing page detection, signup detection, status page detection) and maintainer review; a status page tracks the result.",
     "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Contains README.md (the awesome list, rendered from the Turso database that is the source of truth), evaluation scripts in /scripts, and GitHub Actions workflows in .github/workflows.",
     `- [Machine-Readable Data](https://www.alt-cloud.org/clouds.json): JSON array of all ${total}+ entries with fields: name, url, description, score (2 or 3), categories (array), dateAdded (ISO date the entry was listed).`,
     "",

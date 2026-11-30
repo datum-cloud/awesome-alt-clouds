@@ -14,6 +14,11 @@ export const prerender = false;
 const MAX_BODY_BYTES = 64 * 1024;
 const REQUESTS_PER_HOUR = 5;
 const MAX_OPEN_PER_CLOUD = 3;
+// Requests that skip Turnstile (an allowed extension Origin is trivially forgeable by a non-
+// browser client) share ONE global bucket: at most 30 per hour across all clients, so a forged
+// Origin from rotating addresses cannot fill the open-request cap on every unverified cloud or
+// spam the LLM evaluation queue. Browser-form requests (Turnstile) are not counted here.
+const EXTENSION_GLOBAL_PER_HOUR = 30;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
 
 function json(status: number, body: unknown, origin: string | null): Response {
@@ -97,6 +102,9 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
     const ipHash = hashIp(ip); // throws when IP_HASH_SALT is unset -> generic 500 below
     if (!(await rateLimit(`graduate:${ipHash}`, REQUESTS_PER_HOUR, 60))) {
+      return reply(429, { error: "Too many requests, try again later" });
+    }
+    if (origin && !(await rateLimit("graduate:extension:global", EXTENSION_GLOBAL_PER_HOUR, 60))) {
       return reply(429, { error: "Too many requests, try again later" });
     }
 

@@ -19,19 +19,18 @@ README.md.
   so the admin sees why, and the run exits 1.
 
 Unlike the evaluation scripts this one is NOT fail-open: a silently lost approval is worse
-than a red run. Name and description are never rewritten here (only score, tags, category
-and the flag), so no free text from the request reaches README.md.
+than a red run. Name, url, description and date_added are never rewritten here (only score, tags, category
+and the flag, in a narrow update guarded by `unverified = 1`), so no free text from the request reaches README.md.
 """
 
 import argparse
-import dataclasses
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
 from evaluate_graduation import cloud_by_id  # noqa: E402
-from lib.clouds_repo import update_cloud_stmts  # noqa: E402
+from lib.clouds_repo import graduate_cloud_stmts  # noqa: E402
 from lib.db import Db, connect  # noqa: E402
 from lib.db_target import resolve_target  # noqa: E402
 from lib.dispatch import dispatch  # noqa: E402
@@ -62,7 +61,7 @@ def _fail(db: Db, gid: int, message: str) -> str:
     return "failed"
 
 
-def _final_tags(suggested: dict, category: str) -> tuple[str, ...]:
+def _final_tags(suggested: dict, category: str, existing: tuple[str, ...] = ()) -> tuple[str, ...]:
     raw = suggested.get("tags") or []
     if not isinstance(raw, list) or not all(isinstance(t, str) for t in raw):
         raise ValueError("suggested tags must be a list of text")
@@ -72,6 +71,10 @@ def _final_tags(suggested: dict, category: str) -> tuple[str, ...]:
     tags = list(dict.fromkeys(raw))
     if category != WORKLOAD:  # workload tags only apply to Workload Clouds
         tags = [t for t in tags if t not in WORKLOAD_TAGS]
+    if not tags:
+        # Never replace curated tags with nothing (there is no admin UI to clear them): keep
+        # the cloud's existing tags, minus workload tags when it leaves Workload Clouds.
+        tags = [t for t in existing if category == WORKLOAD or t not in WORKLOAD_TAGS]
     return tuple(tags)
 
 
@@ -109,13 +112,7 @@ def approve_one(db: Db, gid: int) -> str:
             raise ValueError(f"unknown category {category!r}")
         if row.score not in (2, 3):
             raise ValueError(f"score must be 2 or 3, got {row.score!r}")
-        updated = dataclasses.replace(
-            cloud,
-            unverified=False,
-            score=row.score,
-            category=category,
-            tags=_final_tags(row.suggested, category),
-        )
+        tags = _final_tags(row.suggested, category, tuple(cloud.tags))
         # The transition goes FIRST and is strict: if the row is no longer `approving` the
         # audit insert fails and the whole batch rolls back, so the cloud is not touched.
         stmts, _ = transition_stmts(
@@ -128,7 +125,12 @@ def approve_one(db: Db, gid: int) -> str:
             fields={"target_category": category, "last_error": None},
             strict=True,
         )
-        stmts = [*stmts, *update_cloud_stmts(updated)]
+        # Narrow update (score/flag/category/tags only, `WHERE unverified = 1`): a second approval
+        # for the same cloud aborts this batch, and a concurrent edit of other columns survives.
+        stmts = [
+            *stmts,
+            *graduate_cloud_stmts(cloud.id, score=row.score, category=category, tags=tags),
+        ]
     except Exception as exc:  # a row must never stay `approving` for the sweep to loop on
         return _fail(db, gid, f"{type(exc).__name__}: {exc}")
 
@@ -142,7 +144,7 @@ def approve_one(db: Db, gid: int) -> str:
         except Exception:
             pass
         return _fail(db, gid, f"{type(exc).__name__}: {exc}")
-    print(f"Graduated {updated.name} ({updated.category}, {updated.score}/3)")
+    print(f"Graduated {cloud.name} ({category}, {row.score}/3)")
     return "approved"
 
 

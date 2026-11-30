@@ -15,6 +15,7 @@ env:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write # repository_dispatch (data-changed) needs contents: write
 

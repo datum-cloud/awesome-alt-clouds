@@ -53,8 +53,16 @@ class ApprovalError(Exception):
 
 
 def merged_service(sub) -> dict:
-    """`suggested` overlaid with `overrides` (overrides win, None values are ignored)."""
-    service: dict = {"url": sub.url, "score": sub.score, "tags": []}
+    """`suggested` overlaid with `overrides` (overrides win, None values are ignored).
+
+    Fallbacks are the row's own columns (url, score, category, tags, name), mirroring the
+    admin API's effective-value resolution: phase-1 rows have `suggested = '{}'`."""
+    service: dict = {
+        "url": sub.url,
+        "score": sub.score,
+        "tags": list(sub.tags or []),
+        "category": sub.category,
+    }
     for source in (sub.suggested or {}, sub.overrides or {}):
         for key, value in source.items():
             if value is not None:

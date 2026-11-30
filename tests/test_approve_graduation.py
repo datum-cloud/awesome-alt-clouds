@@ -184,7 +184,7 @@ def test_already_verified_cloud_returns_to_evaluated(db):
 
 def test_unexpected_exception_returns_to_evaluated(db, monkeypatch):
     gid = _row(db)
-    monkeypatch.setattr(ag, "update_cloud_stmts", lambda row: 1 / 0)
+    monkeypatch.setattr(ag, "graduate_cloud_stmts", lambda *a, **k: 1 / 0)
     assert ag.approve_one(db, gid) == "failed"
     assert get_graduation(db, gid).status == "evaluated"
 
@@ -205,14 +205,14 @@ def test_cas_lost_mid_batch_rolls_back_everything_and_dispatches_nothing(db, db_
     sent = []
     monkeypatch.setattr(ag, "_dispatch_data_changed", lambda: sent.append(1))
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    real = ag.update_cloud_stmts
+    real = ag.graduate_cloud_stmts
 
-    def stmts(row):
+    def stmts(*a, **k):
         # Another actor moves the row out of `approving` between the pre-check and the batch.
         db.execute("UPDATE graduation_requests SET status = 'evaluated' WHERE id = ?", (gid,))
-        return real(row)
+        return real(*a, **k)
 
-    monkeypatch.setattr(ag, "update_cloud_stmts", stmts)
+    monkeypatch.setattr(ag, "graduate_cloud_stmts", stmts)
 
     assert ag.main(["--id", str(gid)]) == 1
     assert sent == []
@@ -256,3 +256,61 @@ def test_dispatch_data_changed_production_only(monkeypatch):
     monkeypatch.setattr(ag, "dispatch", lambda ev, payload, target: calls.append((ev, target.env)))
     ag._dispatch_data_changed()
     assert calls == [("data-changed", "production")]
+
+
+def test_empty_suggested_tags_keep_the_existing_tags(db):
+    gid = _row(db, suggested={**SUGGESTED, "tags": []})
+    assert ag.approve_one(db, gid) == "approved"
+    assert get_cloud(db, name="Turbopuffer").tags == ("vector",)
+
+
+def test_empty_tags_on_a_category_change_keep_only_valid_existing_tags(db):
+    db.execute("UPDATE cloud_tags SET tag = 'gpu' WHERE tag = 'vector'")
+    gid = _row(db, target=SERVICE, suggested={**SUGGESTED, "tags": []})
+    assert ag.approve_one(db, gid) == "approved"
+    assert get_cloud(db, name="Turbopuffer").tags == ("gpu",)
+
+
+def test_second_request_for_an_already_graduated_cloud_changes_nothing(db):
+    first = _row(db)
+    second = _row(db, target=SERVICE, score=2)
+    assert ag.approve_one(db, first) == "approved"
+    after = get_cloud(db, name="Turbopuffer")
+
+    assert ag.approve_one(db, second) == "failed"  # clean failure, nothing applied
+
+    assert get_cloud(db, name="Turbopuffer") == after
+    row = get_graduation(db, second)
+    assert row.status == "evaluated" and "not flagged" in row.last_error
+
+
+def test_batch_aborts_when_the_cloud_was_graduated_after_the_precheck(db, monkeypatch):
+    gid = _row(db, target=SERVICE, score=2)
+    real = ag.graduate_cloud_stmts
+    cid = get_cloud(db, name="Turbopuffer").id
+
+    def stmts(*a, **k):
+        # Someone else graduates the cloud between the pre-check and the batch.
+        db.execute("UPDATE clouds SET unverified = 0, score = 3 WHERE id = ?", (cid,))
+        return real(*a, **k)
+
+    monkeypatch.setattr(ag, "graduate_cloud_stmts", stmts)
+    assert ag.approve_one(db, gid) == "failed"
+    cloud = get_cloud(db, name="Turbopuffer")
+    assert (cloud.category, cloud.score, cloud.tags) == (WORKLOAD, 3, ("vector",))
+    assert get_graduation(db, gid).status == "evaluated"
+    assert all(e["action"] != "graduation.approved" for e in _audit(db, gid))
+
+
+def test_graduation_leaves_other_columns_alone(db):
+    before = get_cloud(db, name="Turbopuffer")
+    gid = _row(db)
+    assert ag.approve_one(db, gid) == "approved"
+    got = get_cloud(db, name="Turbopuffer")
+    assert (got.name, got.url, got.description, got.date_added, got.slug) == (
+        before.name,
+        before.url,
+        before.description,
+        before.date_added,
+        before.slug,
+    )

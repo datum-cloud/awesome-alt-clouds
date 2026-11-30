@@ -227,6 +227,43 @@ def update_cloud_stmts(row: CloudRow) -> list[tuple[str, Sequence]]:
     return stmts
 
 
+def graduate_cloud_stmts(
+    cloud_id: int, *, score: int, category: str, tags: tuple[str, ...]
+) -> list[tuple[str, Sequence]]:
+    """Statements that graduate a cloud: a NARROW update of only score, category and the
+    `unverified` flag (plus its tags), never rewriting name/url/description/date_added, so a
+    concurrent edit of those columns is not lost. The UPDATE only matches while the cloud is
+    still `unverified = 1`; if it did not (already graduated, or deleted) the guard insert
+    violates `cloud_tags.cloud_id NOT NULL` and aborts the WHOLE batch, so put these after a
+    strict transition in one `Db.batch`. Raises ValueError for invalid values."""
+    _validate_fields(
+        CloudRow(
+            name="-", url="-", description="-", score=score, category=category, tags=tuple(tags)
+        )
+    )
+    stmts: list[tuple[str, Sequence]] = [
+        (
+            "UPDATE clouds SET score = ?, unverified = 0, category = ?,"
+            " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ? AND unverified = 1",
+            [score, category, cloud_id],
+        ),
+        (
+            "INSERT INTO cloud_tags (cloud_id, tag, position) SELECT NULL, 'guard', 0"
+            " WHERE changes() = 0",
+            [],
+        ),
+        ("DELETE FROM cloud_tags WHERE cloud_id = ?", [cloud_id]),
+    ]
+    for tag, position in _tag_params(tuple(tags)):
+        stmts.append(
+            (
+                "INSERT INTO cloud_tags (cloud_id, tag, position) VALUES (?, ?, ?)",
+                [cloud_id, tag, position],
+            )
+        )
+    return stmts
+
+
 def update_cloud(db: Db, row: CloudRow) -> None:
     """Update a cloud by `row.id`, replacing its tags and bumping updated_at. Slug is kept."""
     stmts = update_cloud_stmts(row)

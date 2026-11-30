@@ -25,15 +25,27 @@ class RenderRefused(Exception):
     """The render would empty the table; nothing should be written."""
 
 
+_MD_UNSAFE = str.maketrans({c: "\\" + c for c in "[]<>|"})
+
+
+def _escape(cell: str) -> str:
+    """Backslash-escape `[ ] < > |` so a legacy/odd database value cannot become a live link,
+    HTML or an extra table column. Rows without these characters render unchanged."""
+    return cell.translate(_MD_UNSAFE)
+
+
 def format_row(row: WatchlistRow) -> str:
-    cells = (
-        row.name,
-        row.url,
-        row.category,
-        row.date_added,
-        row.reason_not_qualifying,
-        row.criteria_need,
-        row.last_reviewed,
+    cells = tuple(
+        _escape(c)
+        for c in (
+            row.name,
+            row.url,
+            row.category,
+            row.date_added,
+            row.reason_not_qualifying,
+            row.criteria_need,
+            row.last_reviewed,
+        )
     )
     return "| " + " | ".join(cells) + " |"
 

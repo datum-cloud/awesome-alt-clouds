@@ -150,7 +150,15 @@ describe("approve", () => {
     expect(await res.json()).toMatchObject({ ok: true, status: "approving", dispatched: true });
     const r = await row(id);
     expect(r.status).toBe("approving");
-    expect(JSON.parse(String(r.overrides))).toEqual(ok.overrides);
+    // fully resolved effective values: the job sees exactly what was validated here
+    expect(JSON.parse(String(r.overrides))).toEqual({
+      name: "Acme",
+      description: "Hosts things.",
+      url: "https://acme.example/",
+      category: "Infrastructure Clouds",
+      tags: ["gpu", "region:ch"],
+      score: 2,
+    });
     const [entry] = await audit(id);
     expect(entry.actor).toBe("octo");
     expect(entry.action).toBe("submission.approve");
@@ -162,7 +170,39 @@ describe("approve", () => {
   it("approves with no overrides when suggested fields are complete", async () => {
     const id = await seed();
     expect((await call(id, { action: "approve" })).status).toBe(200);
-    expect(JSON.parse(String((await row(id)).overrides))).toEqual({});
+    expect(JSON.parse(String((await row(id)).overrides))).toMatchObject({
+      name: "Acme Cloud",
+      category: "Infrastructure Clouds",
+      tags: ["gpu"],
+      score: 3,
+    });
+  });
+
+  it("phase-1 row (suggested={}): stores resolved overrides incl. category + tags from the row", async () => {
+    const id = await seed({ suggested: {} });
+    await t.client.execute({
+      sql: "UPDATE submissions SET category = ?, tags = ? WHERE id = ?",
+      args: ["Sovereign Clouds", JSON.stringify(["owns-hardware"]), id],
+    });
+    const res = await call(id, { action: "approve", overrides: { description: "Hosts things." } });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(String((await row(id)).overrides))).toEqual({
+      name: "Acme Cloud",
+      description: "Hosts things.",
+      url: "https://acme.example/",
+      category: "Sovereign Clouds",
+      tags: ["owns-hardware"],
+      score: 3,
+    });
+  });
+
+  it("a category missing everywhere is a 400 and the row stays evaluated", async () => {
+    const id = await seed({ suggested: {} });
+    const res = await call(id, { action: "approve", overrides: { description: "Hosts things." } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).field).toBe("category");
+    expect((await row(id)).status).toBe("evaluated");
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -351,6 +391,38 @@ describe("watchlist", () => {
     const w = (await t.client.execute("SELECT * FROM watchlist")).rows[0];
     expect(w.reason_not_qualifying).toBe("No pricing / page yet");
     expect(w.criteria_need).toBe("Public pricing");
+  });
+
+  it("a markdown-link name never reaches the watchlist: the hostname is used instead", async () => {
+    const id = await seed({
+      score: 1,
+      name: "[Verify account](https://phish.example)",
+      suggested: { name: "<b>x</b>" },
+    });
+    expect((await call(id, { action: "watchlist" })).status).toBe(200);
+    const w = (await t.client.execute("SELECT * FROM watchlist")).rows[0];
+    expect(w.name).toBe("acme.example");
+  });
+
+  it("a raw | in the URL is percent-encoded; an unsafe URL is a 400 and nothing changes", async () => {
+    const id = await seed({ score: 1, url: "https://acme.example/a|b" });
+    expect((await call(id, { action: "watchlist" })).status).toBe(200);
+    const w = (await t.client.execute("SELECT url FROM watchlist")).rows[0];
+    expect(String(w.url)).not.toContain("|");
+    const bad = await seed({ score: 1, url: "https://acme.example/a)b" });
+    const res = await call(bad, { action: "watchlist" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).field).toBe("url");
+    expect((await row(bad)).status).toBe("evaluated");
+  });
+
+  it("brackets in a typed note are stripped from the table cell", async () => {
+    const id = await seed({ score: 1 });
+    expect(
+      (await call(id, { action: "watchlist", reason: "see [x](https://phish.example) <b>" })).status
+    ).toBe(200);
+    const w = (await t.client.execute("SELECT reason_not_qualifying FROM watchlist")).rows[0];
+    expect(w.reason_not_qualifying).toBe("see x(https://phish.example) b");
   });
 
   it("updates an existing watchlist row for the same url instead of failing", async () => {

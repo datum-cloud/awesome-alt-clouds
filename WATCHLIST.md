@@ -10,13 +10,13 @@ A score of 0/3 means no pricing, no self-service, and no status page — nothing
 
 **Community** — If you have evidence that a listed candidate now meets its missing criteria, use **Submit evidence** on [alt-cloud.org/watchlist](https://www.alt-cloud.org/watchlist).
 
-**Maintainers** — Add entries by commenting `/watchlist` on a submission issue that scored 1/3. The bot will reject the command if the score is 0/3. Review the list quarterly.
+**Maintainers** — Add entries with **Add to watchlist** on a 1/3 submission in the admin console (only 1/3 scores qualify), review submitted evidence on the admin watchlist page, and review the list quarterly.
 
 ## Promotion Rules
 
 A watchlist entry moves to the main list when:
 1. It scores **2/3 or higher** on a fresh evaluation — open a new submission or use **Submit evidence** on [alt-cloud.org/watchlist](https://www.alt-cloud.org/watchlist) with evidence of the criteria change.
-2. A maintainer manually approves it with `/approve` on a submission issue.
+2. A maintainer promotes it from the admin watchlist page, which queues a fresh evaluation and approval like any other submission.
 
 ## Removal Rules
 

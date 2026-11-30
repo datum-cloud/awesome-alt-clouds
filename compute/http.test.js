@@ -61,6 +61,16 @@ describe("staticCandidates", () => {
     expect(staticCandidates(root, "/../server/bundle.mjs")).toBeNull();
     expect(staticCandidates(root, "/%2e%2e/%2e%2e/etc/passwd")).toBeNull();
     expect(staticCandidates(root, "/a%00.html")).toBeNull();
+    // admin paths never resolve to a static file
+    for (const p of [
+      "/awesome",
+      "/awesome/",
+      "/awesome/x.html",
+      "/api/awesome/a",
+      "/AWESOME/index",
+      "/%61wesome/x",
+    ])
+      expect(staticCandidates(root, p)).toBeNull();
     expect(staticCandidates(root, "/%E0%A4%A")).toBeNull();
   });
 });

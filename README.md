@@ -617,7 +617,7 @@ An industry-specific service that runs a regulated or specialized workload, pric
 
 ## Contributing
 
-**To submit a new service**, use the form at **[alt-cloud.org/submit](https://www.alt-cloud.org/submit/)** — this triggers the automated validation pipeline that scores your submission against the three criteria and opens a GitHub issue with the results.
+**To submit a new service**, use the form at **[alt-cloud.org/submit](https://www.alt-cloud.org/submit/)** — the automated validation pipeline scores your submission against the three criteria, and you get a private status page with the results while a maintainer reviews it.
 
 Direct pull requests are welcome for corrections, description improvements, or categorization changes. Please follow the [contributing guide](CONTRIBUTING.md).
 

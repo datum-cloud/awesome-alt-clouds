@@ -11,19 +11,22 @@ Replace every GitHub-issue-driven feature with DB-backed forms, a status page an
 | Today (issue-based) | After |
 | --- | --- |
 | `/submit` form opens a prefilled issue (`labels=submission`) | `POST /api/submissions` → `submissions` rows → `/submit/status/<token>` |
+| Open `submission` issues at cutover | `scripts/import_to_turso.py --open-issues-only` → batches with `source='issue-import'` (optional `--notify-issues` comments the status URL and closes the issue with `migrated-to-db`) |
 | `auto-label-submission.yml` | gone (no labels) |
 | `split-submission.yml` (multi-URL issue → child issues) | one form post = one `submission_batches` row + one `submissions` row per URL |
 | `check_duplicates.py` on issue open | quick check in the API (instant answer) + full check (redirects) in evaluation |
 | `evaluate-submission.yml` on `issues.labeled` | `repository_dispatch: evaluate-submission` + 15-min sweep cron |
 | Comment `/approve [url] [score]` | Admin console **Approve** (score override, edit name/description/category/tags) |
 | Comment `/revalidate` | Admin **Re-evaluate** |
-| Comment `/watchlist` | Admin **Add to watchlist** |
+| Comment `/watchlist` | Admin **Add to watchlist** (`/awesome/submissions/<id>`); evidence triage and **Promote** on `/awesome/watchlist` |
 | `rejected` label + close | Admin **Reject** (with a reason that shows on the status page) |
 | `close-issue-on-pr-close.yml` | gone |
 | `[Graduation] <Name>` issue (site `EmergingBanner` + browser extension) | `/graduate/<slug>` form + `POST /api/graduation-requests` (extension calls the same API) |
 | Comment `/approve-graduation [Category]` | Admin graduation **Approve** (category select) |
 | "Comment on the original issue with evidence" (WATCHLIST.md) | `/watchlist/` → **Submit evidence** form → `watchlist_evidence` → admin queue |
 | Issue thread as the audit trail | `audit_log` table + `/awesome/audit` |
+| (new) Profile `draft`/`reviewed` | Admin toggle on `/awesome/profiles` (`POST /api/awesome/profiles/<slug>`) |
+| (new) Stuck rows on previews (no cron) | Admin **Re-dispatch** (`POST /api/awesome/redispatch`) |
 
 Kept on GitHub: the footer's "Report an issue" (site bugs, not data) and the `sync-readme.yml` bot commit.
 
@@ -39,7 +42,7 @@ Submitter ─▶ /submit ─▶ POST /api/submissions
 Actions evaluate_submission.py --batch <id>
   status queued→evaluating→evaluated (or duplicate / failed), score, criteria, report_md, suggestions
 
-Maintainer ─▶ /awesome/submissions/<id>  (GitHub OAuth + allowlist)
+Maintainer ─▶ /awesome/submissions/<id>  (GitHub OAuth + allowlist; logout is `POST /api/awesome/logout`)
   Approve  → status=approving + dispatch approve-submission {id, overrides}
              → approve_submission.py --id → clouds + draft profile → status=approved → dispatch data-changed
   Reject   → status=rejected, reject_reason          (direct DB write, audit_log)
@@ -66,9 +69,9 @@ Rules:
 | `failed` | `queued` |
 | `approved`, `rejected`, `duplicate`, `watchlisted` | (terminal) |
 
-## Schema (migration `0002_intake.sql`)
+## Schema (migrations `0002_intake.sql` and `0003_graduation_eval.sql`)
 
-Phase 1's `submissions.issue_number` becomes nullable (change `0001_init.sql` before phase 1 ships: `issue_number INTEGER`).
+Phase 1's `submissions.issue_number` is already nullable in `0001_init.sql` (`issue_number INTEGER`), so nothing changes there. The legacy `submissions.decision` column is kept (phase-1 writers still set it; `status` is the source of truth); dropping it is an optional follow-up that needs a production data migration.
 
 ```sql
 CREATE TABLE submission_batches (
@@ -101,6 +104,9 @@ CREATE TABLE graduation_requests (
   target_category TEXT, reject_reason TEXT, last_error TEXT,
   ip_hash TEXT, created_at TEXT NOT NULL, status_changed_at TEXT
 );
+-- 0003_graduation_eval.sql (additive; the evaluator writes the suggestion, the approve job reads it):
+ALTER TABLE graduation_requests ADD COLUMN suggested TEXT NOT NULL DEFAULT '{}'; -- JSON {name,description,category,tags}
+ALTER TABLE graduation_requests ADD COLUMN evaluated_at TEXT;
 
 CREATE TABLE watchlist_evidence (
   id INTEGER PRIMARY KEY,
@@ -118,6 +124,7 @@ CREATE TABLE audit_log (
   payload TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL
 );
+CREATE INDEX idx_audit_log_target ON audit_log(target_type, target_id);
 
 CREATE TABLE rate_limits (
   key TEXT NOT NULL, window_start TEXT NOT NULL, count INTEGER NOT NULL,
@@ -132,7 +139,7 @@ CREATE TABLE rate_limits (
 - **URL safety (SSRF, because the evaluator fetches the URL):** `https?` only, no userinfo, no IP literals, no `localhost`/`.local`/`.internal`, port 80/443 or none, max 2048 chars. The Python fetcher re-checks that the resolved IP isn't private.
 - **Admin:** GitHub OAuth (`GITHUB_OAUTH_CLIENT_ID/SECRET`, scope `read:user`). Login is allowed when the user's login is in `ADMIN_GITHUB_LOGINS` (comma list). The session is an HMAC-signed cookie (`SESSION_SECRET`), `HttpOnly; Secure; SameSite=Lax`, 7 days. Every `POST /api/awesome/*` checks that `Origin` equals the site origin.
 - **Server privileges change:** the runtime now needs a **read-write** Turso token (Turso tokens are per-database). Production uses an RW token for `alt-clouds`. Each preview already has its own RW DB `alt-clouds-pv-<slug>` (phase 1), so every form and admin action works on previews and writes only there.
-- **The server holds `GITHUB_DISPATCH_TOKEN`:** a fine-grained PAT or App token, limited to this repo, with `contents: write` (required by `repository_dispatch`).
+- **The server holds `GITHUB_DISPATCH_TOKEN`:** a fine-grained PAT or App token, limited to this repo, with `contents: write` (required by `repository_dispatch`). Repository secrets cannot start with `GITHUB_`, so it is stored as `INTAKE_DISPATCH_TOKEN` (previews: `PREVIEW_INTAKE_DISPATCH_TOKEN`) and mapped to the runtime name by the deploy workflows; likewise `ADMIN_OAUTH_CLIENT_ID`/`_SECRET` for `GITHUB_OAUTH_CLIENT_ID`/`_SECRET`.
 - **Privacy:** no submitter email is collected. Raw IPs are never stored, only `ip_hash`.
 
 ## Previews (own database, fully writable)
@@ -146,13 +153,13 @@ A preview behaves like production against its own DB. These are the only differe
 | Actions job DB credentials | secret `TURSO_AUTH_TOKEN_RW` | minted in the job: `turso db tokens create <db> --expiration 1h` via `TURSO_API_TOKEN`, only if `db` matches `^alt-clouds-pv-[a-z0-9-]{1,40}$` and `turso db show` finds it |
 | `data-changed` → `sync-readme.yml` | yes | **never** (README/WATCHLIST mirror prod only) |
 | Sweep cron | yes | no; the admin console has a **Re-dispatch** button for stuck rows |
-| Admin auth | GitHub OAuth + `ADMIN_GITHUB_LOGINS` | `ADMIN_AUTH_MODE=preview`: trusts the load balancer's Basic Auth that already protects previews, and the actor is `preview:<basic-auth user>`. One OAuth app can't serve per-branch hostnames. |
+| Admin auth | GitHub OAuth + `ADMIN_GITHUB_LOGINS` | `ADMIN_AUTH_MODE=preview` (+ `ADMIN_SITE_ORIGIN` = the preview's own https origin, set by `preview-datum.yml` in a second deploy pass): trusts the load balancer's Basic Auth that already protects previews, and the actor is `preview:<basic-auth user>`. One OAuth app can't serve per-branch hostnames. |
 | Turnstile | real keys | Cloudflare test keys (always pass) |
 | Extension CORS | `EXTENSION_ORIGINS` | same (lets a dev build of the extension target a preview) |
 
 **Safety rule:** every Python job resolves its DB only through `resolve_target(payload)`. A `target: "preview"` payload can never yield the prod URL, and a `target: "production"` payload ignores any `db` field. Together with phase 1's env/DB guard, a preview can't write to prod through the server or through Actions.
 
-**Residual risk:** previews hold the same `GITHUB_DISPATCH_TOKEN` as prod, so a compromised preview could send a `target: "production"` dispatch. That dispatch can only re-run evaluation/approval for ids already in prod, which still need prod state (`queued`/`approving`) to do anything. Accepted, since previews sit behind Basic Auth.
+**Residual risk:** previews hold a dispatch token with the same repo-wide scope as prod's (a separate secret, `PREVIEW_INTAKE_DISPATCH_TOKEN`, so it can be rotated independently; GitHub cannot scope `repository_dispatch` finer), so a compromised preview could send a `target: "production"` dispatch. That dispatch can only re-run evaluation/approval for ids already in prod, which still need prod state (`queued`/`approving`) to do anything. Accepted, since previews sit behind Basic Auth.
 
 ## Browser extension
 

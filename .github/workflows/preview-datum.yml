@@ -6,17 +6,23 @@ name: Preview Datum Compute
 # migrated with the branch's db/migrations on every run). Re-running for the
 # same branch updates that workload and keeps its URL and its data; reset_db
 # gives a fresh copy. If auth cannot be confirmed, the workload is destroyed.
+# The preview also runs the intake pipeline against its own database: the submit
+# form, graduation API and the /awesome admin console (Basic Authentication in
+# front, ADMIN_AUTH_MODE=preview, no GitHub OAuth). Turnstile uses Cloudflare's
+# always-pass TEST keys. Dispatched Actions jobs run the default branch's
+# workflows (see the cutover runbook), so merge phase 2 to main before testing
+# the full flow here. A preview never receives the production database token.
 # Remove a preview (and its database) with preview-cleanup.yml (or delete the
 # branch: preview-autoclean.yml).
 # Ported from datum.net. See docs/datum-compute-previews.md.
 #
-# For now previews run only for the redesign branch, on every push to it: a push
-# runs the workflow file from the pushed branch, so this works before the file is
-# on main. workflow_dispatch (any branch, by hand) only becomes available once
-# the file is on main. Drop the push trigger when redesign is merged.
+# Manual only (workflow_dispatch). There is deliberately NO push trigger: a push runs the
+# workflow file and .github/scripts/preview.sh from the pushed commit, with the Turso
+# platform token and (in the deploy job) the Datum credentials, so any token that could
+# push a ref would get code run with those secrets. A dispatch runs the workflow from the
+# dispatched ref's file, so keep the datum-compute-preview environment's deployment
+# branch policy restricted (see docs/datum-compute-previews.md).
 on:
-  push:
-    branches: [redesign]
   workflow_dispatch:
     inputs:
       branch:
@@ -156,6 +162,10 @@ jobs:
             --buildkit-host docker-container://buildx_buildkit_dc0 \
             --build-arg "VERSION=${VERSION}" \
             --push --output "$IMAGE" .
+          # A second tag of the same image (`-o`): Datum does not replace an instance when
+          # the image tag is unchanged (see deploy-datum.yml), so the deploy job's second
+          # pass uses it to force a rollout that carries the admin settings.
+          docker buildx imagetools create --tag "${IMAGE}-o" "$IMAGE"
           docker logout ghcr.io
 
   # Creates (or reuses) alt-clouds-pv-<slug> and applies the branch's
@@ -263,8 +273,9 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}
         run: |
-          docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1 || {
-            echo "::error::$IMAGE cannot be pulled anonymously. Make the GHCR package public: https://github.com/orgs/datum-cloud/packages/container/awesome-alt-clouds-compute/settings"
+          docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1 &&
+            docker buildx imagetools inspect "${IMAGE}-o" >/dev/null 2>&1 || {
+            echo "::error::$IMAGE (or its -o tag) cannot be pulled anonymously. Make the GHCR package public: https://github.com/orgs/datum-cloud/packages/container/awesome-alt-clouds-compute/settings"
             exit 1
           }
 
@@ -296,9 +307,23 @@ jobs:
           IMAGE: ${{ needs.build.outputs.image }}
           PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
           TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          # Intake runtime. Preview-only secrets (distinct from production): a separate
+          # IP-hash salt, and a dispatch token that preview code could use to start jobs;
+          # create it as narrowly as the cutover runbook says. No SESSION_SECRET or OAuth
+          # settings: previews use Basic Authentication (ADMIN_AUTH_MODE=preview).
+          PREVIEW_IP_HASH_SALT: ${{ secrets.PREVIEW_IP_HASH_SALT }}
+          PREVIEW_INTAKE_DISPATCH_TOKEN: ${{ secrets.PREVIEW_INTAKE_DISPATCH_TOKEN }}
+          EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
+          # Cloudflare's documented always-pass Turnstile TEST keys; never real ones here.
+          TURNSTILE_TEST_SITE_KEY: "1x00000000000000000000AA"
+          TURNSTILE_TEST_SECRET: "1x0000000000000000000000000000000AA"
         run: |
           # Without this, a failed deploy is hidden by tee.
           set -o pipefail
+          [ -n "$PREVIEW_IP_HASH_SALT" ] || { echo "::error::the PREVIEW_IP_HASH_SALT secret is not set"; exit 1; }
+          [ -n "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || { echo "::error::the PREVIEW_INTAKE_DISPATCH_TOKEN secret is not set"; exit 1; }
+          echo "::add-mask::${PREVIEW_IP_HASH_SALT}"
+          echo "::add-mask::${PREVIEW_INTAKE_DISPATCH_TOKEN}"
           # A fresh 30-day token for this preview's database only (masked by
           # preview.sh); every deploy mints a new one.
           db_url="$(bash .github/scripts/preview.sh db-url)"
@@ -306,32 +331,94 @@ jobs:
           # Same runtime and server as deploy-datum.yml (HOST=:: and PORT=3000
           # are set in Dockerfile.datum); one instance in one location.
           # DATA_ENV=preview makes the server refuse any database but alt-clouds-pv-*.
-          datumctl compute deploy "$PREVIEW_WORKLOAD" \
-            --project "$DATUM_PROJECT" \
-            --image "$IMAGE" \
-            --location "$LOCATION" \
-            --min 1 \
-            --http-port "$HTTP_PORT" \
-            --runtime-class unikernel \
-            --env "TURSO_DATABASE_URL=${db_url}" \
-            --env "TURSO_AUTH_TOKEN=${db_token}" \
-            --env "DATA_ENV=preview" \
-            --env "TURSO_ORG=${TURSO_ORG}" \
-            --yes | tee "$RUNNER_TEMP/deploy.log"
+          #
+          # TWO PASSES, both needed for a safe admin console:
+          #  1. Deploy WITHOUT ADMIN_AUTH_MODE. Without it (and without SESSION_SECRET) the
+          #     admin console fails closed (503). The load balancer's Basic Auth is applied
+          #     only after the first deploy (the Gateway does not exist before), and preview
+          #     mode trusts ANY well-formed Basic header, so it must never be on before then.
+          #  2. After `preview.sh auth`, redeploy with ADMIN_AUTH_MODE=preview and
+          #     ADMIN_SITE_ORIGIN (the preview's own origin, learned from pass 1: the URL is
+          #     generated). Pass 2 uses the `-o` tag of the same image, because Datum does
+          #     not roll an instance whose image tag is unchanged, so an env-only change
+          #     would likely never reach the running instance. This is always two passes
+          #     (even on a re-run) so the rule above holds every time.
+          deploy_workload() {
+            local image="$1"; shift
+            local extra=("$@")
+            # Optional on a preview (it only lets the browser extension skip Turnstile).
+            [ -z "$EXTENSION_ORIGINS" ] || extra+=(--env "EXTENSION_ORIGINS=${EXTENSION_ORIGINS}")
+            datumctl compute deploy "$PREVIEW_WORKLOAD" \
+              --project "$DATUM_PROJECT" \
+              --image "$image" \
+              --location "$LOCATION" \
+              --min 1 \
+              --http-port "$HTTP_PORT" \
+              --runtime-class unikernel \
+              --env "TURSO_DATABASE_URL=${db_url}" \
+              --env "TURSO_AUTH_TOKEN=${db_token}" \
+              --env "DATA_ENV=preview" \
+              --env "TURSO_ORG=${TURSO_ORG}" \
+              --env "TURNSTILE_SITE_KEY=${TURNSTILE_TEST_SITE_KEY}" \
+              --env "TURNSTILE_SECRET=${TURNSTILE_TEST_SECRET}" \
+              --env "IP_HASH_SALT=${PREVIEW_IP_HASH_SALT}" \
+              --env "GITHUB_DISPATCH_TOKEN=${PREVIEW_INTAKE_DISPATCH_TOKEN}" \
+              "${extra[@]}" \
+              --yes | tee "$RUNNER_TEMP/deploy.log"
+          }
+          deploy_workload "$IMAGE"
           bash .github/scripts/preview.sh auth
           url="$(bin/deploy-url "$RUNNER_TEMP/deploy.log")"
           [ -n "$url" ] || { echo "::error::deploy printed no URL"; exit 1; }
+          # The origin only (scheme + host), as ADMIN_SITE_ORIGIN requires.
+          origin="$(printf '%s' "$url" | sed -E 's|^(https://[^/]+).*|\1|')"
+          case "$origin" in https://*) ;; *) echo "::error::unexpected preview URL: ${url}"; exit 1 ;; esac
+          deploy_workload "${IMAGE}-o" --env "ADMIN_AUTH_MODE=preview" --env "ADMIN_SITE_ORIGIN=${origin}"
+          bash .github/scripts/preview.sh auth
           echo "url=${url}" >> "$GITHUB_OUTPUT"
+          echo "origin=${origin}" >> "$GITHUB_OUTPUT"
 
       - name: Check the rollout
         env:
           TAG: ${{ needs.build.outputs.tag }}
         run: |
           datumctl get workload "$PREVIEW_WORKLOAD" -n default --project "$DATUM_PROJECT" -o json |
-            jq -e --arg ref ":${TAG}" '[.. | .image? | strings] | any(endswith($ref))' >/dev/null || {
+            jq -e --arg ref ":${TAG}-o" '[.. | .image? | strings] | any(endswith($ref))' >/dev/null || {
               echo "::error::workload $PREVIEW_WORKLOAD is not running the $TAG image"
               exit 1
             }
+
+      # Behaviour probe against the RUNNING instance (not the workload spec): the admin
+      # logout route sits behind requireAdmin and the Origin check, so with the preview's
+      # own origin it must answer 303, and with a foreign origin 403. A 403 for the right
+      # origin means ADMIN_SITE_ORIGIN did not reach the instance: fail, do not warn.
+      # 401/503 just mean the new instance (or the auth policy) is not up yet: retry.
+      - name: Probe admin origin check
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+          ORIGIN: ${{ steps.deploy.outputs.origin }}
+          PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
+        run: |
+          echo "::add-mask::${PREVIEW_BASIC_AUTH}"
+          probe() {
+            curl -s -o /dev/null -m 15 -w '%{http_code}' -X POST -u "$PREVIEW_BASIC_AUTH" \
+              -H "Origin: $1" "${PREVIEW_URL}/api/awesome/logout" || true
+          }
+          code=000
+          for i in $(seq 1 24); do
+            code="$(probe "$ORIGIN")"
+            echo "attempt ${i}: POST /api/awesome/logout with the preview origin -> ${code}"
+            [ "$code" = 303 ] && break
+            [ "$code" = 403 ] && [ "$i" -ge 6 ] && break
+            sleep 15
+          done
+          if [ "$code" != 303 ]; then
+            echo "::error::admin logout answered ${code} for the preview's own origin: ADMIN_SITE_ORIGIN (${ORIGIN}) did not reach the running instance"
+            exit 1
+          fi
+          evil="$(probe https://evil.example)"
+          echo "POST /api/awesome/logout with a foreign origin -> ${evil}"
+          [ "$evil" = 403 ] || { echo "::error::a foreign Origin got ${evil}, expected 403"; exit 1; }
 
       - name: Confirm basic auth
         env:

@@ -3,15 +3,24 @@ name: Deploy Datum Compute
 # Builds the Astro site (SSR), bundles the server, packages it as a unikernel
 # image (Dockerfile.datum) and rolls it out to the awesome-alt-clouds-uk workload
 # in the datum-cloud project on Datum Compute, on the unikernel runtime. Pages
-# read the production Turso database (alt-clouds) at request time with a
-# read-only token; the workflow never writes to it.
+# read the production Turso database (alt-clouds) at request time.
+#
+# SECURITY CHANGE (db-native intake): the workload now gets the READ-WRITE Turso
+# token (TURSO_AUTH_TOKEN_RW), not the read-only one. The server itself writes
+# submissions, graduation requests, watchlist evidence, rate-limit rows, admin
+# approvals and profile status. Anyone who can run code inside the workload, or
+# read its environment, can now modify production data; rotate the token if
+# that is ever in doubt. Every write path is behind Turnstile, a rate limit or
+# the GitHub OAuth admin allowlist (see CLAUDE.md, "Runtime environment").
+# The workflow itself still never writes to the database.
 #
 # Runs on a push to main or a v* tag. Pushes that only touch README.md or
 # WATCHLIST.md are skipped: those files are rendered from Turso by sync-readme.yml
 # and the live site reads the database, so a re-deploy would change nothing.
-# (The old GitHub Pages workflow was removed; to roll back, dispatch deploy-pages.yml from the pre-cutover tag.)
+# (The old GitHub Pages workflow was removed; to roll back, redeploy a pre-cutover tag of this workflow.)
 # It does not manage DNS: the workload answers on its generated *.datumproxy.net URL.
-# It can also be run by hand from the Actions tab.
+# It can also be run by hand from the Actions tab, but only from main or a v* tag: a
+# dispatch from any other ref does nothing (the job's `if` guard).
 # See docs/datum-compute.md.
 on:
   push:
@@ -45,6 +54,12 @@ env:
 
 jobs:
   deploy:
+    # Production is only ever touched from main or a v* tag. A manual run from any other
+    # ref would permanently apply that ref's db/migrations/*.sql to the production database
+    # (recorded in schema_migrations, not reversible) and deploy unreviewed code holding the
+    # read-write Turso token. Rolling back by dispatching from a v* tag still works. A job
+    # skipped by `if` reports as skipped (not failed), which satisfies required checks.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # packages: write pushes the image to GHCR with the job token.
@@ -67,19 +82,73 @@ jobs:
           echo "image=${IMAGE_REPO}:${tag}" >> "$GITHUB_OUTPUT"
 
       # Fails before anything is built if the runtime settings are missing.
-      - name: Check the Turso settings
+      # Values are never echoed: only the NAMES of empty settings are printed.
+      # GitHub forbids repository secrets/variables that start with GITHUB_, so the
+      # runtime names GITHUB_OAUTH_CLIENT_ID/_SECRET and GITHUB_DISPATCH_TOKEN come from
+      # ADMIN_OAUTH_CLIENT_ID, ADMIN_OAUTH_CLIENT_SECRET and INTAKE_DISPATCH_TOKEN.
+      - name: Check the runtime settings
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN_RO: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
+          TURSO_AUTH_TOKEN_RW: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
           TURSO_ORG: ${{ vars.TURSO_ORG }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
+          IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
+          GITHUB_OAUTH_CLIENT_ID: ${{ vars.ADMIN_OAUTH_CLIENT_ID }}
+          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.ADMIN_OAUTH_CLIENT_SECRET }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          ADMIN_GITHUB_LOGINS: ${{ vars.ADMIN_GITHUB_LOGINS }}
+          GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
+          EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
         run: |
-          [ -n "$TURSO_ORG" ] || { echo "::error::the TURSO_ORG variable is not set"; exit 1; }
-          [ -n "$TURSO_AUTH_TOKEN_RO" ] || { echo "::error::the TURSO_AUTH_TOKEN_RO secret is not set"; exit 1; }
+          missing=""
+          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN_RW TURSO_ORG TURNSTILE_SITE_KEY \
+            TURNSTILE_SECRET IP_HASH_SALT GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
+            SESSION_SECRET ADMIN_GITHUB_LOGINS GITHUB_DISPATCH_TOKEN EXTENSION_ORIGINS; do
+            # (runtime names; the repository secret/variable names are in the env block above)
+            [ -n "${!name}" ] || missing="${missing} ${name}"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::empty runtime settings:${missing} (GITHUB_OAUTH_CLIENT_ID/_SECRET and GITHUB_DISPATCH_TOKEN come from the ADMIN_OAUTH_CLIENT_ID/_SECRET and INTAKE_DISPATCH_TOKEN repository settings). See docs/superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md"
+            exit 1
+          fi
           # Same rule as src/lib/db-guard.ts with DATA_ENV=production (the server re-checks it).
           case "$TURSO_DATABASE_URL" in
             libsql://alt-clouds-"$TURSO_ORG".* | https://alt-clouds-"$TURSO_ORG".*) ;;
             *) echo "::error::TURSO_DATABASE_URL must point at alt-clouds-${TURSO_ORG}.<host>"; exit 1 ;;
           esac
+          # Extension origins must be browser-extension origins (chrome-extension://<id>),
+          # never a web origin: a web origin here would skip Turnstile for it.
+          IFS=',' read -ra origins <<< "$EXTENSION_ORIGINS"
+          for o in "${origins[@]}"; do
+            o="${o//[[:space:]]/}"
+            case "$o" in
+              chrome-extension://[a-p]??????????????????????????????? | moz-extension://*) ;;
+              *) echo "::error::EXTENSION_ORIGINS entries must look like chrome-extension://<32-char id>"; exit 1 ;;
+            esac
+          done
+
+      # ---- Migrate the database BEFORE any new code is rolled out ----------
+      # The new server queries tables/columns added by db/migrations; running it against an
+      # unmigrated database would break intake while the (read-only) smoke test stays green.
+      # Migrations are append-only and additive (new tables/columns, never a drop or rewrite),
+      # applied once each and recorded in schema_migrations, so this step is idempotent and
+      # rolling the CODE back never needs a down-migration: old code ignores new objects.
+      # It goes through the same DATA_ENV=production database guard as the server.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Apply database migrations
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+          DATA_ENV: production
+        run: |
+          echo "::add-mask::${TURSO_AUTH_TOKEN}"
+          pip install --quiet requests
+          python scripts/db_migrate.py
 
       # ---- Build the site --------------------------------------------------
       # Data is read from Turso at request time, so the build needs no database.
@@ -168,17 +237,32 @@ jobs:
           IMAGE: ${{ steps.ref.outputs.image }}
           LOCATION: ${{ inputs.location || 'us-central-1,us-east-1' }}
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN_RO: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
+          # READ-WRITE on purpose (see the header): the server writes intake data.
+          TURSO_AUTH_TOKEN_RW: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
           TURSO_ORG: ${{ vars.TURSO_ORG }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
+          IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
+          GITHUB_OAUTH_CLIENT_ID: ${{ vars.ADMIN_OAUTH_CLIENT_ID }}
+          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.ADMIN_OAUTH_CLIENT_SECRET }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          ADMIN_GITHUB_LOGINS: ${{ vars.ADMIN_GITHUB_LOGINS }}
+          GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
+          EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
         run: |
           set -o pipefail
-          echo "::add-mask::${TURSO_AUTH_TOKEN_RO}"
+          for secret in "$TURSO_AUTH_TOKEN_RW" "$TURNSTILE_SECRET" "$IP_HASH_SALT" \
+            "$GITHUB_OAUTH_CLIENT_SECRET" "$SESSION_SECRET" "$GITHUB_DISPATCH_TOKEN"; do
+            echo "::add-mask::${secret}"
+          done
           # The server defaults to HOST=:: (Datum networks are IPv6 only) and
           # PORT=3000. Access control (basic auth) belongs on the load balancer,
           # not in this workload. --min is per location, so two locations with
           # --min 1 give two instances in total. The workload gets the
-          # READ-ONLY token; DATA_ENV=production makes the server refuse any
-          # database but alt-clouds-<org>.
+          # READ-WRITE token (TURSO_AUTH_TOKEN_RW, see the header);
+          # DATA_ENV=production makes the server refuse any database but
+          # alt-clouds-<org>. ADMIN_AUTH_MODE is left unset (= GitHub OAuth);
+          # ADMIN_SITE_ORIGIN is ignored in production, so it is not passed.
           datumctl compute deploy "$WORKLOAD" \
             --project "$DATUM_PROJECT" \
             --image "$IMAGE" \
@@ -187,9 +271,18 @@ jobs:
             --http-port "$HTTP_PORT" \
             --runtime-class unikernel \
             --env "TURSO_DATABASE_URL=${TURSO_DATABASE_URL}" \
-            --env "TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN_RO}" \
+            --env "TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN_RW}" \
             --env "DATA_ENV=production" \
             --env "TURSO_ORG=${TURSO_ORG}" \
+            --env "TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY}" \
+            --env "TURNSTILE_SECRET=${TURNSTILE_SECRET}" \
+            --env "IP_HASH_SALT=${IP_HASH_SALT}" \
+            --env "GITHUB_OAUTH_CLIENT_ID=${GITHUB_OAUTH_CLIENT_ID}" \
+            --env "GITHUB_OAUTH_CLIENT_SECRET=${GITHUB_OAUTH_CLIENT_SECRET}" \
+            --env "SESSION_SECRET=${SESSION_SECRET}" \
+            --env "ADMIN_GITHUB_LOGINS=${ADMIN_GITHUB_LOGINS}" \
+            --env "GITHUB_DISPATCH_TOKEN=${GITHUB_DISPATCH_TOKEN}" \
+            --env "EXTENSION_ORIGINS=${EXTENSION_ORIGINS}" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
           url="$(bin/deploy-url "$RUNNER_TEMP/deploy.log")"
           echo "url=${url}" >> "$GITHUB_OUTPUT"

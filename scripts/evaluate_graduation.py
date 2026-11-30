@@ -107,6 +107,11 @@ def evaluate_row(db: Db, gid: int) -> str:
         # Tags must be valid for the category the cloud will land in.
         classified = {"category": category, "tags": metadata.get("tags") or list(cloud.tags)}
         normalize_classification(classified)
+        if not classified["tags"] and cloud.tags:
+            # The LLM's tags were all invalid for this category: keep the curated ones
+            # (normalized for the target category) instead of wiping them on approval.
+            classified["tags"] = list(cloud.tags)
+            normalize_classification(classified)
         suggested = {
             "name": cloud.name,
             "description": metadata.get("description") or cloud.description,

@@ -111,6 +111,22 @@ def test_approve_inserts_cloud_profile_and_marks_approved(db, fake_profile):
     assert json.loads(entry["payload"])["to"] == "approved"
 
 
+def test_approve_phase1_row_falls_back_to_row_category_and_tags(db, fake_profile):
+    """suggested='{}' (phase-1 carried-over row): category/tags come from the row's columns."""
+    sid = _row(db, suggested={}, overrides={"description": "Hosts things."})
+    db.execute(
+        "UPDATE submissions SET category = ?, tags = ? WHERE id = ?",
+        (SOVEREIGN, json.dumps(["owns-hardware"]), sid),
+    )
+
+    assert ap.approve_one(db, sid, today=TODAY) == "approved"
+
+    cloud = get_cloud(db, url=URL)
+    assert cloud.category == SOVEREIGN
+    assert cloud.tags == ("owns-hardware",)
+    assert cloud.name == "Acme Cloud"
+
+
 def test_approve_twice_inserts_once(db, fake_profile):
     sid = _row(db)
     assert ap.approve_one(db, sid, today=TODAY) == "approved"

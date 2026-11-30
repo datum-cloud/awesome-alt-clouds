@@ -1,9 +1,9 @@
 # Deploy alt-cloud.org to Datum Compute (unikernel test)
 
-Status: **test deployment**. The site is built as a static Astro site and served from a
-unikernel workload on Datum Compute. GitHub Pages (`deploy-pages.yml`) stays the
-production deploy. **No DNS is changed**: the workload answers only on its
-generated `*.datumproxy.net` URL.
+Status: the production deploy. The site is built as an Astro SSR site and served from a
+unikernel workload on Datum Compute (the GitHub Pages deploy was removed). **This
+workflow does not manage DNS**: the workload answers on its generated
+`*.datumproxy.net` URL, and `www.alt-cloud.org` is pointed at it separately.
 
 | Item     | Value                                                              |
 | -------- | ------------------------------------------------------------------ |
@@ -43,25 +43,21 @@ Actions -> Deploy Datum Compute
 
 ### Triggers
 
-The workflow runs next to `deploy-pages.yml` and does not change it. Both fire on the
-same events and run in parallel as independent workflows, so one failing never blocks
-the other:
+The workflow fires on:
 
-- a push to `main` (this includes every merged submission PR),
+- a push to `main` (except pushes that only touch the rendered `README.md` /
+  `WATCHLIST.md`, which the live site does not read),
 - a `v*` tag,
 - `workflow_dispatch` by hand (inputs: `project`, `location`).
 
-Pull requests build only on Pages and never deploy here.
+Pull requests never deploy here (previews are a separate workflow).
 
 - Runs are serialised by the `datum-compute` concurrency group with
   `cancel-in-progress: false`. A run that is waiting is replaced by a newer one, so a
   burst of merges ends with a deploy of the latest commit.
-- Each run builds the site again (about 2.5 minutes end to end). Reusing the Pages
-  artifact would save that, but it would couple the two workflows, which is what this
-  setup avoids.
-- Neither workflow manages DNS. The Datum workload is reachable only on its generated
-  `*.datumproxy.net` URL. It has no access control of its own; to lock it, set
-  basic auth on the load balancer (`datumctl alb auth set`).
+- Each run builds the site again (about 2.5 minutes end to end).
+- The workflow does not manage DNS. The workload has no access control of its own; to
+  lock it, set basic auth on the load balancer (`datumctl alb auth set`).
 
 ## The server (`compute/server.js`)
 
@@ -77,7 +73,9 @@ into `dist/server/bundle.mjs`, so the image holds `dist/client`, that one file,
 - **Static first.** GET/HEAD try `dist/client` (assets and prerendered pages: blog,
   definitions, extension, submit, 404, rss.xml, robots.txt; `/foo` and `/foo/` map
   to `foo/index.html`, path traversal is rejected). Everything else goes to the
-  Astro handler through `node:http`. Other methods get `405`.
+  Astro handler through `node:http`. `POST /api/*` and the CORS preflight
+  (`OPTIONS`) for `/api/graduation-requests` also go to Astro (the intake APIs and
+  the admin console's `POST /api/awesome/*`); every other method gets `405`.
 - **Compression.** Text responses of at least 1 KiB are compressed with brotli
   (quality 5) or gzip, whichever `Accept-Encoding` allows (`q=0` is respected),
   with `Vary: Accept-Encoding`. Static bodies are compressed once and cached in
@@ -91,13 +89,20 @@ into `dist/server/bundle.mjs`, so the image holds `dist/client`, that one file,
 - **Errors.** A 5xx from the handler (e.g. Turso is down and nothing is cached
   yet, right after a cold start) becomes a minimal page (HTML or plain text) with
   `Cache-Control: no-store`; one request's failure never stops the process.
-- **CORS.** Every response carries `Access-Control-Allow-Origin: *`, as GitHub Pages
-  does, so `clouds.json` and `llms.txt` can be fetched from other origins.
+- **CORS.** Responses carry `Access-Control-Allow-Origin: *`, as GitHub Pages did, so
+  `clouds.json` and `llms.txt` can be fetched from other origins. Admin paths
+  (`/awesome`, `/api/awesome`) never get it, and `/api/graduation-requests` answers
+  with the exact allowed extension origin instead (`EXTENSION_ORIGINS`).
 - **No access control.** The server does not check credentials. Basic auth is a load
   balancer setting (`datumctl alb auth set`), checked by Envoy at the edge.
 - **Runtime env** (set by `deploy-datum.yml` with `--env`): `TURSO_DATABASE_URL`
-  (secret), `TURSO_AUTH_TOKEN` (from the **read-only** secret `TURSO_AUTH_TOKEN_RO`),
-  `DATA_ENV=production`, `TURSO_ORG` (repository variable).
+  (secret), `TURSO_AUTH_TOKEN` (from the **read-write** secret `TURSO_AUTH_TOKEN_RW`:
+  the server now writes submissions, admin actions and rate limits),
+  `DATA_ENV=production`, `TURSO_ORG` (repository variable), plus the intake settings
+  (`TURNSTILE_*`, `IP_HASH_SALT`, `GITHUB_OAUTH_CLIENT_*`, `SESSION_SECRET`,
+  `ADMIN_GITHUB_LOGINS`, `GITHUB_DISPATCH_TOKEN`, `EXTENSION_ORIGINS`). The full list and
+  how to create each one is in
+  [the cutover runbook](./superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md).
 
 Run it locally after `npm run build && bun compute/bundle.js`:
 `TURSO_DATABASE_URL=file:./local.db PORT=4777 bun compute/server.js`.
@@ -113,9 +118,9 @@ Run it locally after `npm run build && bun compute/bundle.js`:
    changed through the API. Set both in
    https://github.com/orgs/datum-cloud/packages/container/awesome-alt-clouds-compute/settings.
 3. **Turso**: repository secrets `TURSO_DATABASE_URL` (`libsql://alt-clouds-<org>.turso.io`)
-   and `TURSO_AUTH_TOKEN_RO` (`turso db tokens create alt-clouds --read-only`),
-   and the repository variable `TURSO_ORG`. The workflow checks all three before
-   building.
+   and `TURSO_AUTH_TOKEN_RW` (`turso db tokens create alt-clouds`, read-write), and the
+   repository variable `TURSO_ORG`, plus the intake secrets/variables from the cutover
+   runbook. The workflow checks all of them before building.
 4. Optional: the `DATUM_PROJECT` repository variable.
 
 Check that Compute is enabled: `datumctl compute access --project datum-cloud`.

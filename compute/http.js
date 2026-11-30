@@ -153,6 +153,9 @@ export function requestPathname(target) {
  * `format: "directory"`, so /foo and /foo/ map to foo/index.html.
  */
 export function staticCandidates(root, pathname) {
+  // Admin pages are dynamic and never static files (a prerendered /awesome/... file would be
+  // served without the Astro-side session check and its no-store headers).
+  if (isAdminPath(pathname)) return null;
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);

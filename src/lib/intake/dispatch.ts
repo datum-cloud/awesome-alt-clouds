@@ -1,5 +1,15 @@
 /** Best-effort repository_dispatch to GitHub Actions. Never throws. */
-export type EventType = "evaluate-submission" | "approve-submission" | "data-changed" | string;
+/**
+ * Events the workflows listen for: `evaluate-submission` {batch_id | submission_id},
+ * `approve-submission` {id}, `evaluate-graduation` {id}, `approve-graduation` {id} and
+ * `data-changed` {} (production only; triggers sync-readme.yml). `target`/`db` are added here.
+ */
+export type EventType =
+  | "evaluate-submission"
+  | "approve-submission"
+  | "evaluate-graduation"
+  | "approve-graduation"
+  | "data-changed";
 
 const ENDPOINT = "https://api.github.com/repos/datum-cloud/awesome-alt-clouds/dispatches";
 

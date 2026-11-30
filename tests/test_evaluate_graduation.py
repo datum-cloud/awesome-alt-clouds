@@ -159,6 +159,17 @@ def test_category_suggestion_is_validated_and_tags_follow_it(db, monkeypatch):
     assert get_graduation(db, gid2).target_category == WORKLOAD  # falls back to current
 
 
+def test_invalid_llm_tags_keep_the_clouds_existing_tags(db, monkeypatch):
+    gid = _request(db)
+    _patch(
+        monkeypatch,
+        _result(3),
+        {"name": "Turbopuffer", "description": "d", "category": WORKLOAD, "tags": ["not-a-tag"]},
+    )
+    eg.evaluate_row(db, gid)
+    assert get_graduation(db, gid).suggested["tags"] == ["vector"]  # not wiped
+
+
 def test_any_exception_marks_failed_with_error(db, monkeypatch):
     gid = _request(db)
 

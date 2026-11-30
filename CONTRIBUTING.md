@@ -4,27 +4,23 @@ Thanks for your interest in contributing! There are now three different things y
 
 ## 1. Adding or editing a cloud listing
 
-`README.md` is the **single source of truth** for every entry in the directory. The website, `clouds.json`, `llms.txt`, and (later) per-cloud profile pages are all derived from it on every merge to `main`.
+The listings live in the **Turso database**; the website, `clouds.json`, `llms.txt` and the per-cloud profile pages read it directly. `README.md` and `WATCHLIST.md` are **rendered mirrors** that a bot commits to `main` after each change (`sync-readme.yml`), so a hand edit to their entry bullets or watchlist rows is overwritten by the next sync.
 
-The easiest way to add a service is to use the submission form at <https://www.alt-cloud.org/submit/> — our bot will evaluate the URL and open a PR for you automatically.
+To add a service, use the submission form at <https://www.alt-cloud.org/submit/>. Our bot evaluates each URL against the criteria, you get a private status page with the result, and a maintainer approves or rejects it in an admin console. No GitHub account is needed.
 
-If you'd rather open the PR yourself:
+To correct or improve an existing entry (description, category, tags, a dead link), [open an issue](https://github.com/datum-cloud/awesome-alt-clouds/issues) and a maintainer will update the database. Pull requests that change entry bullets in `README.md` are not picked up. Pull requests are welcome for everything else: the website, scripts, workflows and documentation (see section 2).
 
-1. Fork the repository.
-2. Create a new branch.
-3. Edit `README.md` only — entries are alphabetized within each category and must follow this exact shape:
+For reference, this is the shape of a README entry as the renderer writes it (alphabetized within each category):
 
-   ```
-   * 🟢 [Service Name](https://example.com/) - Short description starting with a verb. <!-- tags: llm-inference, gpu -->
-   ```
+```
+* 🟢 [Service Name](https://example.com/) - Short description starting with a verb. <!-- tags: llm-inference, gpu -->
+```
 
-   - Bullet is `*` (not `-`).
-   - Badge `🟢` (3/3 criteria) or `🟡` (2/3 criteria) is required. `🔵` goes right after it (`🟡🔵`) for Emerging & Unverified entries.
-   - Description ≤ 200 chars, ends with a period.
-   - Put the entry in one of the five clouds: **Infrastructure** (raw capacity, priced by resource unit), **Workload** (the provider runs the whole workload; one bill per unit of work), **Sovereign** (jurisdiction is the main reason to buy), **Service** (building blocks you embed: identity, billing, comms, source control…), or **Vertical** (industry-specific, usage-priced). The definition is printed under each heading in the README.
-   - Tags are optional, live in the trailing `<!-- tags: … -->` comment, and come from a fixed vocabulary (`scripts/lib/taxonomy.py`). _Workload tags_ (`llm-inference`, `vector`, `app-hosting`, …) are only valid on Workload entries; `agent-native`, `open-source`, `owns-hardware`, `gpu` and `region:<code>` (e.g. `region:ch`) are valid anywhere.
-
-4. Open a pull request. The deploy workflow will regenerate `public/clouds.json` and `public/llms*.txt` on merge — never hand-edit those.
+- Bullet is `*` (not `-`).
+- Badge `🟢` (3/3 criteria) or `🟡` (2/3 criteria) is required. `🔵` goes right after it (`🟡🔵`) for Emerging & Unverified entries.
+- Description ≤ 200 chars, ends with a period. Names and descriptions must not contain `[`, `]`, `<` or `>`.
+- An entry lives in one of the five clouds: **Infrastructure** (raw capacity, priced by resource unit), **Workload** (the provider runs the whole workload; one bill per unit of work), **Sovereign** (jurisdiction is the main reason to buy), **Service** (building blocks you embed: identity, billing, comms, source control…), or **Vertical** (industry-specific, usage-priced). The definition is printed under each heading in the README.
+- Tags are optional, live in the trailing `<!-- tags: … -->` comment, and come from a fixed vocabulary (`scripts/lib/taxonomy.py`). _Workload tags_ (`llm-inference`, `vector`, `app-hosting`, …) are only valid on Workload entries; `agent-native`, `open-source`, `owns-hardware`, `gpu` and `region:<code>` (e.g. `region:ch`) are valid anywhere.
 
 Inclusion criteria: services must meet at least 2 of 3 — (1) transparent public pricing, (2) self-service signup, (3) public SLA or status page.
 
@@ -36,18 +32,18 @@ The [Watchlist](WATCHLIST.md) tracks services that show real potential but haven
 | ----- | -------------------------------------------------------------------------------------- |
 | 0 / 3 | Declined. No pricing, no self-service, no status page — nothing to build on.           |
 | 1 / 3 | Watchlist candidate. One signal is present; a maintainer may add it to track progress. |
-| 2 / 3 | Included (needs-review). A PR is opened automatically for admin sign-off.              |
-| 3 / 3 | Included automatically.                                                                |
+| 2 / 3 | Included once a maintainer approves it in the admin console.                           |
+| 3 / 3 | Included once a maintainer approves it in the admin console.                           |
 
-If your service lands on the watchlist, the "Criteria Needed" column shows exactly what must change. Address those gaps and re-submit, or comment on your original issue with evidence that the missing criteria are now met.
+If your service lands on the watchlist, the "Criteria Needed" column shows exactly what must change. Address those gaps and re-submit, or use **Submit evidence** on <https://www.alt-cloud.org/watchlist/> to show that the missing criteria are now met.
 
-The public watchlist page lives at `/watchlist/` and is generated from `WATCHLIST.md` on every deploy.
+The public watchlist page lives at `/watchlist/` and is served from the database (`WATCHLIST.md` is its rendered mirror).
 
 ### Graduating an "Emerging & Unverified" listing
 
 Some services carry the 🔵 **Emerging & Unverified** badge next to their score — they're in the directory (in their real category), but flagged as needing verification (usually pricing or self-service details the bot couldn't confirm). Unlike the Watchlist, these entries are already published. Browse them with the "Emerging & Unverified" link on the site.
 
-To request a re-check, open an issue titled `[Graduation] <Service Name>` (the Alt Cloud browser extension does this for you) — the bot re-runs the 3-criteria evaluation against the current listing and comments the result. If it now scores 2/3 or higher, a maintainer confirms with `/approve-graduation` (or `/approve-graduation <Category Name>` to also re-file it under a different category) to open a PR that removes the 🔵 badge.
+To request a re-check, use the graduation form at `https://www.alt-cloud.org/graduate/<slug>/` (the Alt Cloud browser extension calls the same API) — the bot re-runs the 3-criteria evaluation against the current listing and shows the result on a private status page. If it now scores 2/3 or higher, a maintainer approves it in the admin console (optionally choosing a different category), which removes the 🔵 badge.
 
 ## 2. Working on the website
 
@@ -155,14 +151,10 @@ Set `draft: true` to keep a post out of production builds. Draft posts appear on
 
 Non-draft posts are published to `/rss.xml` automatically on every deploy.
 
-### Legacy Datum blog scraper (separate system)
-
-`scripts/update_blog_posts.mjs` and `.github/workflows/update-blog-posts.yml` are **kept**. That automation fetches Datum blog posts from Strapi and patches the Resources modal in the legacy `docs/index.html` file. It is independent of the in-repo Astro blog at `/blog/` — both can run in parallel until Phase 6 cutover retires `docs/`.
-
 ## Architectural notes
 
-- Listings are the **source of truth in `README.md`** — automation everywhere else.
-- The Python submission pipeline (issue → AI evaluation → PR) lives in `scripts/` and runs in `.github/workflows/`. See `analysis/PROJECT_ANALYSIS.md` for the full pipeline.
+- The **database is the source of truth**; `README.md` and `WATCHLIST.md` are rendered from it.
+- The intake pipeline (form → API → Actions evaluation → admin console → approve job → README sync) lives in `src/`, `scripts/` and `.github/workflows/`. See `CLAUDE.md` for the architecture and `docs/superpowers/specs/2026-11-25-db-native-intake-design.md` for the design.
 - The Astro migration is tracked in `analysis/2026-05-19-astro-migration-rfc.md` (Phase 3 complete).
 
 For questions or suggestions, [open an issue](https://github.com/datum-cloud/awesome-alt-clouds/issues).
