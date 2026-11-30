@@ -1,0 +1,51 @@
+---
+export const prerender = false;
+
+import AdminShell from "../../components/admin/AdminShell.astro";
+import { asset } from "../../lib/assets";
+import { AUDIT_LIMIT, latestAudit } from "../../lib/admin/queries";
+
+const rows = await latestAudit();
+---
+
+<AdminShell title="Audit log" active="audit">
+  <p class="mb-3 text-sm">Latest {AUDIT_LIMIT} entries, newest first.</p>
+  <div class="overflow-x-auto">
+    <table class="w-full border-2 border-midnight bg-white text-left text-sm">
+      <thead class="border-b-2 border-midnight bg-mint/40">
+        <tr>
+          <th class="p-2">When</th>
+          <th class="p-2">Actor</th>
+          <th class="p-2">Action</th>
+          <th class="p-2">Target</th>
+          <th class="p-2">Payload</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          rows.map((r) => (
+            <tr class="border-t border-midnight/20 align-top">
+              <td class="whitespace-nowrap p-2">{r.createdAt}</td>
+              <td class="p-2">{r.actor}</td>
+              <td class="p-2">{r.action}</td>
+              <td class="whitespace-nowrap p-2">
+                {r.targetType === "submission" ? (
+                  <a class="underline" href={asset(`awesome/submissions/${r.targetId}/`)}>
+                    submission {r.targetId}
+                  </a>
+                ) : r.targetType === "graduation" ? (
+                  <a class="underline" href={asset(`awesome/graduations/${r.targetId}/`)}>
+                    graduation {r.targetId}
+                  </a>
+                ) : (
+                  `${r.targetType} ${r.targetId}`
+                )}
+              </td>
+              <td class="break-all p-2 font-mono text-xs">{r.payload}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+</AdminShell>

@@ -7,7 +7,8 @@
 //
 // - Listens on HOST (default "::"): Datum networks are IPv6 only, and an
 //   IPv4-only socket starts but never answers. PORT defaults to 3000.
-// - POST /api/* goes straight to the Astro handler (other methods get 405).
+// - POST /api/* goes straight to the Astro handler, as does OPTIONS /api/graduation-requests
+//   (the extension's CORS preflight); every other method gets 405.
 // - GET/HEAD first try a file in dist/client (`format: "directory"`, so /foo and
 //   /foo/ map to foo/index.html). Everything else goes to the Astro handler
 //   (@astrojs/node `mode: "middleware"`, through node:http).
@@ -18,7 +19,10 @@
 //   stale-while-revalidate (endpoints set their own); SSR 404s no-store. With
 //   DATA_ENV=preview every `public` becomes `private` (previews are behind auth).
 // - Every response carries `Access-Control-Allow-Origin: *`, so clouds.json and
-//   llms.txt stay readable from other origins.
+//   llms.txt stay readable from other origins, EXCEPT the admin console
+//   (/awesome/*, /api/awesome/*), which never gets a CORS header, and
+//   /api/graduation-requests, whose route sets its own origin-specific CORS headers
+//   (never overwritten, no wildcard added).
 // - A 5xx from the handler (e.g. the database is unreachable and nothing is
 //   cached yet) becomes a minimal error page; one request's failure never stops
 //   the process.
@@ -28,7 +32,8 @@
 // Runtime env: TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, DATA_ENV, TURSO_ORG. The
 // database itself is opened by src/lib/db.ts on the first query, but the
 // env/database guard (src/lib/db-guard.ts) runs here before listening: a
-// production instance pointed at a preview database (or the reverse) exits 1.
+// production instance pointed at a preview database (or the reverse) exits 1,
+// as does ADMIN_AUTH_MODE=preview outside DATA_ENV=preview.
 
 import { createReadStream, existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -39,11 +44,12 @@ import { brotliCompressSync, gzipSync, constants as zlib } from "node:zlib";
 import {
   BROTLI_QUALITY,
   COMPRESSIBLE,
-  CORS_ORIGIN,
+  corsHeadersFor,
   MIN_COMPRESS_BYTES,
   contentTypeFor,
   dbEnvProblem,
   isPreviewEnv,
+  isRoutedToHandler,
   pickEncoding,
   requestPathname,
   staticCacheControl,
@@ -73,8 +79,8 @@ const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 process.on("uncaughtException", (err) => console.error("[server] uncaught exception:", err));
 process.on("unhandledRejection", (err) => console.error("[server] unhandled rejection:", err));
 
-const { assertDbMatchesEnv } = await import(pathToFileURL(GUARD).href);
-const dbProblem = dbEnvProblem(process.env, assertDbMatchesEnv);
+const { assertDbMatchesEnv, assertAdminAuthMode } = await import(pathToFileURL(GUARD).href);
+const dbProblem = dbEnvProblem(process.env, assertDbMatchesEnv, assertAdminAuthMode);
 if (dbProblem) {
   console.error(`[server] refusing to start: ${dbProblem}`);
   process.exit(1);
@@ -130,7 +136,7 @@ async function findStatic(pathname) {
 async function serveStatic(req, res, pathname, { path, size }) {
   const type = contentTypeFor(path);
   const headers = {
-    "Access-Control-Allow-Origin": CORS_ORIGIN,
+    ...corsHeadersFor(req.url),
     "Cache-Control": staticCacheControl(pathname, type, { preview: PREVIEW }),
     "Content-Type": type,
   };
@@ -162,13 +168,13 @@ async function serveStatic(req, res, pathname, { path, size }) {
 
 // --- requests --------------------------------------------------------------
 
-function sendPlain(res, status, text, extra = {}) {
+function sendPlain(res, status, text, extra = {}, target = "/") {
   if (res.headersSent) {
     res.destroy();
     return;
   }
   res.writeHead(status, {
-    "Access-Control-Allow-Origin": CORS_ORIGIN,
+    ...corsHeadersFor(target),
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-store",
     ...extra,
@@ -179,7 +185,7 @@ function sendPlain(res, status, text, extra = {}) {
 async function onRequest(req, res) {
   const pathname = requestPathname(req.url);
   if (pathname === null) {
-    sendPlain(res, 400, "Bad Request");
+    sendPlain(res, 400, "Bad Request", {}, req.url);
     return;
   }
 
@@ -188,14 +194,15 @@ async function onRequest(req, res) {
     return;
   }
 
-  // Public form endpoints (src/pages/api/*) take POST; everything else stays read-only.
-  const isApiPost = req.method === "POST" && pathname.startsWith("/api/");
-  if (req.method !== "GET" && req.method !== "HEAD" && !isApiPost) {
-    sendPlain(res, 405, "Method Not Allowed", { Allow: "GET, HEAD" });
+  // Public form endpoints (src/pages/api/*) take POST, and the graduation endpoint also its
+  // CORS preflight (OPTIONS); everything else stays read-only.
+  const toHandler = isRoutedToHandler(req.method, pathname);
+  if (req.method !== "GET" && req.method !== "HEAD" && !toHandler) {
+    sendPlain(res, 405, "Method Not Allowed", { Allow: "GET, HEAD" }, req.url);
     return;
   }
 
-  const found = isApiPost ? null : await findStatic(pathname);
+  const found = toHandler ? null : await findStatic(pathname);
   if (found) {
     await serveStatic(req, res, pathname, found);
     return;
@@ -214,7 +221,7 @@ const server = http.createServer((req, res) => {
   onRequest(req, res).catch((err) => {
     console.error(`[server] ${req.method} ${req.url} failed:`, err);
     try {
-      sendPlain(res, 500, "Internal Server Error");
+      sendPlain(res, 500, "Internal Server Error", {}, req.url);
     } catch {
       res.destroy();
     }

@@ -1,211 +1,170 @@
 #!/usr/bin/env python3
-"""Re-evaluate a [Graduation] request against its current entry in the clouds database.
+"""
+Re-evaluate one graduation request (by database id) against its cloud's current URL.
 
-A graduation request asks the bot to re-check a service that's currently
-flagged 🔵 Emerging & Unverified and, if it now clears the bar, remove that
-badge (and re-file it if its best-fit category changed). Unlike a fresh
-submission, the URL and current category come from the existing database
-entry, not the issue body — the issue only tells us *which* entry to re-check.
+Usage: evaluate_graduation.py --id <graduation_request_id>
 
-Reads from the environment:
-  TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, DATA_ENV, TURSO_ORG - the database holding the
-    entry (read-only here; a lookup failure is reported in the comment, never raised)
-  ISSUE_BODY, ISSUE_TITLE, ISSUE_NUMBER  - required
-  LLM_PROVIDER, ANTHROPIC_API_KEY, QWEN_BASE_URL - passed through to the
-    shared evaluate_submission fetch/metadata cascade
-  GRADUATION_ADMIN_APPROVED - 'true' when a maintainer ran /approve-graduation;
-    bypasses the 2/3 gate so graduation_data.json is always written
-  GRADUATION_CATEGORY_OVERRIDE - maintainer-specified target category,
-    overrides whatever category the LLM suggests (defaults to the entry's
-    current category when the LLM has no suggestion)
+Run by `evaluate-graduation.yml` after the site, the browser extension or the issue bridge
+queued a request for a cloud flagged Emerging & Unverified. The cloud and its URL come from
+the database row, never from request text. The row moves `queued -> evaluating -> evaluated`
+(score, criteria, report, the evaluator's suggestion and a suggested target category stored
+on it), or `-> duplicate` when the cloud is already verified, or `-> failed` with the error.
+An admin then approves or rejects it in the console.
 
-Writes:
-  graduation_results.md - markdown comment for the issue
-  graduation_score.txt  - fresh score (0-3), or '0' if the entry couldn't
-    be located at all
-  graduation_data.json  - present only when the request is ready to move
-    (score >= 2, or admin-approved); includes refreshed tags
+Fail-open: any error is recorded on the row and the run exits 0. This script never writes
+README.md, never touches `clouds`, and never sends `data-changed`.
 """
 
-import json
+import argparse
 import os
-import re
 import sys
+from datetime import UTC, datetime
 
 sys.path.insert(0, os.path.dirname(__file__))
 
 from evaluate_submission import (  # noqa: E402
-    CATEGORIES,
+    _CRITERIA_KEYS,
     evaluate_service,
     generate_metadata,
     generate_single_result_markdown,
 )
 from lib.classification import normalize_classification  # noqa: E402
-from lib.clouds_repo import get_cloud  # noqa: E402
-from lib.db import DbError, connect  # noqa: E402
+from lib.clouds_repo import CloudRow, get_cloud  # noqa: E402
+from lib.db import Db, connect  # noqa: E402
+from lib.intake_repo import get_graduation, transition  # noqa: E402
+from lib.taxonomy import CATEGORIES  # noqa: E402
+
+ACTOR = "bot:evaluate-graduation"
+MAX_ERROR = 500
 
 
-def extract_service_name(title, body):
-    """Determine which service this graduation request is about.
-
-    Prefers the **Service:** markdown link the browser extension writes into
-    the body (ground truth for the name as it appears on the site); falls
-    back to the issue title (strip a leading "[Graduation]"/"[Graduation
-    Request]" tag) if that field is missing or malformed.
-    """
-    match = re.search(r"\*\*Service:\*\*\s*\[([^\]]+)\]\(([^)]+)\)", body)
-    if match:
-        return match.group(1).strip()
-
-    title_match = re.match(r"^\[Graduation(?:\s+Request)?\]\s*(.+)", title, re.IGNORECASE)
-    if title_match:
-        return title_match.group(1).strip()
-
-    return None
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def write_error(message):
-    with open("graduation_results.md", "w") as f:
-        f.write(f"## Graduation Request\n\n:warning: {message}\n")
-    with open("graduation_score.txt", "w") as f:
-        f.write("0")
+def cloud_by_id(db: Db, cloud_id: int) -> CloudRow | None:
+    rows = db.execute("SELECT slug FROM clouds WHERE id = ?", (cloud_id,))
+    return get_cloud(db, slug=rows[0]["slug"]) if rows else None
 
 
-def build_comment(name, old_category, result, ai_metadata, new_category):
-    score = result["score"]
-    header = (
-        f"## Graduation Request: {name}\n\n"
-        f"Re-evaluating this 🔵 **Emerging & Unverified** entry (currently under "
-        f"**{old_category}**) against the 3 criteria.\n\n"
+def _already_verified_report(cloud: CloudRow) -> str:
+    return (
+        "## Already verified\n\n"
+        f"**{cloud.name}** is no longer flagged Emerging & Unverified (listed under "
+        f"**{cloud.category}**), so there is nothing to graduate.\n"
     )
-    body = generate_single_result_markdown(result, ai_metadata)
-
-    if score >= 2:
-        move = (
-            f" It would also move from **{old_category}** to **{new_category}**."
-            if new_category and new_category != old_category
-            else ""
-        )
-        next_steps = (
-            f"\n:rocket: This looks ready to graduate — the 🔵 badge would be removed.{move} "
-            "A maintainer can comment `/approve-graduation` (or `/approve-graduation <Category Name>` "
-            "to pick a different category) to graduate it.\n"
-        )
-    else:
-        next_steps = (
-            "\nStill doesn't meet the bar for graduation (needs 2/3). It keeps the 🔵 badge "
-            "until re-evaluated with new evidence.\n"
-        )
-
-    return header + body + next_steps
 
 
-def main():
-    issue_body = os.environ.get("ISSUE_BODY", "")
-    issue_title = os.environ.get("ISSUE_TITLE", "")
-    admin_approved = os.environ.get("GRADUATION_ADMIN_APPROVED", "").lower() == "true"
-    category_override = os.environ.get("GRADUATION_CATEGORY_OVERRIDE", "").strip()
-
-    if not issue_body or not issue_title:
-        print("Error: ISSUE_BODY / ISSUE_TITLE environment variables not set")
-        sys.exit(1)
-
-    name = extract_service_name(issue_title, issue_body)
-    if not name:
-        write_error(
-            "Could not determine which service this graduation request is about "
-            "(no `**Service:**` field in the body and no name after the `[Graduation]` title tag)."
-        )
-        return
-
+def evaluate_row(db: Db, gid: int) -> str:
+    """Evaluate one graduation request. Returns the status it ended in, or 'skipped'."""
+    get_graduation(db, gid)  # unknown id -> ValueError, reported by main
+    if not transition(
+        db,
+        "graduation_requests",
+        gid,
+        "queued",
+        "evaluating",
+        actor=ACTOR,
+        action="graduation.evaluate_start",
+    ):
+        print(f"Graduation request {gid} is not queued; skipping")
+        return "skipped"
     try:
-        cloud = get_cloud(connect(), name=name)
-    except DbError as exc:
-        print(f"Warning: could not read the database: {exc}", file=sys.stderr)
-        write_error(
-            "Could not read the clouds database, so this graduation request could not be "
-            "evaluated. A maintainer should re-run it once the database is reachable."
-        )
-        return
+        row = get_graduation(db, gid)
+        cloud = cloud_by_id(db, row.cloud_id)
+        if cloud is None:
+            raise ValueError(f"cloud {row.cloud_id} no longer exists")
+        if not cloud.unverified:
+            transition(
+                db,
+                "graduation_requests",
+                gid,
+                "evaluating",
+                "duplicate",
+                actor=ACTOR,
+                action="graduation.already_verified",
+                fields={
+                    "report_md": _already_verified_report(cloud),
+                    "evaluated_at": _now(),
+                    "last_error": None,
+                },
+            )
+            return "duplicate"
 
-    if cloud is None:
-        write_error(
-            f"Could not find an existing entry named **{name}**. "
-            "Graduation requests re-evaluate a service that's already listed — "
-            "use the submission form for new services."
-        )
-        return
+        print(f"Re-evaluating {cloud.name} ({cloud.url}), currently in {cloud.category} (🔵)")
+        result = evaluate_service(cloud.url)
+        metadata = result.get("ai_metadata")
+        if not metadata:
+            metadata = generate_metadata(cloud.url, result.get("page_content", ""))
+            if metadata:
+                result["ai_metadata"] = metadata
+        metadata = metadata or {}
 
-    if not cloud.unverified:
-        write_error(
-            f"**{cloud.name}** (listed under **{cloud.category}**) isn't flagged 🔵 Emerging & "
-            "Unverified — nothing to graduate."
-        )
-        return
-
-    name = cloud.name
-    entry = {
-        "name": cloud.name,
-        "url": cloud.url,
-        "category": cloud.category,
-        "description": cloud.description,
-        "tags": list(cloud.tags),
-    }
-
-    print(f"Re-evaluating {name} ({entry['url']}), currently in {entry['category']} (🔵)")
-    result = evaluate_service(entry["url"])
-    score = result["score"]
-
-    ai_metadata = result.get("ai_metadata")
-    if not ai_metadata:
-        ai_metadata = generate_metadata(entry["url"], result.get("page_content", ""))
-        if ai_metadata:
-            result["ai_metadata"] = ai_metadata
-
-    new_category = category_override or (ai_metadata.get("category") if ai_metadata else None)
-    if new_category and new_category not in CATEGORIES:
-        print(f"Warning: '{new_category}' is not a known category, ignoring override")
-        new_category = ai_metadata.get("category") if ai_metadata else None
-    # Graduating removes the badge; the category only changes when there's a better fit.
-    new_category = new_category or entry["category"]
-    # Tags must be valid for the category the entry will actually land in (the maintainer's
-    # override or the current category can differ from the one the LLM tagged against).
-    classified = {
-        "category": new_category,
-        "tags": (ai_metadata.get("tags") if ai_metadata else None) or entry["tags"],
-    }
-    normalize_classification(classified)
-
-    comment = build_comment(name, entry["category"], result, ai_metadata, new_category)
-    with open("graduation_results.md", "w") as f:
-        f.write(comment)
-    with open("graduation_score.txt", "w") as f:
-        f.write(str(score))
-
-    ready = admin_approved or score >= 2
-    if ready and new_category:
-        description = (
-            ai_metadata.get("description", entry["description"])
-            if ai_metadata
-            else entry["description"]
-        )
-        graduation_data = {
-            "issue_number": os.environ.get("ISSUE_NUMBER", "unknown"),
-            "name": name,
-            "url": entry["url"],
-            "old_category": entry["category"],
-            "new_category": new_category,
+        # Graduating removes the badge; the category only changes when there is a better fit.
+        category = metadata.get("category")
+        if category not in CATEGORIES:
+            category = cloud.category
+        # Tags must be valid for the category the cloud will land in.
+        classified = {"category": category, "tags": metadata.get("tags") or list(cloud.tags)}
+        normalize_classification(classified)
+        suggested = {
+            "name": cloud.name,
+            "description": metadata.get("description") or cloud.description,
+            "category": classified["category"],
             "tags": classified["tags"],
-            "score": score if not admin_approved else max(score, 2),
-            "description": description,
-            "needs_manual_review": result.get("needs_manual_review", False),
         }
-        with open("graduation_data.json", "w") as f:
-            json.dump(graduation_data, f, indent=2)
-        print(f"Graduation data saved: {name} -> {new_category}")
-    else:
-        print(f"Not ready to graduate ({score}/3, category={new_category})")
+        transition(
+            db,
+            "graduation_requests",
+            gid,
+            "evaluating",
+            "evaluated",
+            actor=ACTOR,
+            action="graduation.evaluate_finish",
+            fields={
+                "score": result["score"],
+                "criteria": {
+                    k: bool(c["passed"]) for k, c in zip(_CRITERIA_KEYS, result["criteria"])
+                },
+                "report_md": generate_single_result_markdown(result, result.get("ai_metadata")),
+                "suggested": suggested,
+                "target_category": classified["category"],
+                "evaluated_at": _now(),
+                "last_error": None,
+            },
+        )
+        return "evaluated"
+    except Exception as exc:  # fail-open: record the failure, never crash the job
+        print(f"Evaluation of graduation request {gid} failed: {exc}", file=sys.stderr)
+        try:
+            transition(
+                db,
+                "graduation_requests",
+                gid,
+                "evaluating",
+                "failed",
+                actor=ACTOR,
+                action="graduation.evaluate_fail",
+                fields={"last_error": f"{type(exc).__name__}: {exc}"[:MAX_ERROR]},
+            )
+        except Exception as exc2:
+            print(f"Could not mark graduation request {gid} failed: {exc2}", file=sys.stderr)
+        return "failed"
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    parser.add_argument("--id", type=int, required=True, help="graduation request id")
+    args = parser.parse_args(argv)
+    try:
+        db = connect()
+        outcome = evaluate_row(db, args.id)
+    except Exception as exc:  # unknown id, unreachable database: never block the pipeline
+        print(f"Warning: graduation request {args.id}: {exc}", file=sys.stderr)
+        return 0
+    print(f"Graduation request {args.id}: {outcome}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

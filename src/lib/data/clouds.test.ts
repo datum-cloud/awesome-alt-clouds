@@ -252,6 +252,7 @@ describe("getClouds", () => {
     });
     expect(await getWatchlist()).toEqual([
       {
+        id: 1,
         name: "W",
         url: "https://w.example",
         category: "Workload Clouds",

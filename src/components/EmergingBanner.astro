@@ -1,16 +1,16 @@
 ---
-import { graduationIssueUrl } from "../lib/github";
+import { asset } from "../lib/assets";
 
 export interface Props {
-  cloud: { name: string; url: string };
+  cloud: { name: string; slug: string };
 }
 
 const { cloud } = Astro.props;
-const requestUrl = graduationIssueUrl(cloud);
+const requestUrl = asset(`graduate/${cloud.slug}/`);
 ---
 
 <div class="notice" role="note" aria-label="Emerging and unverified provider notice">
   <strong>Emerging &amp; Unverified provider</strong> — listed, but still pending verification of
   pricing, self-service, or SLA details. Think it now qualifies?
-  <a href={requestUrl} target="_blank" rel="noopener noreferrer">Request a re-check ↗</a>
+  <a href={requestUrl}>Request a re-check</a>
 </div>

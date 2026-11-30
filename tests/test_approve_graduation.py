@@ -8,10 +8,18 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 import approve_graduation as ag
 from lib.clouds_repo import CloudRow, get_cloud, insert_cloud
-from lib.db import apply_migrations, connect
+from lib.db import DbError, apply_migrations, connect
+from lib.intake_repo import get_graduation
 from lib.taxonomy import SERVICE, WORKLOAD
 
 MIGRATIONS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "db", "migrations"))
+
+SUGGESTED = {
+    "name": "Turbopuffer",
+    "description": "Fast serverless vector database.",
+    "category": WORKLOAD,
+    "tags": ["vector", "open-source"],
+}
 
 
 @pytest.fixture
@@ -39,166 +47,212 @@ def db(db_url):
             date_added="2026-01-01",
         ),
     )
-    insert_cloud(
-        conn,
-        CloudRow(
-            name="Alpha DB",
-            url="https://alpha.example.com/",
-            description="A database.",
-            score=3,
-            category=WORKLOAD,
-        ),
-    )
     return conn
 
 
-def test_approve_graduation_clears_badge_and_moves_category(db):
-    before = get_cloud(db, name="Turbopuffer")
+_n = [0]
 
-    row = ag.approve_graduation(
-        db, name="Turbopuffer", score=3, tags=["open-source", "region:eu"], category=SERVICE
+
+def _row(
+    db,
+    *,
+    status="approving",
+    score=3,
+    target=WORKLOAD,
+    suggested=None,
+    criteria=None,
+    cloud="Turbopuffer",
+):
+    _n[0] += 1
+    cloud_id = get_cloud(db, name=cloud).id
+    return db.execute(
+        "INSERT INTO graduation_requests (cloud_id, token, source, status, score, criteria,"
+        " suggested, target_category, created_at, status_changed_at)"
+        " VALUES (?, ?, 'form', ?, ?, ?, ?, ?, '2026-11-25T00:00:00Z', '2026-11-25T00:00:00Z')"
+        " RETURNING id",
+        (
+            cloud_id,
+            f"tok-{_n[0]}",
+            status,
+            score,
+            json.dumps(criteria if criteria is not None else {"pricing": True}),
+            json.dumps(SUGGESTED if suggested is None else suggested),
+            target,
+        ),
+    )[0]["id"]
+
+
+def _audit(db, gid):
+    return db.execute(
+        "SELECT actor, action, payload FROM audit_log WHERE target_type = 'graduation'"
+        " AND target_id = ? ORDER BY id",
+        (gid,),
     )
 
+
+def test_approve_graduation_by_id_uses_target_category(db):
+    gid = _row(db, target=SERVICE, suggested={**SUGGESTED, "tags": ["vector", "gpu"]})
+    before = get_cloud(db, name="Turbopuffer")
+
+    assert ag.approve_one(db, gid) == "approved"
+
     got = get_cloud(db, name="Turbopuffer")
-    assert row == got
     assert got.unverified is False
-    assert got.category == SERVICE
+    assert got.category == SERVICE  # the row's target_category, not the cloud's current one
     assert got.score == 3
-    assert got.tags == ("open-source", "region:eu")
-    assert got.slug == before.slug
-    assert got.date_added == "2026-01-01"
-    assert got.description == "Vector database."
+    assert got.tags == ("gpu",)  # workload tag dropped for the final category
+    assert (got.slug, got.name, got.description, got.date_added) == (
+        before.slug,
+        before.name,
+        before.description,
+        before.date_added,
+    )
+    row = get_graduation(db, gid)
+    assert row.status == "approved" and row.last_error is None
+    [entry] = _audit(db, gid)
+    assert entry["action"] == "graduation.approved"
+    assert entry["actor"].startswith("bot:")
+    assert json.loads(entry["payload"])["to"] == "approved"
 
 
-def test_approve_graduation_none_category_keeps_current(db):
-    row = ag.approve_graduation(db, name="turbopuffer", score=2, tags=["vector"], category=None)
-    assert row.category == WORKLOAD
-    assert row.unverified is False
+def test_approve_without_target_keeps_current_category(db):
+    gid = _row(db, target=None, score=2)
+    assert ag.approve_one(db, gid) == "approved"
+    got = get_cloud(db, name="Turbopuffer")
+    assert got.category == WORKLOAD and got.score == 2 and got.unverified is False
 
 
-def test_approve_graduation_missing_entry_raises(db):
-    with pytest.raises(ValueError, match="Nonexistent"):
-        ag.approve_graduation(db, name="Nonexistent", score=3, tags=[], category=None)
+def test_approve_twice_is_one_change(db):
+    gid = _row(db)
+    assert ag.approve_one(db, gid) == "approved"
+    updated = db.execute("SELECT updated_at FROM clouds")[0]["updated_at"]
+    assert ag.approve_one(db, gid) == "already-approved"
+    assert db.execute("SELECT updated_at FROM clouds")[0]["updated_at"] == updated
+    assert len(_audit(db, gid)) == 1
 
 
-def test_approve_graduation_not_unverified_raises(db):
-    with pytest.raises(ValueError, match="not flagged"):
-        ag.approve_graduation(db, name="Alpha DB", score=3, tags=[], category=None)
-    assert get_cloud(db, name="Alpha DB").score == 3
+@pytest.mark.parametrize("status", ["queued", "evaluating", "evaluated", "rejected", "failed"])
+def test_approve_refuses_row_not_in_approving(db, status):
+    gid = _row(db, status=status)
+    assert ag.approve_one(db, gid) == "refused"
+    assert get_cloud(db, name="Turbopuffer").unverified is True
+    assert get_graduation(db, gid).status == status
+    assert _audit(db, gid) == []
 
 
-def test_approve_graduation_invalid_category_raises_and_changes_nothing(db):
-    with pytest.raises(ValueError, match="category"):
-        ag.approve_graduation(db, name="Turbopuffer", score=3, tags=[], category="Nope")
+def test_unknown_id_is_refused(db):
+    assert ag.approve_one(db, 999) == "refused"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"score": 1},
+        {"score": None},
+        {"score": 5},
+        {"target": "Nope Clouds"},
+        {"suggested": {**SUGGESTED, "tags": ["not-a-tag"]}},
+    ],
+)
+def test_invalid_row_values_return_to_evaluated(db, kwargs):
+    gid = _row(db, **kwargs)
+    assert ag.approve_one(db, gid) == "failed"
+    row = get_graduation(db, gid)
+    assert row.status == "evaluated" and row.last_error
     assert get_cloud(db, name="Turbopuffer").unverified is True
 
 
-def test_approve_graduation_rejects_low_score(db):
-    with pytest.raises(ValueError, match="score"):
-        ag.approve_graduation(db, name="Turbopuffer", score=1, tags=[], category=None)
+@pytest.mark.parametrize(
+    "column,blob",
+    [("criteria", "[1]"), ("criteria", '"x"'), ("suggested", "[]"), ("suggested", "{oops")],
+)
+def test_non_dict_blobs_fail_and_return_to_evaluated(db, column, blob):
+    gid = _row(db)
+    db.execute(f"UPDATE graduation_requests SET {column} = ? WHERE id = ?", (blob, gid))
+    assert ag.approve_one(db, gid) == "failed"
+    row = db.execute("SELECT status, last_error FROM graduation_requests WHERE id = ?", (gid,))[0]
+    assert row["status"] == "evaluated" and row["last_error"]
     assert get_cloud(db, name="Turbopuffer").unverified is True
 
 
-# --- CLI -------------------------------------------------------------------
-
-DATA = {
-    "issue_number": "326",
-    "name": "Turbopuffer",
-    "url": "https://turbopuffer.com/",
-    "old_category": WORKLOAD,
-    "new_category": WORKLOAD,
-    "tags": ["vector", "open-source"],
-    "score": 3,
-    "description": "Fast serverless vector database.",
-}
+def test_already_verified_cloud_returns_to_evaluated(db):
+    gid = _row(db)
+    db.execute("UPDATE clouds SET unverified = 0")
+    assert ag.approve_one(db, gid) == "failed"
+    assert "not flagged" in get_graduation(db, gid).last_error
 
 
-def test_main_graduates_and_writes_output(tmp_path, db, db_url, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_unexpected_exception_returns_to_evaluated(db, monkeypatch):
+    gid = _row(db)
+    monkeypatch.setattr(ag, "update_cloud_stmts", lambda row: 1 / 0)
+    assert ag.approve_one(db, gid) == "failed"
+    assert get_graduation(db, gid).status == "evaluated"
+
+
+def test_transient_db_error_during_validation_returns_to_evaluated(db, monkeypatch):
+    gid = _row(db)
+
+    def flaky(*a, **k):
+        raise DbError("transient")
+
+    monkeypatch.setattr(ag, "cloud_by_id", flaky)
+    assert ag.approve_one(db, gid) == "failed"
+    assert "transient" in get_graduation(db, gid).last_error
+
+
+def test_cas_lost_mid_batch_rolls_back_everything_and_dispatches_nothing(db, db_url, monkeypatch):
+    gid = _row(db)
+    sent = []
+    monkeypatch.setattr(ag, "_dispatch_data_changed", lambda: sent.append(1))
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    out = tmp_path / "gh_output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    (tmp_path / "graduation_data.json").write_text(json.dumps(DATA))
+    real = ag.update_cloud_stmts
 
-    assert ag.main() == 0
+    def stmts(row):
+        # Another actor moves the row out of `approving` between the pre-check and the batch.
+        db.execute("UPDATE graduation_requests SET status = 'evaluated' WHERE id = ?", (gid,))
+        return real(row)
 
-    assert get_cloud(connect(db_url), name="Turbopuffer").unverified is False
-    assert "graduated_name=Turbopuffer\n" in out.read_text()
-    assert not (tmp_path / "approval_error.md").exists()
+    monkeypatch.setattr(ag, "update_cloud_stmts", stmts)
+
+    assert ag.main(["--id", str(gid)]) == 1
+    assert sent == []
+    cloud = get_cloud(db, name="Turbopuffer")
+    assert cloud.unverified is True and cloud.tags == ("vector",)  # cloud untouched
+    assert get_graduation(db, gid).status == "evaluated"
+    assert _audit(db, gid) == []
 
 
-def test_main_rerun_after_graduation_is_a_noop_success(tmp_path, db, db_url, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_main_dispatches_data_changed_once(db, db_url, monkeypatch):
+    gid = _row(db)
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-    (tmp_path / "graduation_data.json").write_text(json.dumps(DATA))
+    sent = []
+    monkeypatch.setattr(ag, "_dispatch_data_changed", lambda: sent.append(1))
+    assert ag.main(["--id", str(gid)]) == 0
+    assert ag.main(["--id", str(gid)]) == 0  # no-op, no second dispatch
+    assert sent == [1]
 
-    assert ag.main() == 0
-    assert ag.main() == 0
-    assert not (tmp_path / "approval_error.md").exists()
 
-
-def test_main_failure_writes_error_file_and_returns_one(tmp_path, db, db_url, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_main_failure_and_refusal_return_one_without_dispatch(db, db_url, monkeypatch):
+    bad = _row(db, score=1)
+    refused = _row(db, status="evaluated")
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    (tmp_path / "graduation_data.json").write_text(json.dumps({**DATA, "name": "Nonexistent"}))
-
-    assert ag.main() == 1
-    assert "Nonexistent" in (tmp_path / "approval_error.md").read_text()
-
-
-def test_main_unreachable_db_fails_loudly(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for var in ("DATA_ENV", "TURSO_ORG", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
-        monkeypatch.delenv(var, raising=False)
-    (tmp_path / "graduation_data.json").write_text(json.dumps(DATA))
-
-    assert ag.main() == 1
-    assert (tmp_path / "approval_error.md").exists()
+    monkeypatch.setattr(ag, "_dispatch_data_changed", lambda: pytest.fail("must not dispatch"))
+    assert ag.main(["--id", str(bad)]) == 1
+    assert ag.main(["--id", str(refused)]) == 1
 
 
-def test_main_without_data_file_is_a_noop(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    assert ag.main() == 0
+def test_main_unreachable_db_fails_loudly(monkeypatch):
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    assert ag.main(["--id", "1"]) == 1
 
 
-def test_main_missing_name_writes_error_file(tmp_path, db, db_url, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    data = {k: v for k, v in DATA.items() if k != "name"}
-    (tmp_path / "graduation_data.json").write_text(json.dumps(data))
+def test_dispatch_data_changed_production_only(monkeypatch):
+    monkeypatch.setenv("DATA_ENV", "preview")
+    monkeypatch.setattr(ag, "dispatch", lambda *a, **k: pytest.fail("preview must not dispatch"))
+    ag._dispatch_data_changed()
 
-    assert ag.main() == 1
-    assert "name" in (tmp_path / "approval_error.md").read_text()
-    assert get_cloud(db, name="Turbopuffer").unverified is True
-
-
-def test_main_invalid_json_writes_error_file(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "graduation_data.json").write_text("{not json")
-
-    assert ag.main() == 1
-    assert "graduation_data.json" in (tmp_path / "approval_error.md").read_text()
-
-
-def test_main_read_back_failure_after_commit_says_it_was_written(tmp_path, db, db_url, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    (tmp_path / "graduation_data.json").write_text(json.dumps(DATA))
-    real_get = ag.get_cloud
-    calls = {"n": 0}
-
-    def flaky_get(*args, **kwargs):
-        calls["n"] += 1
-        if calls["n"] >= 3:  # main's check, approve's lookup, then the read-back
-            raise ag.DbError("connection reset")
-        return real_get(*args, **kwargs)
-
-    monkeypatch.setattr(ag, "get_cloud", flaky_get)
-
-    assert ag.main() == 1
-    text = (tmp_path / "approval_error.md").read_text()
-    assert "Nothing was written" not in text
-    assert "was written" in text
-    assert "connection reset" in text
-    assert get_cloud(connect(db_url), name="Turbopuffer").unverified is False
+    monkeypatch.setenv("DATA_ENV", "production")
+    calls = []
+    monkeypatch.setattr(ag, "dispatch", lambda ev, payload, target: calls.append((ev, target.env)))
+    ag._dispatch_data_changed()
+    assert calls == [("data-changed", "production")]

@@ -1,0 +1,79 @@
+---
+// Re-dispatch for a stuck row. Production has the sweep cron, so the button is shown only in
+// preview (DATA_ENV=preview); the API (/api/awesome/redispatch) itself works in both.
+import { asset } from "../../lib/assets";
+import { canRedispatch } from "../../lib/admin/redispatch";
+
+interface Props {
+  table: "submissions" | "graduation_requests";
+  id: number;
+  status: string;
+  statusChangedAt: string | null;
+}
+const { table, id, status, statusChangedAt } = Astro.props;
+const show =
+  (process.env.DATA_ENV ?? "").trim().toLowerCase() === "preview" &&
+  canRedispatch({ status, statusChangedAt });
+---
+
+{
+  show && (
+    <div
+      id="redispatch"
+      class="mb-6 text-sm"
+      data-api={asset("api/awesome/redispatch")}
+      data-table={table}
+      data-id={id}
+    >
+      <p class="mb-2">
+        This row is waiting on a job and previews have no sweep cron. Re-send the dispatch.
+      </p>
+      <button
+        type="button"
+        class="border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        Re-dispatch
+      </button>
+      <span id="redispatch-out" class="ml-3 font-semibold" role="status" aria-live="polite" />
+    </div>
+  )
+}
+
+<script is:inline>
+  (function () {
+    const root = document.getElementById("redispatch");
+    if (!root) return;
+    const out = document.getElementById("redispatch-out");
+    const b = root.querySelector("button");
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      out.textContent = "Working…";
+      fetch(root.getAttribute("data-api"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ table: root.getAttribute("data-table"), id: Number(root.getAttribute("data-id")) }),
+      })
+        .then(function (res) {
+          return res.json().then(
+            function (j) { return { ok: res.ok, status: res.status, body: j }; },
+            function () { return { ok: false, status: res.status, body: {} }; }
+          );
+        })
+        .then(function (r) {
+          if (r.ok) {
+            out.textContent = r.body.dispatched ? "Dispatched. Reloading…" : "Dispatch failed, try again.";
+            if (r.body.dispatched) setTimeout(function () { location.reload(); }, 1500);
+            else b.disabled = false;
+            return;
+          }
+          out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed");
+          b.disabled = false;
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          b.disabled = false;
+        });
+    });
+  })();
+</script>

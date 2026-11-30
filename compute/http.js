@@ -6,6 +6,74 @@ import { createBrotliCompress, createGzip, constants as zlib } from "node:zlib";
 
 export const CORS_ORIGIN = "*";
 
+/**
+ * True for the admin console (/awesome/*) and its API (/api/awesome/*). Matched
+ * on the lower-cased, percent-decoded path so odd spellings are caught too;
+ * anything undecodable counts as admin (fail closed).
+ */
+export function isAdminPath(pathname) {
+  let p = String(pathname ?? "");
+  try {
+    p = decodeURIComponent(p);
+  } catch {
+    return true;
+  }
+  p = p.toLowerCase().replace(/\\/g, "/");
+  const out = [];
+  for (const seg of p.split("/")) {
+    if (seg === "..") out.pop();
+    else if (seg !== "" && seg !== ".") out.push(seg);
+  }
+  p = `/${out.join("/")}`;
+  return /^\/(api\/)?awesome(\/|$)/.test(p);
+}
+
+/**
+ * The public endpoint the browser extension calls cross-origin. Its route answers CORS itself
+ * (the extension origin from EXTENSION_ORIGINS, exactly, with `Vary: Origin`; nothing for any
+ * other origin), so this server must neither add the `*` wildcard to it nor 405 its preflight.
+ */
+export const GRADUATION_API = "/api/graduation-requests";
+
+/**
+ * True when `pathname` is, under any spelling a router might fold to it (case, percent
+ * encoding, dot segments, repeated or trailing slashes), the graduation endpoint. Deliberately
+ * wider than the route match: a path that merely MIGHT reach the route gets no wildcard.
+ */
+export function isRouteOwnedCors(pathname) {
+  let p = String(pathname ?? "");
+  try {
+    p = decodeURIComponent(p);
+  } catch {
+    return false; // undecodable: Astro will not route it either
+  }
+  p = p.toLowerCase().replace(/\\/g, "/");
+  const out = [];
+  for (const seg of p.split("/")) {
+    if (seg === "..") out.pop();
+    else if (seg !== "" && seg !== ".") out.push(seg);
+  }
+  return `/${out.join("/")}` === GRADUATION_API;
+}
+
+/**
+ * Which non-GET/HEAD requests go to the Astro handler (everything else gets a 405):
+ * POST under /api/*, and the CORS preflight (OPTIONS) for the graduation endpoint only,
+ * spelled exactly (optionally with one trailing slash).
+ */
+export function isRoutedToHandler(method, pathname) {
+  if (method === "POST") return pathname.startsWith("/api/");
+  if (method === "OPTIONS") return pathname === GRADUATION_API || pathname === `${GRADUATION_API}/`;
+  return false;
+}
+
+/** Response headers for CORS: the wildcard everywhere except the admin console and route-owned CORS. */
+export function corsHeadersFor(target) {
+  const pathname = requestPathname(target);
+  if (pathname === null || isAdminPath(pathname) || isRouteOwnedCors(pathname)) return {};
+  return { "Access-Control-Allow-Origin": CORS_ORIGIN };
+}
+
 export const CACHE_IMMUTABLE = "public, max-age=31536000, immutable";
 export const CACHE_HTML = "public, max-age=300";
 export const CACHE_OTHER = "public, max-age=3600";
@@ -119,9 +187,10 @@ function forEnv(value, preview) {
  * src/lib/db-guard.ts (passed in, so this file keeps plain `node:` imports).
  * A missing URL counts as a local one: refused for production and preview.
  */
-export function dbEnvProblem(env, assert) {
+export function dbEnvProblem(env, assert, assertAdmin) {
   try {
     assert(env.TURSO_DATABASE_URL ?? "", env.DATA_ENV, env.TURSO_ORG);
+    assertAdmin(env.ADMIN_AUTH_MODE, env.DATA_ENV, env.ADMIN_SITE_ORIGIN);
     return null;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
@@ -231,7 +300,7 @@ function setHeaders(res, headers) {
  *
  * At the moment the handler commits its status and headers (writeHead, or the
  * first write/end), this:
- * - adds `Access-Control-Allow-Origin: *` and the SSR Cache-Control default
+ * - adds `Access-Control-Allow-Origin: *` (not on admin paths, where it is removed) and the SSR Cache-Control default
  *   (`private` instead of `public` when `preview`; `no-store` for a 404);
  * - compresses text bodies as a stream (brotli or gzip from `encoding`), so a
  *   1.5 MB page is never held in memory in full and bytes go out as Astro
@@ -260,7 +329,7 @@ export function wrapDynamicResponse(req, res, { encoding, onServerError, preview
       const { contentType, body } = errorBody(status, req.headers.accept);
       for (const name of res.getHeaderNames()) res.removeHeader(name);
       const headers = {
-        "Access-Control-Allow-Origin": CORS_ORIGIN,
+        ...corsHeadersFor(req.url),
         "Cache-Control": "no-store",
         "Content-Type": contentType,
         "Content-Length": String(Buffer.byteLength(body)),
@@ -271,7 +340,15 @@ export function wrapDynamicResponse(req, res, { encoding, onServerError, preview
       return;
     }
 
-    if (!res.hasHeader("access-control-allow-origin")) {
+    const cors = corsHeadersFor(req.url);
+    if (!("Access-Control-Allow-Origin" in cors)) {
+      // Admin console: never a cross-origin readable response, whatever the handler set.
+      // Route-owned CORS (the extension API): the route's own header stays, no wildcard added.
+      const pathname = requestPathname(req.url);
+      if (pathname === null || !isRouteOwnedCors(pathname) || isAdminPath(pathname)) {
+        res.removeHeader("access-control-allow-origin");
+      }
+    } else if (!res.hasHeader("access-control-allow-origin")) {
       res.setHeader("Access-Control-Allow-Origin", CORS_ORIGIN);
     }
     const contentType = String(res.getHeader("content-type") ?? "");

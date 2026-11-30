@@ -1,0 +1,71 @@
+name: Evaluate Graduation
+
+# Evaluation is keyed by database id. The server (site form, browser extension API, admin
+# Re-evaluate), the issue bridge and the sweep dispatch `evaluate-graduation` with
+# `{ id, target, db? }`. The job moves the request queued -> evaluating -> evaluated /
+# duplicate / failed. It never writes README.md, never touches `clouds` and never sends
+# `data-changed`; a maintainer approves or rejects in the admin console.
+#
+# repository_dispatch always runs the workflow from the default branch, so a preview
+# dispatch evaluates with main's code against the preview database.
+
+on:
+  repository_dispatch:
+    types: [evaluate-graduation]
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Graduation request id to evaluate (production database)
+        required: true
+        type: string
+
+# One evaluation per request at a time; a re-dispatch waits for the running job (the
+# compare-and-set in the job makes the second run a no-op).
+concurrency:
+  group: evaluate-graduation-${{ github.event.client_payload.target || 'production' }}-${{ github.event.client_payload.db || 'prod' }}-grad-${{ github.event.client_payload.id || inputs.id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Manual runs (no client_payload) always target production.
+      - name: Resolve database
+        uses: ./.github/actions/resolve-db
+        with:
+          target: ${{ github.event_name == 'workflow_dispatch' && 'production' || github.event.client_payload.target }}
+          db: ${{ github.event.client_payload.db }}
+          turso-org: ${{ vars.TURSO_ORG }}
+          prod-url: ${{ secrets.TURSO_DATABASE_URL }}
+          prod-token: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          turso-api-token: ${{ secrets.TURSO_API_TOKEN }}
+
+      - name: Evaluate
+        env:
+          # Untrusted: read only through the environment; argparse parses it as an integer.
+          GRADUATION_ID: ${{ github.event.client_payload.id || inputs.id }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+        run: |
+          set -euo pipefail
+          [ -n "$GRADUATION_ID" ] || { echo "::error::dispatch carried no id"; exit 1; }
+          python scripts/evaluate_graduation.py --id "$GRADUATION_ID"

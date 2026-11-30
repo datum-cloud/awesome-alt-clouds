@@ -523,3 +523,21 @@ def test_main_dry_run_ignores_data_env(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert code == 0, out
     assert out.strip() == "clouds=9 profiles=9 watchlist=2"
+
+
+def test_parse_evaluation_extracts_failed_criteria():
+    url = "https://acme.example/"
+    comment = {
+        "body": (
+            "## Evaluation Results\n\n### Acme Cloud\n\n"
+            f"**URL:** {url}\n**Score:** 1/3\n**Category:** Infrastructure Clouds\n\n"
+            "| Criterion | Result |\n|---|---|\n"
+            "| Transparent Public Pricing | :x: |\n"
+            "| Usage-based Self-Service | :white_check_mark: |\n"
+            "| Production Indicators | :x: |\n"
+        )
+    }
+    data = imp.parse_evaluation([comment])
+    assert data["url"] == url
+    assert data["score"] == "1"
+    assert data["failed"] == ["Transparent Public Pricing", "Production Indicators"]

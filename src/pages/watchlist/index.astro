@@ -1,8 +1,11 @@
 ---
+export const prerender = false;
+
 import Base from "../../layouts/Base.astro";
 import { getWatchlist } from "../../lib/data/watchlist";
 import { faviconUrl } from "../../lib/watchlist";
 import { absoluteUrl } from "../../lib/site-urls";
+import WatchlistEvidenceForm from "../../components/WatchlistEvidenceForm.astro";
 
 const watchlist = await getWatchlist();
 const watchlistCanonical = `${absoluteUrl("watchlist")}/`;
@@ -123,13 +126,23 @@ const entryLabel = entryCount === 1 ? "candidate" : "candidates";
                       <span class="font-mono text-xs text-warm-stone">
                         Added {entry.dateAdded} · Reviewed {entry.lastReviewed}
                       </span>
-                      <a
-                        href={entry.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="text-sm font-medium text-bright-tangerine hover:underline inline-flex items-center gap-1.5 transition-all no-underline">
-                        Visit →
-                      </a>
+                      <span class="flex items-center gap-4">
+                        <button
+                          type="button"
+                          data-evidence-open
+                          data-id={entry.id}
+                          data-name={entry.name}
+                          class="text-sm font-medium text-rich-earth underline underline-offset-4 hover:text-bright-tangerine">
+                          Submit evidence
+                        </button>
+                        <a
+                          href={entry.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="text-sm font-medium text-bright-tangerine hover:underline inline-flex items-center gap-1.5 transition-all no-underline">
+                          Visit →
+                        </a>
+                      </span>
                     </footer>
                   </article>
                 );
@@ -152,8 +165,8 @@ const entryLabel = entryCount === 1 ? "candidate" : "candidates";
             <div class="bg-white border border-clay-beige rounded-xl p-4">
               <h3 class="text-sm font-semibold text-rich-earth mb-2">Getting promoted</h3>
               <p class="text-sm text-warm-stone leading-relaxed">
-                Score 2/3 or higher on a fresh evaluation. Re-submit or comment on the original
-                issue with evidence that the missing criteria are now met.
+                Score 2/3 or higher on a fresh evaluation. Use "Submit evidence" on a candidate to
+                show that its missing criteria are now met; a maintainer reviews it.
               </p>
             </div>
             <div class="bg-white border border-clay-beige rounded-xl p-4">
@@ -174,4 +187,5 @@ const entryLabel = entryCount === 1 ? "candidate" : "candidates";
         </section>
       </div>
   </div>
+  {entryCount > 0 && <WatchlistEvidenceForm />}
 </Base>

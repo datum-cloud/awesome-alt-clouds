@@ -1,0 +1,226 @@
+---
+export const prerender = false;
+
+import AdminShell from "../../../components/admin/AdminShell.astro";
+import RedispatchButton from "../../../components/admin/RedispatchButton.astro";
+import { asset } from "../../../lib/assets";
+import { getGraduationDetail, parseId } from "../../../lib/admin/queries";
+import { parseCriteria } from "../../../lib/intake/criteria";
+import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
+import { CATEGORIES } from "../../../lib/taxonomy";
+
+const id = parseId(Astro.params.id);
+const g = id === null ? null : await getGraduationDetail(id);
+if (!g) {
+  return new Response("Not Found\n", {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+const crit = parseCriteria(g.criteria);
+const canDecide = g.status === "evaluated";
+const canApprove = canDecide && (g.score === 2 || g.score === 3) && g.cloudUnverified;
+const canReevaluate = g.status === "evaluated" || g.status === "failed";
+const reportHtml = g.reportMd ? renderProfileMarkdown(g.reportMd) : null;
+const initialCategory = g.targetCategory ?? g.cloudCategory ?? "";
+const suggestedTags = Array.isArray(g.suggested.tags) ? g.suggested.tags.map(String).join(", ") : "";
+const button =
+  "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
+const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm";
+---
+
+<AdminShell title={`Graduation request #${g.id}`} active="graduations">
+  <section class="mb-6 border-2 border-midnight bg-white p-4 text-sm">
+    <p class="break-all text-base font-semibold">{g.cloudName ?? "(cloud removed)"}</p>
+    {
+      g.cloudUrl && (
+        <p class="break-all">
+          {safeHttpUrl(g.cloudUrl) ? (
+            <a class="underline" href={g.cloudUrl} rel="noopener nofollow">{g.cloudUrl}</a>
+          ) : (
+            g.cloudUrl
+          )}
+        </p>
+      )
+    }
+    <p class="mt-2">
+      Currently {g.cloudUnverified ? "Emerging & Unverified" : "verified"}
+      {g.cloudCategory && <span> in {g.cloudCategory}</span>}
+    </p>
+    <p class="mt-2">
+      <span class="inline-block bg-mint px-2.5 py-1 text-xs font-semibold uppercase">{g.status}</span>
+      {g.score !== null && <span class="ml-2">Score {g.score}/3</span>}
+      <span class="ml-2 text-midnight/70">via {g.source}</span>
+      {g.statusChangedAt && <span class="ml-2 text-midnight/70">since {g.statusChangedAt}</span>}
+    </p>
+    {g.lastError && <p class="mt-2">Last error: <span class="break-words">{g.lastError}</span></p>}
+    {g.rejectReason && <p class="mt-2">Reject reason: <span class="break-words">{g.rejectReason}</span></p>}
+  </section>
+  <RedispatchButton table="graduation_requests" id={g.id} status={g.status} statusChangedAt={g.statusChangedAt} />
+
+  {
+    (g.reason || g.evidence) && (
+      <section class="mb-6 border-2 border-midnight bg-white p-4 text-sm">
+        <h2 class="mb-2 text-lg font-extrabold">What the requester said</h2>
+        {g.reason && <p class="whitespace-pre-wrap break-words">{g.reason}</p>}
+        {
+          g.evidence && (
+            <p class="mt-2 break-all">
+              Evidence:{" "}
+              {safeHttpUrl(g.evidence) ? (
+                <a class="underline" href={g.evidence} rel="noopener nofollow">{g.evidence}</a>
+              ) : (
+                g.evidence
+              )}
+            </p>
+          )
+        }
+      </section>
+    )
+  }
+
+  {
+    crit.length > 0 && (
+      <section class="mb-6">
+        <h2 class="mb-2 text-lg font-extrabold">Criteria</h2>
+        <ul class="space-y-1 text-sm">
+          {crit.map((c) => (
+            <li>
+              <span aria-hidden="true">{c.passed === true ? "✓" : c.passed === false ? "✗" : "?"}</span>{" "}
+              <span class="font-medium">{c.name}</span>
+              {c.evidence &&
+                (safeHttpUrl(c.evidence) ? (
+                  <>
+                    {" "}
+                    <a class="break-all underline" href={c.evidence} rel="noopener nofollow">{c.evidence}</a>
+                  </>
+                ) : (
+                  <span class="text-midnight/70"> {c.evidence}</span>
+                ))}
+            </li>
+          ))}
+        </ul>
+        {suggestedTags && <p class="mt-2 text-sm">Suggested tags: {suggestedTags}</p>}
+      </section>
+    )
+  }
+
+  {
+    reportHtml && (
+      <section class="mb-6">
+        <h2 class="mb-2 text-lg font-extrabold">Evaluation report</h2>
+        <div class="prose-content border-2 border-midnight bg-white p-4 text-sm" set:html={reportHtml} />
+      </section>
+    )
+  }
+
+  <section id="actions" data-api={asset(`api/awesome/graduations/${g.id}`)} class="mb-6">
+    <h2 class="mb-2 text-lg font-extrabold">Decide</h2>
+    {!canDecide && !canReevaluate && <p class="text-sm">No actions: this request is {g.status}.</p>}
+    {
+      canDecide && (
+        <div class="grid gap-3 border-2 border-midnight bg-white p-4 text-sm sm:grid-cols-2">
+          <label>Category it will be listed under
+            <select id="f-category" class={field}>
+              {CATEGORIES.map((c) => <option value={c} selected={initialCategory === c}>{c}</option>)}
+            </select>
+          </label>
+          <div class="self-end">
+            <button type="button" class={button} data-action="approve" disabled={!canApprove}>
+              Approve and remove the badge
+            </button>
+            {
+              !canApprove && (
+                <p class="mt-1 text-xs">Needs a score of 2 or 3 and a still-unverified listing.</p>
+              )
+            }
+          </div>
+        </div>
+      )
+    }
+    {
+      canDecide && (
+        <div class="mt-4 grid gap-3 border-2 border-midnight bg-white p-4 text-sm">
+          <label>Reject reason (shown to the requester)
+            <textarea id="f-reason" class={field} rows="2" maxlength="1000"></textarea>
+          </label>
+          <div>
+            <button type="button" class={button} data-action="reject">Reject</button>
+          </div>
+        </div>
+      )
+    }
+    <div class="mt-4 flex flex-wrap gap-3">
+      {canReevaluate && <button type="button" class={button} data-action="reevaluate">Re-evaluate</button>}
+    </div>
+    <p id="result" class="mt-4 text-sm font-semibold" role="status" aria-live="polite"></p>
+  </section>
+</AdminShell>
+
+<script is:inline>
+  (function () {
+    const root = document.getElementById("actions");
+    if (!root) return;
+    const api = root.getAttribute("data-api");
+    const out = document.getElementById("result");
+    const buttons = root.querySelectorAll("button[data-action]");
+    const initiallyDisabled = new Set();
+    buttons.forEach(function (b) {
+      if (b.disabled) initiallyDisabled.add(b);
+    });
+    function el(n) {
+      return document.getElementById("f-" + n);
+    }
+    function enable() {
+      buttons.forEach(function (b) {
+        b.disabled = initiallyDisabled.has(b);
+      });
+    }
+    function send(action) {
+      const body = { action: action };
+      if (action === "approve") body.category = el("category").value;
+      if (action === "reject") body.reason = el("reason").value;
+      out.textContent = "Working…";
+      buttons.forEach(function (b) {
+        b.disabled = true;
+      });
+      fetch(api, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+        .then(function (res) {
+          return res.json().then(
+            function (j) {
+              return { ok: res.ok, status: res.status, body: j };
+            },
+            function () {
+              return { ok: false, status: res.status, body: {} };
+            }
+          );
+        })
+        .then(function (r) {
+          if (r.ok) {
+            out.textContent = "Done: now " + String(r.body.status) + (r.body.dispatched === false ? " (dispatch failed; the sweep will retry)" : "") + ". Reloading…";
+            setTimeout(function () {
+              location.reload();
+            }, 800);
+            return;
+          }
+          out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed") + (r.body.field ? " [" + r.body.field + "]" : "");
+          enable();
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          enable();
+        });
+    }
+    buttons.forEach(function (b) {
+      b.addEventListener("click", function () {
+        send(b.getAttribute("data-action"));
+      });
+    });
+  })();
+</script>

@@ -1,0 +1,202 @@
+---
+export const prerender = false;
+
+import Base from "../../layouts/Base.astro";
+import { asset } from "../../lib/assets";
+import { getDb } from "../../lib/db";
+import { absoluteUrl } from "../../lib/site-urls";
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
+const slug = Astro.params.slug ?? "";
+let cloud: { name: string; url: string; category: string } | null = null;
+if (SLUG.test(slug)) {
+  // Read fresh (not through the clouds cache): a cloud that just graduated must stop showing the form.
+  const db = await getDb();
+  const { rows } = await db.execute({
+    sql: "SELECT name, url, category FROM clouds WHERE slug = ? AND unverified = 1",
+    args: [slug],
+  });
+  if (rows.length) {
+    cloud = {
+      name: String(rows[0].name),
+      url: String(rows[0].url),
+      category: String(rows[0].category),
+    };
+  }
+}
+// Unknown cloud or one that is not Emerging & Unverified: the site's 404 page (empty-body 404).
+if (!cloud) return new Response(null, { status: 404 });
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+
+// Runtime env, read per request (never baked into the build).
+const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY ?? "";
+const apiUrl = asset("api/graduation-requests");
+const statusBase = asset("graduate/status/");
+const backUrl = asset(`${slug}/`);
+const canonical = `${absoluteUrl(`graduate/${slug}`)}/`;
+const field =
+  "w-full px-4 py-3.5 border-2 border-clay-beige rounded-xl text-base bg-cream text-charcoal focus:border-soft-sage focus:outline-none focus:ring-2 focus:ring-soft-sage/15 transition-all placeholder:text-warm-stone/60";
+---
+
+<Base
+  title={`Request a re-check: ${cloud.name}`}
+  description="Ask us to re-evaluate an Emerging & Unverified listing."
+  canonical={canonical}
+  nav="list"
+  noindex
+  showCompareTray={false}
+>
+  <div class="legacy-page flex items-center justify-center bg-paper text-midnight">
+    <div class="container relative bg-white border-2 border-midnight max-w-xl w-full p-10 max-md:p-5">
+      <a href={backUrl} class="text-warm-stone hover:text-rich-earth text-sm mb-5 inline-block no-underline">
+        &larr; Back to {cloud.name}
+      </a>
+      <h1 class="font-serif text-3xl font-semibold text-rich-earth mb-2 tracking-tight">
+        Request a re-check
+      </h1>
+      <p class="text-warm-stone leading-relaxed mb-6">
+        <strong>{cloud.name}</strong> is listed as Emerging &amp; Unverified. If it now has transparent
+        pricing, self-service signup or a public SLA / status page, tell us why and our bot will
+        re-evaluate it against the 3 criteria. You get a private status link; a maintainer makes the
+        final call.
+      </p>
+
+      <form id="graduation-form" data-api={apiUrl} data-status-base={statusBase} data-slug={slug}>
+        <div class="mb-6">
+          <label for="reason" class="block text-rich-earth font-medium mb-2 text-sm">
+            What changed? (optional)
+          </label>
+          <textarea
+            id="reason"
+            name="reason"
+            maxlength="1000"
+            rows="4"
+            placeholder="e.g. They published usage-based pricing and opened self-service signup."
+            class:list={[field, "min-h-[100px] resize-y"]}></textarea>
+        </div>
+        <div class="mb-6">
+          <label for="evidence" class="block text-rich-earth font-medium mb-2 text-sm">
+            Link to evidence (optional)
+          </label>
+          <input
+            id="evidence"
+            name="evidence"
+            type="url"
+            maxlength="2048"
+            placeholder="https://example.com/pricing"
+            class={field}
+          />
+        </div>
+
+        <!-- Honeypot -->
+        <div
+          class="pointer-events-none absolute top-0 left-0 z-[-1] h-0 w-0 overflow-hidden opacity-0"
+          aria-hidden="true"
+        >
+          <label for="website">Website</label>
+          <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
+        </div>
+        {
+          turnstileSiteKey ? (
+            <div class="cf-turnstile mb-6" data-sitekey={turnstileSiteKey} data-theme="light" />
+          ) : (
+            <p class="mb-6 text-sm text-warm-stone">
+              Requests are temporarily unavailable. Please try again later.
+            </p>
+          )
+        }
+
+        <div id="form-error" role="alert" class="hidden mb-4 border-2 border-midnight bg-cream p-3 text-sm"></div>
+
+        <button
+          type="submit"
+          id="submit-btn"
+          disabled={!turnstileSiteKey}
+          class="bg-rich-earth hover:bg-charcoal text-cream py-4 px-8 rounded-xl text-base font-semibold w-full transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          Request a re-check
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("graduation-form") as HTMLFormElement | null;
+    const errorBox = document.getElementById("form-error");
+    const button = document.getElementById("submit-btn") as HTMLButtonElement | null;
+    const showError = (message: string) => {
+      if (!errorBox) return;
+      errorBox.textContent = message;
+      errorBox.classList.remove("hidden");
+    };
+    const resetTurnstile = () => {
+      try {
+        (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
+      } catch {
+        // widget not ready
+      }
+    };
+
+    form?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox?.classList.add("hidden");
+      const turnstileToken =
+        form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]')?.value ?? "";
+      if (!turnstileToken) {
+        showError("Please wait for the verification to finish, then try again.");
+        return;
+      }
+      const value = (name: string) =>
+        (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() || undefined;
+      if (button) {
+        button.disabled = true;
+        button.textContent = "Sending…";
+      }
+      try {
+        const res = await fetch(form.dataset.api ?? "", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            slug: form.dataset.slug,
+            reason: value("reason"),
+            evidence: value("evidence"),
+            website: value("website"),
+            turnstileToken,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 201 && typeof data.token === "string") {
+          location.assign(`${form.dataset.statusBase}${encodeURIComponent(data.token)}`);
+          return;
+        }
+        if (res.status === 409) {
+          showError("This listing already has open re-check requests under review. Please check back later.");
+        } else if (res.status === 404) {
+          showError("This listing is no longer flagged Emerging & Unverified.");
+        } else if (res.status === 429) {
+          showError("Too many requests from your network. Please try again in an hour.");
+        } else {
+          showError(
+            typeof data.error === "string" && res.status === 400
+              ? data.error
+              : "Something went wrong. Please try again."
+          );
+        }
+      } catch {
+        showError("Network error. Please try again.");
+      }
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Request a re-check";
+      }
+      resetTurnstile();
+    });
+  </script>
+  {
+    turnstileSiteKey && (
+      <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
+    )
+  }
+</Base>

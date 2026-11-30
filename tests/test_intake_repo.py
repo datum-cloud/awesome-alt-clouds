@@ -48,7 +48,7 @@ def test_migration_0002_maps_decision_to_status(tmp_path, monkeypatch):
             " VALUES (?, ?, ?, 't')",
             (i, f"https://x{i}.example/", d),
         )
-    assert apply_migrations(db, MIGRATIONS) == ["0002_intake"]
+    assert apply_migrations(db, MIGRATIONS) == ["0002_intake", "0003_graduation_eval"]
     got = {
         r["decision"]: r["status"] for r in db.execute("SELECT decision, status FROM submissions")
     }

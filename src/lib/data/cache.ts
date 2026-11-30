@@ -41,6 +41,17 @@ export async function cached<T>(key: string, ttlMs: number, load: () => Promise<
   return run;
 }
 
+/**
+ * Drop one key so the next read reloads. Only this instance: other instances catch up when
+ * their entry's TTL expires (at most CACHE_TTL_MS).
+ */
+export function invalidate(...keys: string[]): void {
+  for (const k of keys) {
+    entries.delete(k);
+    inflight.delete(k);
+  }
+}
+
 /** Forget everything (tests). */
 export function clearCache(): void {
   entries.clear();

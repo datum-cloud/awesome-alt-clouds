@@ -45,7 +45,6 @@ from lib.profiles_repo import (  # noqa: E402
 )
 from lib.submissions_repo import SubmissionRow, record_evaluation  # noqa: E402
 from lib.watchlist_repo import WatchlistRow, upsert_watchlist  # noqa: E402
-from watchlist_add import parse_evaluation  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "db" / "migrations"
@@ -53,6 +52,37 @@ DEFAULT_REPO = "datum-cloud/awesome-alt-clouds"
 GITHUB_API = "https://api.github.com"
 PER_PAGE = 100
 MAX_UNDATED = 0.05
+
+
+def parse_evaluation(comments):
+    for comment in comments:
+        body = comment.get("body", "")
+        if "Evaluation Results" not in body:
+            continue
+
+        name_m = re.search(r"###\s+(.+)", body)
+        url_m = re.search(r"\*\*URL:\*\*\s*(https?://[^\s\n]+)", body)
+        score_m = re.search(r"\*\*Score:\*\*\s*(\d)/3", body)
+        cat_m = re.search(r"\*\*Category:\*\*\s*(.+)", body)
+
+        failed = []
+        for line in body.split("\n"):
+            if ":x:" not in line and "❌" not in line:
+                continue
+            parts = [p.strip() for p in line.split("|") if p.strip()]
+            if len(parts) >= 2 and (":x:" in parts[1] or "❌" in parts[1]):
+                criteria_name = parts[0]
+                if criteria_name and criteria_name.lower() != "status":
+                    failed.append(criteria_name)
+
+        return {
+            "name": name_m.group(1).strip() if name_m else None,
+            "url": url_m.group(1).strip() if url_m else None,
+            "score": score_m.group(1) if score_m else "?",
+            "category": cat_m.group(1).strip() if cat_m else "To be determined",
+            "failed": failed,
+        }
+    return {}
 
 
 def _raise_all(what: str, problems: list[str]) -> None:

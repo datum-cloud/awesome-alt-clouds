@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { getPublishableProfiles } from "../../lib/data/profiles";
 import { findListedDuplicate } from "../../lib/intake/duplicates";
 import { dispatch } from "../../lib/intake/dispatch";
+import { TooLarge, readCappedText } from "../../lib/intake/body";
 import { checkPublicUrl, clientIp, rateLimit, verifyTurnstile } from "../../lib/intake/guard";
 import { createBatch } from "../../lib/intake/repo";
 import { hashIp, newToken } from "../../lib/intake/tokens";
@@ -13,29 +14,6 @@ const MAX_URLS = 10;
 const MAX_NOTES = 2000;
 const BATCHES_PER_HOUR = 5;
 const MAX_BODY_BYTES = 64 * 1024;
-
-class TooLarge extends Error {}
-
-/** Read the body as text, refusing more than MAX_BODY_BYTES (Content-Length or streamed). */
-async function readCappedText(request: Request): Promise<string> {
-  const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) throw new TooLarge();
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw new TooLarge();
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
-}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -52,7 +30,7 @@ const statusUrl = (token: string) => absoluteUrl(`submit/status/${token}`);
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   let body: Record<string, unknown>;
   try {
-    const parsed = JSON.parse(await readCappedText(request));
+    const parsed = JSON.parse(await readCappedText(request, MAX_BODY_BYTES));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return bad("Invalid body");
     body = parsed as Record<string, unknown>;
   } catch (e) {

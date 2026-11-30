@@ -219,3 +219,22 @@ def test_entry_conversion_roundtrip():
         date_added="2026-03-04",
     )
     assert to_entry(row) == entry
+
+
+def test_validate_new_cloud_strict_text_rejects_readme_unsafe_values(tmp_path):
+    from lib.clouds_repo import CloudRow, validate_new_cloud
+    from lib.db import apply_migrations, connect
+    from lib.taxonomy import INFRASTRUCTURE
+
+    db = connect(f"file:{tmp_path}/s.db")
+    apply_migrations(db, os.path.join(os.path.dirname(__file__), "..", "db", "migrations"))
+    row = CloudRow(
+        name="Foo](https://x.example) [Bar",
+        url="https://acme.example/",
+        description="d",
+        score=3,
+        category=INFRASTRUCTURE,
+    )
+    validate_new_cloud(db, row)  # default: legacy data stays importable
+    with pytest.raises(ValueError):
+        validate_new_cloud(db, row, strict_text=True)
