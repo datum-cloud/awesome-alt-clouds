@@ -1,0 +1,74 @@
+name: Approve Submission
+
+# Approval is keyed by database id. The admin console moves a row `evaluated -> approving`
+# (and stores the admin's overrides), then the server dispatches `approve-submission` with
+# `{ id, target, db? }`; the sweep re-dispatches rows stuck in `approving`. The job refuses
+# any row that is not `approving` (an approved row is a no-op), writes the cloud, tags and
+# draft profile with the `approving -> approved` transition in one batch, then dispatches
+# `data-changed` (production only) so sync-readme.yml re-renders README.md / WATCHLIST.md.
+#
+# repository_dispatch always runs the workflow from the default branch, so a preview
+# dispatch approves with main's code against the preview database.
+
+on:
+  repository_dispatch:
+    types: [approve-submission]
+
+# One approval per row at a time; the compare-and-set in the job makes a repeat a no-op.
+concurrency:
+  group: approve-submission-${{ github.event.client_payload.target || 'production' }}-${{ github.event.client_payload.db || 'prod' }}-sub-${{ github.event.client_payload.id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # repository_dispatch sent with GITHUB_TOKEN would not trigger sync-readme.yml, so the
+      # `data-changed` dispatch uses a GitHub App token (same as sweep.yml).
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Resolve database
+        uses: ./.github/actions/resolve-db
+        with:
+          target: ${{ github.event.client_payload.target }}
+          db: ${{ github.event.client_payload.db }}
+          turso-org: ${{ vars.TURSO_ORG }}
+          prod-url: ${{ secrets.TURSO_DATABASE_URL }}
+          prod-token: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          turso-api-token: ${{ secrets.TURSO_API_TOKEN }}
+
+      - name: Approve
+        env:
+          # Untrusted: read only through the environment; argparse parses it as an integer.
+          SUBMISSION_ID: ${{ github.event.client_payload.id }}
+          GITHUB_DISPATCH_TOKEN: ${{ steps.app-token.outputs.token }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUBMISSION_ID" ] || { echo "::error::dispatch carried no id"; exit 1; }
+          python scripts/approve_submission.py --id "$SUBMISSION_ID"

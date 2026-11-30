@@ -1,0 +1,100 @@
+---
+export const prerender = false;
+
+import AdminShell from "../../components/admin/AdminShell.astro";
+import { asset } from "../../lib/assets";
+import { parseId } from "../../lib/admin/queries";
+import { listProfiles } from "../../lib/admin/profiles";
+
+const status = Astro.url.searchParams.get("status") === "reviewed" ? "reviewed" : "draft";
+const page = Math.min(parseId(Astro.url.searchParams.get("page")) ?? 1, 10_000);
+const { items, hasMore } = await listProfiles(status, page);
+const next = status === "draft" ? "reviewed" : "draft";
+const href = (p: number, s: string) =>
+  asset(`awesome/profiles/?status=${s}${p > 1 ? `&page=${p}` : ""}`);
+const button =
+  "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
+---
+
+<AdminShell title="Profiles" active="profiles">
+  <nav class="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
+    {
+      ["draft", "reviewed"].map((s) => (
+        <a
+          href={href(1, s)}
+          class:list={["border-2 border-midnight px-2.5 py-1", status === s && "bg-midnight text-paper"]}
+        >
+          {s}
+        </a>
+      ))
+    }
+  </nav>
+  <p class="mb-3 text-sm">
+    Profile pages are published only when reviewed (previews also show drafts). Changes reach other
+    server instances within a minute.
+  </p>
+  {
+    items.length === 0 ? (
+      <p class="text-sm">No {status} profiles.</p>
+    ) : (
+      <ul id="profiles" data-api={asset("api/awesome/profiles/")} class="grid gap-2">
+        {items.map((p) => (
+          <li class="flex flex-wrap items-center gap-3 border-2 border-midnight bg-white p-3 text-sm">
+            <a class="font-semibold underline underline-offset-4" href={asset(`${p.slug}/`)}>{p.name}</a>
+            <span class="text-midnight/70">{p.slug}</span>
+            <span class="text-midnight/70">updated {p.updatedAt}</span>
+            <button type="button" class={`${button} ml-auto`} data-slug={p.slug} data-to={next}>
+              Mark {next}
+            </button>
+            <span class="w-full text-xs font-semibold" role="status" aria-live="polite" data-out></span>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  <p class="mt-4 flex gap-4 text-sm">
+    {page > 1 && <a class="underline underline-offset-4" href={href(page - 1, status)}>Previous</a>}
+    {hasMore && <a class="underline underline-offset-4" href={href(page + 1, status)}>Next</a>}
+  </p>
+</AdminShell>
+
+<script is:inline>
+  (function () {
+    const list = document.getElementById("profiles");
+    if (!list) return;
+    const api = list.getAttribute("data-api");
+    list.querySelectorAll("button[data-slug]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const li = b.closest("li");
+        const out = li.querySelector("[data-out]");
+        b.disabled = true;
+        out.textContent = "Working…";
+        fetch(api + encodeURIComponent(b.getAttribute("data-slug")), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: b.getAttribute("data-to") }),
+        })
+          .then(function (res) {
+            return res.json().then(
+              function (j) { return { ok: res.ok, status: res.status, body: j }; },
+              function () { return { ok: false, status: res.status, body: {} }; }
+            );
+          })
+          .then(function (r) {
+            if (r.ok) {
+              out.textContent = "Done. Reloading…";
+              setTimeout(function () { location.reload(); }, 600);
+              return;
+            }
+            out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed");
+            b.disabled = false;
+          })
+          .catch(function () {
+            out.textContent = "Network error, try again.";
+            b.disabled = false;
+          });
+      });
+    });
+  })();
+</script>

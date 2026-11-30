@@ -4,6 +4,7 @@ export const prerender = false;
 import Base from "../../../layouts/Base.astro";
 import { asset } from "../../../lib/assets";
 import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
+import { parseCriteria } from "../../../lib/intake/criteria";
 import { getBatchByToken } from "../../../lib/intake/repo";
 import { absoluteUrl } from "../../../lib/site-urls";
 
@@ -16,21 +17,6 @@ const found =
   token && /^[A-Za-z0-9_-]{20,100}$/.test(token) ? await getBatchByToken(token) : null;
 if (!found) {
   Astro.response.status = 404;
-}
-
-type Criterion = { name: string; passed: boolean | null; evidence: string };
-function parseCriteria(raw: unknown): Criterion[] {
-  try {
-    const v = typeof raw === "string" ? JSON.parse(raw) : raw;
-    if (!Array.isArray(v)) return [];
-    return v.map((c) => ({
-      name: String(c?.name ?? ""),
-      passed: typeof c?.passed === "boolean" ? c.passed : null,
-      evidence: String(c?.evidence ?? ""),
-    }));
-  } catch {
-    return [];
-  }
 }
 
 const LABELS: Record<string, string> = {

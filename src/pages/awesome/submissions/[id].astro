@@ -1,0 +1,244 @@
+---
+export const prerender = false;
+
+import AdminShell from "../../../components/admin/AdminShell.astro";
+import RedispatchButton from "../../../components/admin/RedispatchButton.astro";
+import { asset } from "../../../lib/assets";
+import { getSubmissionDetail, parseId } from "../../../lib/admin/queries";
+import { parseCriteria } from "../../../lib/intake/criteria";
+import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
+import { CATEGORIES } from "../../../lib/taxonomy";
+
+const id = parseId(Astro.params.id);
+const s = id === null ? null : await getSubmissionDetail(id);
+if (!s) {
+  return new Response("Not Found\n", {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+const crit = parseCriteria(s.criteria);
+
+// Form values: a saved override, else the evaluator's suggestion, else the stored row.
+const pick = (k: string): unknown => s.overrides[k] ?? s.suggested[k];
+const initial = {
+  name: String(pick("name") ?? s.name ?? ""),
+  description: String(pick("description") ?? ""),
+  category: String(pick("category") ?? s.category ?? ""),
+  tags: ((pick("tags") as unknown[] | undefined) ?? s.tags ?? []).map(String).join(", "),
+  score: String(pick("score") ?? s.score ?? ""),
+  url: String(pick("url") ?? s.url),
+};
+const canDecide = s.status === "evaluated";
+const canReevaluate = s.status === "evaluated" || s.status === "failed";
+const reportHtml = s.reportMd ? renderProfileMarkdown(s.reportMd) : null;
+const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm";
+const button =
+  "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
+---
+
+<AdminShell title={`Submission #${s.id}`} active="submissions">
+  <section class="mb-6 border-2 border-midnight bg-white p-4 text-sm">
+    <p class="break-all text-base font-semibold">{s.name ?? s.url}</p>
+    <p class="break-all">
+      {
+        safeHttpUrl(s.url) ? (
+          <a class="underline" href={s.url} rel="noopener nofollow">{s.url}</a>
+        ) : (
+          s.url
+        )
+      }
+    </p>
+    <p class="mt-2">
+      <span class="inline-block bg-mint px-2.5 py-1 text-xs font-semibold uppercase">{s.status}</span>
+      {s.score !== null && <span class="ml-2">Score {s.score}/3</span>}
+      {s.statusChangedAt && <span class="ml-2 text-midnight/70">since {s.statusChangedAt}</span>}
+    </p>
+    {s.lastError && <p class="mt-2">Last error: <span class="break-words">{s.lastError}</span></p>}
+    {s.rejectReason && <p class="mt-2">Reject reason: <span class="break-words">{s.rejectReason}</span></p>}
+    {s.cloudId !== null && <p class="mt-2">Cloud id: {s.cloudId}</p>}
+  </section>
+  <RedispatchButton table="submissions" id={s.id} status={s.status} statusChangedAt={s.statusChangedAt} />
+
+  {
+    crit.length > 0 && (
+      <section class="mb-6">
+        <h2 class="mb-2 text-lg font-extrabold">Criteria</h2>
+        <ul class="space-y-1 text-sm">
+          {crit.map((c) => (
+            <li>
+              <span aria-hidden="true">{c.passed === true ? "✓" : c.passed === false ? "✗" : "?"}</span>{" "}
+              <span class="font-medium">{c.name}</span>
+              {c.evidence &&
+                (safeHttpUrl(c.evidence) ? (
+                  <>
+                    {" "}
+                    <a class="break-all underline" href={c.evidence} rel="noopener nofollow">{c.evidence}</a>
+                  </>
+                ) : (
+                  <span class="text-midnight/70"> {c.evidence}</span>
+                ))}
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  {
+    reportHtml && (
+      <section class="mb-6">
+        <h2 class="mb-2 text-lg font-extrabold">Evaluation report</h2>
+        <div class="prose-content border-2 border-midnight bg-white p-4 text-sm" set:html={reportHtml} />
+      </section>
+    )
+  }
+
+  <section id="actions" data-api={asset(`api/awesome/submissions/${s.id}`)} class="mb-6">
+    <h2 class="mb-2 text-lg font-extrabold">Decide</h2>
+    {
+      !canDecide && !canReevaluate && (
+        <p class="text-sm">No actions: this submission is {s.status}.</p>
+      )
+    }
+    {
+      canDecide && (
+        <form id="approve-form" class="grid gap-3 border-2 border-midnight bg-white p-4 text-sm sm:grid-cols-2">
+          <p class="sm:col-span-2">
+            Edit anything the evaluator got wrong; only changed fields are saved as overrides.
+          </p>
+          <label>Name
+            <input id="f-name" class={field} value={initial.name} maxlength="100" />
+          </label>
+          <label>URL
+            <input id="f-url" class={field} value={initial.url} maxlength="2048" />
+          </label>
+          <label class="sm:col-span-2">Description
+            <textarea id="f-description" class={field} rows="3" maxlength="300">{initial.description}</textarea>
+          </label>
+          <label>Category
+            <select id="f-category" class={field}>
+              <option value="" selected={initial.category === ""}>Choose…</option>
+              {CATEGORIES.map((c) => <option value={c} selected={initial.category === c}>{c}</option>)}
+            </select>
+          </label>
+          <label>Score
+            <select id="f-score" class={field}>
+              <option value="" selected={initial.score !== "2" && initial.score !== "3"}>Choose…</option>
+              <option value="2" selected={initial.score === "2"}>2 of 3</option>
+              <option value="3" selected={initial.score === "3"}>3 of 3</option>
+            </select>
+          </label>
+          <label class="sm:col-span-2">Tags (comma separated)
+            <input id="f-tags" class={field} value={initial.tags} />
+          </label>
+          <div class="sm:col-span-2">
+            <button type="button" class={button} data-action="approve">Approve</button>
+          </div>
+        </form>
+      )
+    }
+    {
+      canDecide && (
+        <div class="mt-4 grid gap-3 border-2 border-midnight bg-white p-4 text-sm">
+          <label>Reject reason (shown to the submitter)
+            <textarea id="f-reason" class={field} rows="2" maxlength="1000"></textarea>
+          </label>
+          <div>
+            <button type="button" class={button} data-action="reject">Reject</button>
+          </div>
+        </div>
+      )
+    }
+    <div class="mt-4 flex flex-wrap gap-3">
+      {canDecide && s.score === 1 && <button type="button" class={button} data-action="watchlist">Add to watchlist</button>}
+      {canReevaluate && <button type="button" class={button} data-action="reevaluate">Re-evaluate</button>}
+    </div>
+    <p id="result" class="mt-4 text-sm font-semibold" role="status" aria-live="polite"></p>
+  </section>
+</AdminShell>
+
+<script is:inline>
+  (function () {
+    const root = document.getElementById("actions");
+    if (!root) return;
+    const api = root.getAttribute("data-api");
+    const out = document.getElementById("result");
+    const buttons = root.querySelectorAll("button[data-action]");
+    function el(n) {
+      return document.getElementById("f-" + n);
+    }
+    function tags(v) {
+      return v
+        .split(",")
+        .map(function (t) {
+          return t.trim();
+        })
+        .filter(Boolean);
+    }
+    function overrides() {
+      const o = {};
+      ["name", "url", "description", "category"].forEach(function (n) {
+        const e = el(n);
+        if (e && e.value.trim() !== "" && e.value !== e.defaultValue && !(e.tagName === "SELECT" && e.options[e.selectedIndex].defaultSelected)) {
+          o[n] = e.value.trim();
+        }
+      });
+      const sc = el("score");
+      if (sc && sc.value !== "" && !sc.options[sc.selectedIndex].defaultSelected) o.score = Number(sc.value);
+      const t = el("tags");
+      if (t && tags(t.value).join(",") !== tags(t.defaultValue).join(",")) o.tags = tags(t.value);
+      return o;
+    }
+    function send(action) {
+      const body = { action: action };
+      if (action === "approve") body.overrides = overrides();
+      if (action === "reject") body.reason = el("reason").value;
+      out.textContent = "Working…";
+      buttons.forEach(function (b) {
+        b.disabled = true;
+      });
+      fetch(api, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+        .then(function (res) {
+          return res.json().then(
+            function (j) {
+              return { ok: res.ok, status: res.status, body: j };
+            },
+            function () {
+              return { ok: false, status: res.status, body: {} };
+            }
+          );
+        })
+        .then(function (r) {
+          if (r.ok) {
+            out.textContent = "Done: now " + String(r.body.status) + (r.body.dispatched === false ? " (dispatch failed; the sweep will retry)" : "") + ". Reloading…";
+            setTimeout(function () {
+              location.reload();
+            }, 800);
+            return;
+          }
+          out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed") + (r.body.field ? " [" + r.body.field + "]" : "");
+          buttons.forEach(function (b) {
+            b.disabled = false;
+          });
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          buttons.forEach(function (b) {
+            b.disabled = false;
+          });
+        });
+    }
+    buttons.forEach(function (b) {
+      b.addEventListener("click", function () {
+        send(b.getAttribute("data-action"));
+      });
+    });
+  })();
+</script>

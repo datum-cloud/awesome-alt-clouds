@@ -13,7 +13,11 @@ import {
   contentTypeFor,
   dbEnvProblem,
   dynamicCacheControl,
+  corsHeadersFor,
   errorBody,
+  isAdminPath,
+  isRouteOwnedCors,
+  isRoutedToHandler,
   isPreviewEnv,
   pickEncoding,
   requestPathname,
@@ -22,7 +26,7 @@ import {
   staticCandidates,
   wrapDynamicResponse,
 } from "./http.js";
-import { assertDbMatchesEnv } from "../src/lib/db-guard.ts";
+import { assertAdminAuthMode, assertDbMatchesEnv } from "../src/lib/db-guard.ts";
 
 describe("pickEncoding", () => {
   it("prefers br, then gzip, and respects q=0", () => {
@@ -116,10 +120,13 @@ describe("dbEnvProblem (server startup guard)", () => {
           DATA_ENV: "production",
           TURSO_ORG: "datum",
         },
-        assertDbMatchesEnv
+        assertDbMatchesEnv,
+        assertAdminAuthMode
       )
     ).toBeNull();
-    expect(dbEnvProblem({ TURSO_DATABASE_URL: "file:local.db" }, assertDbMatchesEnv)).toBeNull();
+    expect(
+      dbEnvProblem({ TURSO_DATABASE_URL: "file:local.db" }, assertDbMatchesEnv, assertAdminAuthMode)
+    ).toBeNull();
   });
   it("reports a mismatch or a missing URL in production/preview", () => {
     expect(
@@ -129,10 +136,181 @@ describe("dbEnvProblem (server startup guard)", () => {
           DATA_ENV: "production",
           TURSO_ORG: "datum",
         },
-        assertDbMatchesEnv
+        assertDbMatchesEnv,
+        assertAdminAuthMode
       )
     ).toMatch(/DATA_ENV=production/);
-    expect(dbEnvProblem({ DATA_ENV: "preview" }, assertDbMatchesEnv)).toMatch(/DATA_ENV=preview/);
+    expect(dbEnvProblem({ DATA_ENV: "preview" }, assertDbMatchesEnv, assertAdminAuthMode)).toMatch(
+      /DATA_ENV=preview/
+    );
+  });
+});
+
+describe("admin auth startup guard", () => {
+  const ok = {
+    TURSO_DATABASE_URL: "libsql://alt-clouds-pv-x-datum.turso.io",
+    TURSO_ORG: "datum",
+  };
+  it("refuses ADMIN_AUTH_MODE=preview unless DATA_ENV=preview", () => {
+    for (const env of ["production", "", undefined, "local"]) {
+      const problem = dbEnvProblem(
+        { ...ok, DATA_ENV: env, ADMIN_AUTH_MODE: "preview", TURSO_DATABASE_URL: "file:x.db" },
+        () => {},
+        assertAdminAuthMode
+      );
+      expect(problem).toMatch(/ADMIN_AUTH_MODE=preview requires DATA_ENV=preview/);
+    }
+  });
+  it("refuses to start on an invalid ADMIN_SITE_ORIGIN", () => {
+    for (const v of ["localhost:4321", "javascript:x", "ftp://x.example"]) {
+      expect(
+        dbEnvProblem(
+          { ...ok, DATA_ENV: "preview", ADMIN_SITE_ORIGIN: v },
+          () => {},
+          assertAdminAuthMode
+        )
+      ).toMatch(/ADMIN_SITE_ORIGIN/);
+    }
+    expect(
+      dbEnvProblem(
+        { ...ok, DATA_ENV: "preview", ADMIN_SITE_ORIGIN: "https://ok.example" },
+        () => {},
+        assertAdminAuthMode
+      )
+    ).toBeNull();
+  });
+  it("allows it on a preview (any case) and allows oauth mode anywhere", () => {
+    expect(
+      dbEnvProblem(
+        { ...ok, DATA_ENV: "Preview", ADMIN_AUTH_MODE: " PREVIEW " },
+        () => {},
+        assertAdminAuthMode
+      )
+    ).toBeNull();
+    expect(
+      dbEnvProblem({ ...ok, DATA_ENV: "production" }, () => {}, assertAdminAuthMode)
+    ).toBeNull();
+  });
+});
+
+describe("admin paths and CORS", () => {
+  it.each([
+    "/awesome",
+    "/awesome/",
+    "/awesome/login",
+    "/api/awesome/x",
+    "/AWESOME/x",
+    "/awesome%2Flogin",
+    "/%61wesome/x",
+    "//awesome/x",
+    "/foo/../awesome/x",
+    "/api/awesome%2fx",
+    "/%zz",
+  ])("%s is admin", (p) => expect(isAdminPath(p)).toBe(true));
+  it.each(["/", "/clouds.json", "/awesomeness/", "/api/submissions", "/list/awesome"])(
+    "%s is public",
+    (p) => expect(isAdminPath(p)).toBe(false)
+  );
+  it("no wildcard ACAO on admin targets, wildcard elsewhere", () => {
+    expect(corsHeadersFor("/awesome/?x=1")).toEqual({});
+    expect(corsHeadersFor("/api/awesome/logout")).toEqual({});
+    expect(corsHeadersFor("/clouds.json")).toEqual({ "Access-Control-Allow-Origin": "*" });
+  });
+  it("wrapDynamicResponse strips ACAO from admin responses, even an endpoint-set one", async () => {
+    const base = await serve(
+      astroLike(302, { location: "/awesome/login", "access-control-allow-origin": "*" }, [])
+    );
+    const res = await request(base + "/awesome/");
+    expect(res.status).toBe(302);
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+  it("wrapDynamicResponse 5xx page on an admin path has no ACAO", async () => {
+    const base = await serve((_req, res) => {
+      res.statusCode = 500;
+      res.end("x");
+    });
+    const res = await request(base + "/api/awesome/x");
+    expect(res.status).toBe(500);
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+});
+
+describe("route-owned CORS (/api/graduation-requests, for the browser extension)", () => {
+  const G = "/api/graduation-requests";
+  it("matches the endpoint under any spelling a router might fold, and nothing else", () => {
+    for (const p of [
+      G,
+      `${G}/`,
+      "/API/graduation-requests",
+      "/api/graduation%2Drequests",
+      "//api//graduation-requests",
+      "/foo/../api/graduation-requests",
+    ]) {
+      expect(isRouteOwnedCors(p), p).toBe(true);
+    }
+    for (const p of [
+      "/",
+      "/clouds.json",
+      "/api/submissions",
+      `${G}/x`,
+      `${G}x`,
+      "/api/awesome/graduations/1",
+      "/%zz",
+    ]) {
+      expect(isRouteOwnedCors(p), p).toBe(false);
+    }
+  });
+  it("corsHeadersFor adds no wildcard for it, still a wildcard elsewhere", () => {
+    expect(corsHeadersFor(`${G}?x=1`)).toEqual({});
+    expect(corsHeadersFor("/api/submissions")).toEqual({ "Access-Control-Allow-Origin": "*" });
+  });
+  it("isRoutedToHandler keeps the 405 policy: only POST /api/* and OPTIONS for that one path", () => {
+    expect(isRoutedToHandler("POST", "/api/submissions")).toBe(true);
+    expect(isRoutedToHandler("POST", G)).toBe(true);
+    expect(isRoutedToHandler("OPTIONS", G)).toBe(true);
+    expect(isRoutedToHandler("OPTIONS", `${G}/`)).toBe(true);
+    expect(isRoutedToHandler("OPTIONS", "/api/submissions")).toBe(false);
+    expect(isRoutedToHandler("OPTIONS", "/")).toBe(false);
+    expect(isRoutedToHandler("OPTIONS", "/api/awesome/submissions/1")).toBe(false);
+    expect(isRoutedToHandler("OPTIONS", `${G}/x`)).toBe(false);
+    expect(isRoutedToHandler("OPTIONS", "/API/graduation-requests")).toBe(false); // strict
+    expect(isRoutedToHandler("OPTIONS", "/api/graduation%2Drequests")).toBe(false);
+    expect(isRoutedToHandler("OPTIONS", "/foo/../api/graduation-requests")).toBe(false);
+    expect(isRoutedToHandler("PUT", G)).toBe(false);
+    expect(isRoutedToHandler("DELETE", G)).toBe(false);
+    expect(isRoutedToHandler("PATCH", "/api/submissions")).toBe(false);
+    expect(isRoutedToHandler("POST", "/clouds.json")).toBe(false);
+    expect(isRoutedToHandler("GET", "/api/submissions")).toBe(false); // GET goes the static/SSR way
+  });
+  it("wrapDynamicResponse keeps the route's own origin-specific header and adds no wildcard", async () => {
+    const ext = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+    const base = await serve(
+      astroLike(204, { "access-control-allow-origin": ext, vary: "Origin" }, [])
+    );
+    const res = await request(base + G, { method: "OPTIONS" });
+    expect(res.status).toBe(204);
+    expect(res.headers["access-control-allow-origin"]).toBe(ext);
+    expect(res.headers.vary).toBe("Origin");
+  });
+  it("wrapDynamicResponse does not add the wildcard when the route granted nothing", async () => {
+    const base = await serve(astroLike(204, { vary: "Origin" }, []));
+    const res = await request(base + G, { method: "OPTIONS" });
+    expect(res.status).toBe(204);
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+  it("a 5xx replaced page on that path carries no wildcard either", async () => {
+    const base = await serve((_req, res) => {
+      res.statusCode = 500;
+      res.end("x");
+    });
+    const res = await request(base + G, { method: "POST" });
+    expect(res.status).toBe(500);
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+  it("other API paths still get the wildcard when the handler sets none", async () => {
+    const base = await serve(astroLike(200, { "content-type": "application/json" }, ["{}"]));
+    const res = await request(base + "/api/submissions", { method: "POST" });
+    expect(res.headers["access-control-allow-origin"]).toBe("*");
   });
 });
 

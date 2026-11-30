@@ -1,82 +1,70 @@
-name: Graduation Request
+name: Graduation Request (issue bridge)
 
-# Trigger: the Alt Cloud browser extension opens a "[Graduation] <Service>"
-# issue asking the bot to re-check a service currently flagged 🔵
-# Emerging & Unverified and remove that badge (re-filing it if its best-fit
-# category changed) if it now clears the 2/3 bar. This only posts a fresh evaluation comment —
-# the actual change requires a maintainer to comment
-# /approve-graduation (see approve-graduation.yml).
+# BRIDGE for the legacy "[Graduation] <Name>" issues, still opened by older versions of the
+# browser extension. Graduation requests now live in the database (site form and
+# POST /api/graduation-requests); this turns such an issue into a `graduation_requests` row
+# (source=issue-import), dispatches `evaluate-graduation`, comments the status-page URL and
+# closes the issue. Production only: the issue path has no preview.
+#
+# The issue title and body are UNTRUSTED: they are only ever read from the environment by
+# scripts/graduation_bridge.py, which matches the cloud by exact name, validates the text and
+# never echoes issue content back into a comment.
 
 on:
   issues:
     types: [opened]
 
+# One bridge run per issue (a re-delivery waits; the script is idempotent per issue number).
+concurrency:
+  group: graduation-bridge-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+  contents: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  evaluate:
+  bridge:
     if: contains(github.event.issue.title, '[Graduation')
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
-      contents: read
-
+    timeout-minutes: 10
     steps:
+      # The App token comments/closes the issue and sends the repository_dispatch.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
       - name: Checkout
         uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.15'
+          python-version: "3.15"
 
       - name: Install dependencies
-        run: pip install requests beautifulsoup4 anthropic openai
+        run: pip install -r requirements.txt
 
-      - name: Re-evaluate service
+      - name: Resolve database
+        uses: ./.github/actions/resolve-db
+        with:
+          target: production
+          turso-org: ${{ vars.TURSO_ORG }}
+          prod-url: ${{ secrets.TURSO_DATABASE_URL }}
+          prod-token: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+
+      - name: Bridge the issue
         env:
-          ISSUE_BODY: ${{ github.event.issue.body }}
+          # Untrusted: passed through the environment ONLY, never interpolated into `run:`.
           ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
-          DATA_ENV: production
-          TURSO_ORG: ${{ vars.TURSO_ORG }}
-        run: python scripts/evaluate_graduation.py
-
-      - name: Post evaluation results
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const fs = require('fs');
-            const results = fs.readFileSync('graduation_results.md', 'utf8');
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: results
-            });
-
-      - name: Add labels
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const fs = require('fs');
-            const score = parseInt(fs.readFileSync('graduation_score.txt', 'utf8').trim());
-
-            const labels = ['graduation-request'];
-            if (score >= 2) {
-              labels.push('graduation-ready');
-            }
-
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              labels,
-            });
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_DISPATCH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python scripts/graduation_bridge.py

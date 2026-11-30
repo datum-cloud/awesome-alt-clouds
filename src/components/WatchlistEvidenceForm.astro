@@ -1,0 +1,136 @@
+---
+// One shared dialog for every watchlist row: the "Submit evidence" buttons carry data-id /
+// data-name. The page that renders this must be SSR (the Turnstile site key is runtime env).
+import { asset } from "../lib/assets";
+
+const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY ?? "";
+const apiBase = asset("api/watchlist/");
+const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-2 text-sm";
+---
+
+<dialog
+  id="evidence-dialog"
+  data-api-base={apiBase}
+  class="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-xl border border-clay-beige bg-white p-6 text-rich-earth backdrop:bg-black/40"
+>
+  <form id="evidence-form" method="dialog" class="grid gap-4" novalidate>
+    <h2 class="font-serif text-xl font-semibold">
+      Submit evidence for <span id="evidence-name"></span>
+    </h2>
+    <p class="text-sm text-warm-stone">
+      Show that a missing criterion is now met (a public pricing page, self-service signup, a status
+      page). A maintainer reviews every submission.
+    </p>
+    <label class="text-sm font-semibold">
+      What changed? (required)
+      <textarea id="evidence-note" class={field} rows="4" maxlength="1000" required></textarea>
+    </label>
+    <label class="text-sm font-semibold">
+      Link to the evidence (optional)
+      <input id="evidence-url" type="url" class={field} placeholder="https://" maxlength="2048" />
+    </label>
+    <!-- Honeypot: real visitors never see or fill this. -->
+    <div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">
+      <label>Website <input id="evidence-website" type="text" tabindex="-1" autocomplete="off" /></label>
+    </div>
+    {
+      turnstileSiteKey && (
+        <div class="cf-turnstile" data-sitekey={turnstileSiteKey} data-theme="light" />
+      )
+    }
+    <p id="evidence-msg" class="min-h-5 text-sm font-semibold" role="status" aria-live="polite"></p>
+    <div class="flex justify-end gap-3">
+      <button type="button" id="evidence-cancel" class="px-3 py-2 text-sm underline underline-offset-4">
+        Close
+      </button>
+      <button
+        type="submit"
+        id="evidence-send"
+        class="rounded-lg bg-rich-earth px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+        disabled={!turnstileSiteKey}
+      >
+        Send evidence
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
+  const dialog = $<HTMLDialogElement>("evidence-dialog");
+  const form = $<HTMLFormElement>("evidence-form");
+  const msg = $("evidence-msg");
+  let watchlistId = "";
+
+  const say = (text: string) => {
+    if (msg) msg.textContent = text; // textContent only: never markup
+  };
+  const resetTurnstile = () => {
+    try {
+      (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
+    } catch {
+      // widget not ready
+    }
+  };
+
+  document.querySelectorAll<HTMLButtonElement>("[data-evidence-open]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      watchlistId = btn.dataset.id ?? "";
+      const name = $("evidence-name");
+      if (name) name.textContent = btn.dataset.name ?? "";
+      form?.reset();
+      say("");
+      resetTurnstile();
+      if (dialog && typeof dialog.showModal === "function") dialog.showModal();
+    });
+  });
+  $("evidence-cancel")?.addEventListener("click", () => dialog?.close());
+
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const note = ($<HTMLTextAreaElement>("evidence-note")?.value ?? "").trim();
+    const evidenceUrl = ($<HTMLInputElement>("evidence-url")?.value ?? "").trim();
+    const website = $<HTMLInputElement>("evidence-website")?.value ?? "";
+    const turnstileToken =
+      form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]')?.value ?? "";
+    if (!note) return say("Please describe what changed.");
+    if (!turnstileToken) return say("Please wait for the verification to finish, then try again.");
+
+    const send = $<HTMLButtonElement>("evidence-send");
+    if (send) send.disabled = true;
+    say("Sending…");
+    try {
+      const res = await fetch(`${dialog?.dataset.apiBase}${encodeURIComponent(watchlistId)}/evidence`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          note,
+          evidenceUrl: evidenceUrl || undefined,
+          turnstileToken,
+          website: website || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 201) {
+        say("Thank you. A maintainer will review your evidence.");
+        form.reset();
+        if (send) send.disabled = false;
+        resetTurnstile();
+        return;
+      }
+      if (res.status === 429) say("Too many submissions from your network. Try again in an hour.");
+      else if (res.status === 409) say("This candidate already has evidence waiting for review.");
+      else if (res.status === 400 && typeof data.error === "string") say(data.error);
+      else say("Something went wrong. Please try again.");
+    } catch {
+      say("Network error. Please try again.");
+    }
+    if (send) send.disabled = false;
+    resetTurnstile();
+  });
+</script>
+{
+  turnstileSiteKey && (
+    <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
+  )
+}

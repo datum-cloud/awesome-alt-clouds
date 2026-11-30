@@ -38,6 +38,8 @@ const ALLOWED_FIELDS: Record<Table, Set<string>> = {
     "target_category",
     "reject_reason",
     "last_error",
+    "suggested",
+    "evaluated_at",
   ]),
 };
 const JSON_FIELDS = new Set(["criteria", "tags", "suggested", "overrides"]);
@@ -46,10 +48,20 @@ function now(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
+export type Stmt = { sql: string; args: (string | number | null)[] };
+
+/** SQL condition that is true only inside the batch whose CAS won (the audit row with this call's nonce exists). */
+export type Guard = { sql: string; args: [string] };
+
 export interface TransitionOpts {
   actor: string;
   action: string;
   fields?: Record<string, unknown>;
+  /**
+   * Extra statements committed in the SAME batch, after the audit insert. Each must put
+   * `guard.sql` (with `guard.args`) in its WHERE so a lost race writes nothing.
+   */
+  extra?: (guard: Guard) => Stmt[];
 }
 
 export async function transition(
@@ -57,7 +69,7 @@ export async function transition(
   id: number,
   src: string,
   dst: string,
-  { actor, action, fields = {} }: TransitionOpts
+  { actor, action, fields = {}, extra }: TransitionOpts
 ): Promise<boolean> {
   if (!(table in TARGET_TYPE)) throw new Error(`unknown table '${table}'`);
   if (!canTransition(src, dst)) throw new Error(`illegal transition '${src}' -> '${dst}'`);
@@ -75,6 +87,10 @@ export async function transition(
   // Same spacing as Python's json.dumps so py and TS rows are indistinguishable.
   const payload = `{"from": ${JSON.stringify(src)}, "to": ${JSON.stringify(dst)}, "nonce": "${nonce}"}`;
   const db = await getDb();
+  const guard: Guard = {
+    sql: "EXISTS (SELECT 1 FROM audit_log WHERE payload = ?)",
+    args: [payload],
+  };
   await db.batch(
     [
       { sql: `UPDATE ${table} SET ${sets.join(", ")} WHERE id = ? AND status = ?`, args },
@@ -84,6 +100,7 @@ export async function transition(
           " SELECT ?, ?, ?, ?, ?, ? WHERE changes() > 0",
         args: [actor, action, TARGET_TYPE[table], id, payload, ts],
       },
+      ...(extra ? extra(guard) : []),
     ],
     "write"
   );
@@ -179,22 +196,49 @@ export async function getBatchByToken(token: string): Promise<{
   };
 }
 
+/** Open graduation requests: still moving through the pipeline (a `failed` one waits for an admin). */
+export const OPEN_GRADUATION_STATUSES = ["queued", "evaluating", "evaluated", "approving"] as const;
+
+/** `createGraduationRequest` refused: the cloud already has `maxOpen` open requests. */
+export class OpenLimitReached extends Error {}
+
+/**
+ * Insert a queued request. With `maxOpen`, the insert itself checks the number of open
+ * requests for the cloud (one statement, so concurrent callers cannot overshoot the cap) and
+ * throws `OpenLimitReached` when it is reached.
+ */
 export async function createGraduationRequest(input: {
   cloudId: number;
   reason: string | null;
   evidence: string | null;
   source: "form" | "extension" | "issue-import";
   ipHash: string | null;
+  maxOpen?: number;
 }): Promise<{ id: number; token: string }> {
   const db = await getDb();
   const token = newToken();
   const ts = now();
+  const marks = OPEN_GRADUATION_STATUSES.map(() => "?").join(", ");
   const res = await db.execute({
     sql:
       "INSERT INTO graduation_requests (cloud_id, token, reason, evidence, source, status, ip_hash," +
-      " created_at, status_changed_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
-    args: [input.cloudId, token, input.reason, input.evidence, input.source, input.ipHash, ts, ts],
+      " created_at, status_changed_at) SELECT ?, ?, ?, ?, ?, 'queued', ?, ?, ?" +
+      ` WHERE (SELECT count(*) FROM graduation_requests WHERE cloud_id = ? AND status IN (${marks})) < ?`,
+    args: [
+      input.cloudId,
+      token,
+      input.reason,
+      input.evidence,
+      input.source,
+      input.ipHash,
+      ts,
+      ts,
+      input.cloudId,
+      ...OPEN_GRADUATION_STATUSES,
+      input.maxOpen ?? Number.MAX_SAFE_INTEGER,
+    ],
   });
+  if (res.rowsAffected === 0) throw new OpenLimitReached();
   return { id: Number(res.lastInsertRowid), token };
 }
 
@@ -204,24 +248,48 @@ export async function getGraduationByToken(
   const db = await getDb();
   const { rows } = await db.execute({
     sql:
-      "SELECT id, cloud_id, token, reason, evidence, source, status, score, criteria, report_md," +
-      " target_category, reject_reason, last_error, created_at, status_changed_at" +
-      " FROM graduation_requests WHERE token = ?",
+      "SELECT g.id AS id, g.cloud_id AS cloud_id, g.token AS token, g.reason AS reason, g.evidence AS evidence," +
+      " g.source AS source, g.status AS status, g.score AS score, g.criteria AS criteria, g.report_md AS report_md," +
+      " g.target_category AS target_category, g.reject_reason AS reject_reason, g.last_error AS last_error," +
+      " g.created_at AS created_at, g.status_changed_at AS status_changed_at," +
+      " c.name AS cloud_name, c.slug AS cloud_slug, c.category AS cloud_category" +
+      " FROM graduation_requests g LEFT JOIN clouds c ON c.id = g.cloud_id WHERE g.token = ?",
     args: [token],
   });
   return rows.length ? ({ ...rows[0] } as unknown as Row & { id: number; status: string }) : null;
 }
 
+/** `addEvidence` refused: the watchlist row already has `maxOpen` unreviewed evidence items. */
+export class OpenEvidenceLimitReached extends Error {}
+
+/**
+ * Insert evidence (status `new`). With `maxOpen` the insert itself counts the row's unreviewed
+ * evidence (one statement, so concurrent callers cannot overshoot) and throws
+ * `OpenEvidenceLimitReached` when the cap is reached.
+ */
 export async function addEvidence(input: {
   watchlistId: number;
   evidenceUrl: string | null;
   note: string;
   ipHash: string | null;
+  maxOpen?: number;
 }): Promise<number> {
   const db = await getDb();
   const res = await db.execute({
-    sql: "INSERT INTO watchlist_evidence (watchlist_id, evidence_url, note, ip_hash, created_at) VALUES (?, ?, ?, ?, ?)",
-    args: [input.watchlistId, input.evidenceUrl, input.note, input.ipHash, now()],
+    sql:
+      "INSERT INTO watchlist_evidence (watchlist_id, evidence_url, note, ip_hash, created_at)" +
+      " SELECT ?, ?, ?, ?, ?" +
+      " WHERE (SELECT count(*) FROM watchlist_evidence WHERE watchlist_id = ? AND status = 'new') < ?",
+    args: [
+      input.watchlistId,
+      input.evidenceUrl,
+      input.note,
+      input.ipHash,
+      now(),
+      input.watchlistId,
+      input.maxOpen ?? Number.MAX_SAFE_INTEGER,
+    ],
   });
+  if (res.rowsAffected === 0) throw new OpenEvidenceLimitReached();
   return Number(res.lastInsertRowid);
 }

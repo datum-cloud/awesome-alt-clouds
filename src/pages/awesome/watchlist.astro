@@ -1,0 +1,114 @@
+---
+export const prerender = false;
+
+import AdminShell from "../../components/admin/AdminShell.astro";
+import { asset } from "../../lib/assets";
+import { QUEUE_LIMIT, loadEvidenceQueue, loadWatchlistRows } from "../../lib/admin/watchlist";
+import { safeHttpUrl } from "../../lib/data/profiles";
+
+const [groups, rows] = await Promise.all([loadEvidenceQueue(), loadWatchlistRows()]);
+const withEvidence = new Set(groups.map((g) => g.id));
+const button =
+  "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
+---
+
+<AdminShell title="Watchlist evidence" active="watchlist">
+  <div id="wl" data-api={asset("api/awesome/watchlist/")}>
+    <h2 class="mb-3 text-lg font-extrabold">Evidence waiting for review</h2>
+    <p class="mb-3 text-sm">
+      Newest first, at most {QUEUE_LIMIT} items. Everything below is visitor input: shown as plain
+      text. Promote queues a submission for the candidate's URL; the candidate leaves the watchlist
+      when that submission is approved.
+    </p>
+    {groups.length === 0 && <p class="text-sm">Nothing to review.</p>}
+    {
+      groups.map((g) => (
+        <section class="mb-4 border-2 border-midnight bg-white p-4 text-sm">
+          <p class="break-all text-base font-semibold">{g.name}</p>
+          <p class="break-all">
+            {safeHttpUrl(g.url) ? <a class="underline" href={g.url} rel="noopener nofollow">{g.url}</a> : g.url}
+          </p>
+          <ul class="mt-3 grid gap-3">
+            {g.items.map((e) => (
+              <li class="border-t-2 border-midnight/30 pt-3">
+                <p class="whitespace-pre-wrap break-words">{e.note}</p>
+                {e.evidenceUrl && (
+                  <p class="mt-1 break-all">
+                    {safeHttpUrl(e.evidenceUrl) ? (
+                      <a class="underline" href={e.evidenceUrl} rel="noopener nofollow">{e.evidenceUrl}</a>
+                    ) : (
+                      e.evidenceUrl
+                    )}
+                  </p>
+                )}
+                <p class="mt-1 text-xs text-midnight/70">{e.createdAt}</p>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" class={button} data-wid={g.id} data-evidence={e.id} data-action="accept">Accept</button>
+                  <button type="button" class={button} data-wid={g.id} data-evidence={e.id} data-action="dismiss">Dismiss</button>
+                  <span class="text-xs font-semibold" role="status" aria-live="polite" data-out></span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+    <h2 class="mb-3 mt-8 text-lg font-extrabold">Promote a candidate</h2>
+    <ul class="grid gap-2">
+      {
+        rows.map((r) => (
+          <li class="flex flex-wrap items-center gap-3 border-2 border-midnight bg-white p-3 text-sm">
+            <span class="font-semibold">{r.name}</span>
+            <span class="break-all text-midnight/70">{r.url}</span>
+            {withEvidence.has(r.id) && <span class="bg-mint px-2 py-0.5 text-xs font-semibold uppercase">evidence</span>}
+            <button type="button" class={`${button} ml-auto`} data-wid={r.id} data-action="promote">Promote</button>
+            <span class="w-full text-xs font-semibold" role="status" aria-live="polite" data-out></span>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</AdminShell>
+
+<script is:inline>
+  (function () {
+    const root = document.getElementById("wl");
+    if (!root) return;
+    const api = root.getAttribute("data-api");
+    root.querySelectorAll("button[data-action]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const holder = b.closest("li");
+        const out = holder.querySelector("[data-out]");
+        const body = { action: b.getAttribute("data-action") };
+        if (b.getAttribute("data-evidence")) body.evidenceId = Number(b.getAttribute("data-evidence"));
+        b.disabled = true;
+        out.textContent = "Working…";
+        fetch(api + encodeURIComponent(b.getAttribute("data-wid")), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
+          .then(function (res) {
+            return res.json().then(
+              function (j) { return { ok: res.ok, status: res.status, body: j }; },
+              function () { return { ok: false, status: res.status, body: {} }; }
+            );
+          })
+          .then(function (r) {
+            if (r.ok) {
+              out.textContent = "Done" + (r.body.dispatched === false ? " (dispatch failed; use Re-dispatch)" : "") + ". Reloading…";
+              setTimeout(function () { location.reload(); }, 800);
+              return;
+            }
+            out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed");
+            b.disabled = false;
+          })
+          .catch(function () {
+            out.textContent = "Network error, try again.";
+            b.disabled = false;
+          });
+      });
+    });
+  })();
+</script>

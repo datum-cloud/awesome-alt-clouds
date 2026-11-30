@@ -8,9 +8,10 @@ export function getWatchlist(): Promise<WatchlistEntry[]> {
   return cached("watchlist", CACHE_TTL_MS, async () => {
     const db = await getDb();
     const { rows } = await db.execute(
-      "SELECT name, url, category, date_added, reason_not_qualifying, criteria_need, last_reviewed FROM watchlist ORDER BY id"
+      "SELECT id, name, url, category, date_added, reason_not_qualifying, criteria_need, last_reviewed FROM watchlist ORDER BY id"
     );
     return rows.map((r) => ({
+      id: Number(r.id),
       name: String(r.name),
       url: String(r.url),
       category: String(r.category),

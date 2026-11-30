@@ -6,16 +6,16 @@ A score of 0/3 means no pricing, no self-service, and no status page — nothing
 
 ## How It Works
 
-**Submitters** — If your service appears here, the "Criteria Needed" column shows exactly what must change before it qualifies. Address those gaps and re-submit (or comment on your original submission issue with evidence of the change).
+**Submitters** — If your service appears here, the "Criteria Needed" column shows exactly what must change before it qualifies. Address those gaps and re-submit (or use **Submit evidence** on [alt-cloud.org/watchlist](https://www.alt-cloud.org/watchlist) to show what changed).
 
-**Community** — If you have evidence that a listed candidate now meets its missing criteria, comment on the original submission issue.
+**Community** — If you have evidence that a listed candidate now meets its missing criteria, use **Submit evidence** on [alt-cloud.org/watchlist](https://www.alt-cloud.org/watchlist).
 
 **Maintainers** — Add entries by commenting `/watchlist` on a submission issue that scored 1/3. The bot will reject the command if the score is 0/3. Review the list quarterly.
 
 ## Promotion Rules
 
 A watchlist entry moves to the main list when:
-1. It scores **2/3 or higher** on a fresh evaluation — open a new submission or comment on the original issue with evidence of the criteria change.
+1. It scores **2/3 or higher** on a fresh evaluation — open a new submission or use **Submit evidence** on [alt-cloud.org/watchlist](https://www.alt-cloud.org/watchlist) with evidence of the criteria change.
 2. A maintainer manually approves it with `/approve` on a submission issue.
 
 ## Removal Rules

@@ -1,0 +1,73 @@
+{
+ "_comment": "README-safe text. Asserted from tests/test_readme_text.py and src/lib/readme-text.test.ts.",
+ "name": {
+  "accepted": [
+   "Acme Cloud",
+   "Fly.io",
+   "Tom & Jerry's Cloud+",
+   "Cloud (EU)",
+   "Über Cloud 雲",
+   "Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ],
+  "rejected": [
+   "",
+   "   ",
+   "Foo](https://phish.example) [Bar",
+   "Foo]",
+   "[Foo",
+   "Foo\nBar",
+   "Foo\tBar",
+   "Foo\u0000",
+   "Foo Bar",
+   "Foo Bar",
+   "<b>Foo</b>",
+   "Foo <!-- x",
+   "Foo -->",
+   "Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ]
+ },
+ "description": {
+  "accepted": [
+   "Provides GPU hosting & storage; it's fast (really) +100% uptime. Ünïcode ok 雲.",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  "rejected": [
+   "",
+   "  ",
+   "Provides hosting. <!-- tags: owns-hardware -->",
+   "Hosting <50ms",
+   "Hosting -->",
+   "See [docs](https://x.example)",
+   "Line one\nline two",
+   "Tab\there",
+   "NUL\u0000",
+   "Sep here",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ]
+ },
+ "url": {
+  "accepted": [
+   "https://acme.example/",
+   "http://acme.example",
+   "https://www.acme.example/path?q=1&x=2",
+   "https://acme.example:443/"
+  ],
+  "rejected": [
+   "",
+   "javascript:alert(1)",
+   "ftp://acme.example/",
+   "https://acme.example/a b",
+   "https://acme.example/\n",
+   "https://acme.example/a)b",
+   "https://acme.example/a(b",
+   "https://acme.example/[x]",
+   "https://acme.example/<x>",
+   "https://user:pw@acme.example/",
+   "http://localhost/",
+   "https://127.0.0.1/",
+   "https://acme.example:8080/",
+   "https://nodot/",
+   "https://acme.example/\u0000"
+  ]
+ }
+}

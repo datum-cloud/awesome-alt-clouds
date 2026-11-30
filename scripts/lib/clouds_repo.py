@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from lib.db import Db
 from lib.entry_format import Entry, invalid_tags
+from lib.readme_text import clean_text, clean_url
 from lib.slugify import RESERVED_SLUGS, slugify
 from lib.taxonomy import CATEGORIES
 
@@ -121,14 +122,22 @@ def validate_new_cloud(
     *,
     claimed_urls: Collection[str] = (),
     claimed_slugs: Collection[str] = (),
+    strict_text: bool = False,
 ) -> str:
     """Check that `row` can be inserted as a new cloud and return its slug.
 
     Raises ValueError naming the reason. `claimed_urls` / `claimed_slugs` are
     values already reserved by other rows of the same pending batch, so a batch
     can be validated as a whole before anything is written.
+
+    `strict_text` additionally requires README-safe name/description/url
+    (`lib.readme_text`); new writers pass it, legacy imports do not.
     """
     _validate_fields(row)
+    if strict_text:
+        clean_text("name", row.name)
+        clean_text("description", row.description)
+        clean_url(row.url)
     slug = row.slug or slugify(row.name)
     if not slug:
         raise ValueError(f"name {row.name!r} produces an empty slug")
@@ -184,14 +193,13 @@ def insert_cloud(db: Db, row: CloudRow) -> int:
     return db.execute("SELECT id FROM clouds WHERE url = ?", [row.url])[0]["id"]
 
 
-def update_cloud(db: Db, row: CloudRow) -> None:
-    """Update a cloud by `row.id`, replacing its tags and bumping updated_at. Slug is kept."""
+def update_cloud_stmts(row: CloudRow) -> list[tuple[str, Sequence]]:
+    """Validated statements that update a cloud by `row.id` (replacing its tags, bumping
+    updated_at). Raises ValueError for invalid values; run them in one `Db.batch`."""
     if row.id is None:
         raise ValueError("update_cloud needs row.id")
     _validate_fields(row)
-    if not db.execute("SELECT 1 AS x FROM clouds WHERE id = ?", [row.id]):
-        raise ValueError(f"no cloud with id {row.id}")
-    stmts: list[tuple[str, list]] = [
+    stmts: list[tuple[str, Sequence]] = [
         (
             "UPDATE clouds SET name = ?, url = ?, description = ?, score = ?, unverified = ?,"
             " category = ?, date_added = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')"
@@ -216,6 +224,14 @@ def update_cloud(db: Db, row: CloudRow) -> None:
                 [row.id, tag, position],
             )
         )
+    return stmts
+
+
+def update_cloud(db: Db, row: CloudRow) -> None:
+    """Update a cloud by `row.id`, replacing its tags and bumping updated_at. Slug is kept."""
+    stmts = update_cloud_stmts(row)
+    if not db.execute("SELECT 1 AS x FROM clouds WHERE id = ?", [row.id]):
+        raise ValueError(f"no cloud with id {row.id}")
     db.batch(stmts)
 
 

@@ -1,0 +1,59 @@
+---
+export const prerender = false;
+
+import AdminShell from "../../components/admin/AdminShell.astro";
+import { asset } from "../../lib/assets";
+import { STATUSES, statusCounts } from "../../lib/admin/queries";
+
+const [counts, gradCounts] = await Promise.all([
+  statusCounts(),
+  statusCounts("graduation_requests"),
+]);
+const attention = ["evaluated", "approving", "failed"];
+---
+
+<AdminShell title="Queue" active="queue">
+  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    {
+      STATUSES.map((s) => (
+        <li>
+          <a
+            href={asset(`awesome/submissions/?status=${s}`)}
+            class:list={[
+              "block border-2 border-midnight bg-white p-4 hover:bg-mint",
+              attention.includes(s) && counts[s] > 0 && "bg-mint/40",
+            ]}
+          >
+            <span class="block text-xs font-semibold uppercase">{s}</span>
+            <span class="block text-3xl font-extrabold">{counts[s]}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+  <p class="mt-6 text-sm">
+    <a class="underline underline-offset-4" href={asset("awesome/submissions/")}>All submissions</a>
+  </p>
+  <h2 class="mb-3 mt-8 text-lg font-extrabold">Graduation requests</h2>
+  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    {
+      STATUSES.map((s) => (
+        <li>
+          <a
+            href={asset(`awesome/graduations/?status=${s}`)}
+            class:list={[
+              "block border-2 border-midnight bg-white p-4 hover:bg-mint",
+              attention.includes(s) && gradCounts[s] > 0 && "bg-mint/40",
+            ]}
+          >
+            <span class="block text-xs font-semibold uppercase">{s}</span>
+            <span class="block text-3xl font-extrabold">{gradCounts[s]}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+  <p class="mt-6 text-sm">
+    <a class="underline underline-offset-4" href={asset("awesome/graduations/")}>All graduation requests</a>
+  </p>
+</AdminShell>

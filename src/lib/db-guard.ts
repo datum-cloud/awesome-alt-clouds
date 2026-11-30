@@ -55,3 +55,46 @@ export function assertDbMatchesEnv(
     );
   }
 }
+
+/**
+ * ADMIN_AUTH_MODE=preview skips GitHub OAuth, so it is only allowed on a preview
+ * (DATA_ENV=preview, case-insensitive). Anything else refuses to start.
+ */
+export function assertAdminAuthMode(
+  mode: string | undefined | null,
+  dataEnv: string | undefined | null,
+  siteOriginOverride?: string | undefined | null
+): void {
+  assertAdminSiteOrigin(siteOriginOverride, dataEnv);
+  if ((mode ?? "").trim().toLowerCase() !== "preview") return;
+  if ((dataEnv ?? "").trim().toLowerCase() !== "preview") {
+    throw new Error("ADMIN_AUTH_MODE=preview requires DATA_ENV=preview");
+  }
+}
+
+/**
+ * Validate an ADMIN_SITE_ORIGIN override. Returns the canonical origin, null when
+ * unset/empty, and throws on anything that is not an http(s) origin (https only
+ * unless DATA_ENV is local/unset). The literal origin "null" is never valid.
+ */
+export function assertAdminSiteOrigin(
+  raw: string | undefined | null,
+  dataEnv: string | undefined | null
+): string | null {
+  const value = (raw ?? "").trim();
+  if (value === "") return null;
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    throw new Error("ADMIN_SITE_ORIGIN is not a valid URL");
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.origin === "null") {
+    throw new Error("ADMIN_SITE_ORIGIN must be an http(s) origin");
+  }
+  const env = (dataEnv ?? "").trim().toLowerCase();
+  if (u.protocol === "http:" && env !== "" && env !== "local") {
+    throw new Error("ADMIN_SITE_ORIGIN must be https unless DATA_ENV is local");
+  }
+  return u.origin;
+}

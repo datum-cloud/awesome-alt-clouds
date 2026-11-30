@@ -1,27 +1,38 @@
 name: Approve Graduation
 
+# Approval is keyed by database id. The admin console moves a request `evaluated -> approving`
+# (and stores the chosen category), then the server dispatches `approve-graduation` with
+# `{ id, target, db? }`; the sweep re-dispatches requests stuck in `approving`. The job refuses
+# any request that is not `approving` (an approved one is a no-op), clears the cloud's
+# Emerging & Unverified flag (refreshing score/tags, moving it to the chosen category) together
+# with the `approving -> approved` transition in one batch, then dispatches `data-changed`
+# (production only) so sync-readme.yml re-renders README.md.
+#
+# repository_dispatch always runs the workflow from the default branch, so a preview
+# dispatch approves with main's code against the preview database.
+
 on:
-  issue_comment:
-    types: [created]
+  repository_dispatch:
+    types: [approve-graduation]
+
+# One approval per request at a time; the compare-and-set in the job makes a repeat a no-op.
+concurrency:
+  group: approve-graduation-${{ github.event.client_payload.target || 'production' }}-${{ github.event.client_payload.db || 'prod' }}-grad-${{ github.event.client_payload.id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   approve:
-    # Only run on issues (not PRs) with graduation-request label when a
-    # maintainer comments /approve-graduation (optionally with a category
-    # override: /approve-graduation Workload Clouds)
-    if: |
-      !github.event.issue.pull_request &&
-      contains(github.event.issue.labels.*.name, 'graduation-request') &&
-      startsWith(github.event.comment.body, '/approve-graduation')
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
-      contents: write # repository_dispatch (data-changed) needs contents: write
-
+    timeout-minutes: 20
     steps:
+      # repository_dispatch sent with GITHUB_TOKEN would not trigger sync-readme.yml, so the
+      # `data-changed` dispatch uses a GitHub App token (same as approve-submission.yml).
       - name: Generate GitHub App token
         id: app-token
         uses: actions/create-github-app-token@v3
@@ -29,165 +40,33 @@ jobs:
           app-id: ${{ secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
-      - name: Check if user is admin/maintainer
-        id: check-permission
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ steps.app-token.outputs.token }}
-          script: |
-            const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              username: context.actor
-            });
-
-            const allowed = ['admin', 'maintain', 'write'].includes(permission.permission);
-            console.log(`User ${context.actor} has ${permission.permission} permission. Allowed: ${allowed}`);
-
-            if (!allowed) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body: `❌ @${context.actor} You don't have permission to approve graduation requests.`
-              });
-              core.setOutput('allowed', 'false');
-            } else {
-              core.setOutput('allowed', 'true');
-            }
-
-      - name: Parse category override
-        if: steps.check-permission.outputs.allowed == 'true'
-        id: parse
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const comment = context.payload.comment.body.trim();
-            const rest = comment.replace(/^\/approve-graduation\s*/i, '').trim();
-            core.setOutput('category_override', rest);
-
       - name: Checkout
-        if: steps.check-permission.outputs.allowed == 'true'
         uses: actions/checkout@v7
 
       - name: Set up Python
-        if: steps.check-permission.outputs.allowed == 'true'
         uses: actions/setup-python@v7
         with:
-          python-version: '3.15'
+          python-version: "3.15"
 
       - name: Install dependencies
-        if: steps.check-permission.outputs.allowed == 'true'
-        run: pip install requests beautifulsoup4 anthropic openai
+        run: pip install -r requirements.txt
 
-      - name: Re-evaluate with admin override
-        if: steps.check-permission.outputs.allowed == 'true'
-        env:
-          ISSUE_BODY: ${{ github.event.issue.body }}
-          ISSUE_TITLE: ${{ github.event.issue.title }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
-          GRADUATION_ADMIN_APPROVED: 'true'
-          GRADUATION_CATEGORY_OVERRIDE: ${{ steps.parse.outputs.category_override }}
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
-          DATA_ENV: production
-          TURSO_ORG: ${{ vars.TURSO_ORG }}
-        run: python scripts/evaluate_graduation.py
-
-      - name: Graduate in the database
-        id: approve
-        if: steps.check-permission.outputs.allowed == 'true'
-        env:
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
-          DATA_ENV: production
-          TURSO_ORG: ${{ vars.TURSO_ORG }}
-        run: |
-          if [ ! -f graduation_data.json ]; then
-            echo "ERROR: No graduation_data.json found — could not locate the entry to graduate"
-            {
-              echo "## Graduation failed"
-              echo
-              echo "Nothing to graduate. The re-evaluation said:"
-              echo
-              cat graduation_results.md 2>/dev/null || echo "(no evaluation output)"
-            } > approval_error.md
-            exit 1
-          fi
-          cat graduation_data.json
-          # Exits 1 (and writes approval_error.md) if the write fails.
-          python scripts/approve_graduation.py
-
-      - name: Report graduation failure
-        if: always() && steps.approve.outcome == 'failure'
-        uses: actions/github-script@v9
+      - name: Resolve database
+        uses: ./.github/actions/resolve-db
         with:
-          github-token: ${{ steps.app-token.outputs.token }}
-          script: |
-            const fs = require('fs');
-            let body = fs.existsSync('approval_error.md')
-              ? fs.readFileSync('approval_error.md', 'utf8')
-              : '## Graduation failed\n\nThe graduation step failed before it could report why. See the workflow run for details.\n';
-            body += `\n[Workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body,
-            });
+          target: ${{ github.event.client_payload.target }}
+          db: ${{ github.event.client_payload.db }}
+          turso-org: ${{ vars.TURSO_ORG }}
+          prod-url: ${{ secrets.TURSO_DATABASE_URL }}
+          prod-token: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          turso-api-token: ${{ secrets.TURSO_API_TOKEN }}
 
-      - name: Trigger README sync
-        if: steps.check-permission.outputs.allowed == 'true'
+      - name: Approve
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GRADUATED_NAME: ${{ steps.approve.outputs.graduated_name }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          # Untrusted: read only through the environment; argparse parses it as an integer.
+          GRADUATION_ID: ${{ github.event.client_payload.id }}
+          GITHUB_DISPATCH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
-            -f event_type=data-changed \
-            -f "client_payload[message]=data: graduate ${GRADUATED_NAME} (#${ISSUE_NUMBER})"
-
-      - name: Update labels and comment
-        if: steps.check-permission.outputs.allowed == 'true'
-        uses: actions/github-script@v9
-        env:
-          GRADUATED_NAME: ${{ steps.approve.outputs.graduated_name }}
-        with:
-          github-token: ${{ steps.app-token.outputs.token }}
-          script: |
-            try {
-              await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                name: 'graduation-ready'
-              });
-            } catch (e) {
-              // Label might not exist
-            }
-
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              labels: ['approved']
-            });
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: `✅ **Approved by @${context.actor}**\n\n${process.env.GRADUATED_NAME} has graduated: the Emerging & Unverified badge is removed. The README will update shortly: the sync bot commits it to \`main\` (see [recent commits](https://github.com/${context.repo.owner}/${context.repo.repo}/commits/main/README.md)).`
-            });
-
-            // Approval no longer produces a PR, so nothing else closes the issue.
-            await github.rest.issues.update({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              state: 'closed',
-              state_reason: 'completed',
-            });
+          set -euo pipefail
+          [ -n "$GRADUATION_ID" ] || { echo "::error::dispatch carried no id"; exit 1; }
+          python scripts/approve_graduation.py --id "$GRADUATION_ID"
