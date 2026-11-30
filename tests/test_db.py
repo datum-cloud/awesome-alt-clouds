@@ -65,7 +65,7 @@ def test_batch_commits_all(tmp_path):
 
 def test_apply_migrations_idempotent(tmp_path):
     db = connect(f"file:{tmp_path}/t.db")
-    assert apply_migrations(db, MIGRATIONS) == ["0001_init"]
+    assert apply_migrations(db, MIGRATIONS) == ["0001_init", "0002_intake"]
     assert apply_migrations(db, MIGRATIONS) == []
     tables = {r["name"] for r in db.execute("select name from sqlite_master where type = 'table'")}
     assert {
@@ -77,7 +77,10 @@ def test_apply_migrations_idempotent(tmp_path):
         "submissions",
         "schema_migrations",
     } <= tables
-    assert db.execute("select version from schema_migrations") == [{"version": "0001_init"}]
+    assert db.execute("select version from schema_migrations") == [
+        {"version": "0001_init"},
+        {"version": "0002_intake"},
+    ]
 
 
 def test_apply_migrations_applies_new_files_in_order(tmp_path):

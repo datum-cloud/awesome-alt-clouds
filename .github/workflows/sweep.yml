@@ -1,0 +1,57 @@
+name: Sweep Intake
+
+# Re-dispatches intake rows that were never picked up: `queued`/`approving` rows older than
+# 10 minutes, and `evaluating` rows older than 30 minutes (crashed job) go back to `queued`.
+# Production only: previews have no cron (the admin console has a Re-dispatch button).
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+# A sweep never needs to queue behind another one.
+concurrency:
+  group: sweep
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      # Always production: no payload, so target is the literal "production".
+      - name: Resolve database
+        uses: ./.github/actions/resolve-db
+        with:
+          target: production
+          turso-org: ${{ vars.TURSO_ORG }}
+          prod-url: ${{ secrets.TURSO_DATABASE_URL }}
+          prod-token: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+
+      - name: Re-dispatch stuck rows
+        env:
+          GITHUB_DISPATCH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python scripts/sweep.py

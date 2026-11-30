@@ -19,7 +19,7 @@ const redirects = Object.fromEntries(
 // `mode: "middleware"` exports a handler that the production server wraps.
 export default defineConfig({
   output: "server",
-  adapter: node({ mode: "middleware" }),
+  adapter: node({ mode: "middleware", bodySizeLimit: 64 * 1024 }),
   site: preview ? siteConfig.previewSite : siteConfig.productionSite,
   base,
   trailingSlash: "ignore",

@@ -1,0 +1,136 @@
+---
+export const prerender = false;
+
+import Base from "../../../layouts/Base.astro";
+import { asset } from "../../../lib/assets";
+import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
+import { getBatchByToken } from "../../../lib/intake/repo";
+import { absoluteUrl } from "../../../lib/site-urls";
+
+const NO_STORE = "private, no-store";
+Astro.response.headers.set("Cache-Control", NO_STORE);
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+
+const { token } = Astro.params;
+const found =
+  token && /^[A-Za-z0-9_-]{20,100}$/.test(token) ? await getBatchByToken(token) : null;
+if (!found) {
+  Astro.response.status = 404;
+}
+
+type Criterion = { name: string; passed: boolean | null; evidence: string };
+function parseCriteria(raw: unknown): Criterion[] {
+  try {
+    const v = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!Array.isArray(v)) return [];
+    return v.map((c) => ({
+      name: String(c?.name ?? ""),
+      passed: typeof c?.passed === "boolean" ? c.passed : null,
+      evidence: String(c?.evidence ?? ""),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+const LABELS: Record<string, string> = {
+  queued: "Queued",
+  evaluating: "Evaluating",
+  evaluated: "Evaluated, awaiting review",
+  approving: "Being added",
+  approved: "Approved",
+  rejected: "Not accepted",
+  duplicate: "Already listed",
+  watchlisted: "On the watchlist",
+  failed: "Evaluation failed, will retry",
+};
+
+const rows = (found?.submissions ?? []).map((s) => ({
+  id: s.id,
+  url: String(s.url),
+  name: s.name ? String(s.name) : null,
+  status: String(s.status),
+  label: LABELS[String(s.status)] ?? String(s.status),
+  score: s.score === null || s.score === undefined ? null : Number(s.score),
+  criteria: parseCriteria(s.criteria),
+  reject_reason: s.reject_reason ? String(s.reject_reason) : null,
+  reportHtml: s.report_md ? renderProfileMarkdown(String(s.report_md)) : null,
+}));
+const pending = rows.some((r) => r.status === "queued" || r.status === "evaluating");
+const canonical = `${absoluteUrl("submit")}/`;
+---
+
+<Base
+  title="Submission status"
+  description="Evaluation status of your submission."
+  canonical={canonical}
+  nav="contribute"
+  noindex
+  showCompareTray={false}
+>
+  {pending && <script is:inline>setTimeout(function(){location.reload()},30000)</script>}
+  <div class="legacy-page bg-paper text-midnight">
+    <div class="container mx-auto w-full max-w-2xl border-2 border-midnight bg-white p-10 max-md:p-5">
+      {
+        !found ? (
+          <>
+            <h1 class="font-serif text-3xl font-semibold text-rich-earth mb-2">Status not found</h1>
+            <p class="text-warm-stone leading-relaxed mb-6">
+              This status link is unknown or has expired. Check that you copied the whole link.
+            </p>
+            <a href={asset("submit/")} class="underline font-medium">Submit a cloud</a>
+          </>
+        ) : (
+          <>
+            <h1 class="font-serif text-3xl font-semibold text-rich-earth mb-2">Submission status</h1>
+            <p class="text-warm-stone leading-relaxed mb-2">
+              Bookmark this page: the link is your receipt. {pending && "It refreshes every 30 seconds while we evaluate."}
+            </p>
+            <ul class="mt-6 space-y-6">
+              {rows.map((r) => (
+                <li class="border-2 border-midnight p-4" data-status={r.status}>
+                  <p class="break-all font-medium">{r.name ?? r.url}</p>
+                  {r.name && <p class="break-all text-sm text-warm-stone">{r.url}</p>}
+                  <p class="mt-2">
+                    <span class="inline-block bg-mint px-2.5 py-1 text-xs font-semibold uppercase">
+                      {r.status}
+                    </span>
+                    <span class="ml-2 text-sm">{r.label}</span>
+                    {r.score !== null && <span class="ml-2 text-sm">Score {r.score}/3</span>}
+                  </p>
+                  {r.criteria.length > 0 && (
+                    <ul class="mt-3 space-y-1 text-sm">
+                      {r.criteria.map((c) => (
+                        <li>
+                          <span aria-hidden="true">{c.passed === true ? "✓" : c.passed === false ? "✗" : "?"}</span>{" "}
+                          <span class="font-medium">{c.name}</span>
+                          {c.evidence &&
+                            (safeHttpUrl(c.evidence) ? (
+                              <>
+                                {" "}
+                                <a href={c.evidence} rel="noopener nofollow" class="break-all underline">
+                                  {c.evidence}
+                                </a>
+                              </>
+                            ) : (
+                              <span class="text-warm-stone"> {c.evidence}</span>
+                            ))}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {r.reject_reason && (
+                    <p class="mt-3 text-sm">
+                      <span class="font-medium">Reason:</span> {r.reject_reason}
+                    </p>
+                  )}
+                  {r.reportHtml && <div class="prose-content mt-3 text-sm" set:html={r.reportHtml} />}
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      }
+    </div>
+  </div>
+</Base>

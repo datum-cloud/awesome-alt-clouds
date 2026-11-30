@@ -1,171 +1,76 @@
 name: Evaluate Submission
 
+# Evaluation is keyed by database id. The server dispatches `evaluate-submission` with
+# `{ batch_id, target, db? }` after queueing rows; the sweep re-dispatches rows that were
+# never picked up. The job moves each row queued -> evaluating -> evaluated / duplicate /
+# failed. It never writes README.md and never sends `data-changed`.
+#
+# repository_dispatch always runs the workflow from the default branch, so a preview
+# dispatch evaluates with main's code against the preview database.
+
 on:
-  issues:
-    types: [opened, labeled]
+  repository_dispatch:
+    types: [evaluate-submission]
+  workflow_dispatch:
+    inputs:
+      batch_id:
+        description: Submission batch id to evaluate (production database)
+        required: true
+        type: string
+
+# One evaluation per batch at a time; a re-dispatch waits for the running job (the
+# compare-and-set in the job makes the second run a no-op for rows already taken).
+concurrency:
+  group: evaluate-submission-${{ github.event.client_payload.target || 'production' }}-${{ github.event.client_payload.db || 'prod' }}-${{ (github.event.client_payload.batch_id && format('batch-{0}', github.event.client_payload.batch_id)) || (github.event.client_payload.submission_id && format('sub-{0}', github.event.client_payload.submission_id)) || format('batch-{0}', inputs.batch_id) }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   evaluate:
-    # Trigger conditions:
-    # 1. 'labeled' with 'submission' — covers issue templates that pre-apply the
-    #    label (GitHub fires a user-context 'labeled' event) and manual additions.
-    # 2. 'opened' without the 'submission' label already present — covers mobile /
-    #    API submissions where the label is absent at creation and is later added
-    #    by the auto-label workflow via GITHUB_TOKEN. GitHub suppresses workflow
-    #    triggers for GITHUB_TOKEN-generated label events, so we catch these on
-    #    'opened' instead. The body-text guard ensures we only act on real
-    #    submission-form issues. Guarding on label absence prevents a double-run
-    #    when an issue template pre-applies the label (that path uses condition 1).
-    if: |
-      (github.event.action == 'labeled' && github.event.label.name == 'submission') ||
-      (github.event.action == 'opened' &&
-       contains(github.event.issue.body, 'automatically created via the submission form') &&
-       !contains(github.event.issue.labels.*.name, 'submission'))
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
-      contents: read
-
     steps:
-      - name: Skip multi-URL submissions (handled by split-submission workflow)
-        id: guard
-        env:
-          ISSUE_BODY: ${{ github.event.issue.body }}
-        run: |
-          count=$(printf '%s' "$ISSUE_BODY" | grep -cP '^\d+\.\s+https?://' || true)
-          if [ "${count:-0}" -gt 1 ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "Multi-URL submission ($count URLs) — skipping; split-submission workflow handles this."
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Checkout
-        if: steps.guard.outputs.skip != 'true'
         uses: actions/checkout@v7
 
       - name: Set up Python
-        if: steps.guard.outputs.skip != 'true'
         uses: actions/setup-python@v7
         with:
           python-version: "3.15"
 
       - name: Install dependencies
-        if: steps.guard.outputs.skip != 'true'
-        run: |
-          pip install requests beautifulsoup4 anthropic openai
+        run: pip install -r requirements.txt
 
-      - name: Check for duplicates
-        id: check_duplicate
-        if: steps.guard.outputs.skip != 'true'
-        env:
-          ISSUE_BODY: ${{ github.event.issue.body }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          ISSUE_TITLE: ${{ github.event.issue.title }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
-          DATA_ENV: production
-          TURSO_ORG: ${{ vars.TURSO_ORG }}
-        run: |
-          python scripts/check_duplicates.py
+      # Manual runs (no client_payload) always target production.
+      - name: Resolve database
+        uses: ./.github/actions/resolve-db
+        with:
+          target: ${{ github.event_name == 'workflow_dispatch' && 'production' || github.event.client_payload.target }}
+          db: ${{ github.event.client_payload.db }}
+          turso-org: ${{ vars.TURSO_ORG }}
+          prod-url: ${{ secrets.TURSO_DATABASE_URL }}
+          prod-token: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          turso-api-token: ${{ secrets.TURSO_API_TOKEN }}
 
-      - name: Extract URL and evaluate
-        id: evaluate
-        if: steps.guard.outputs.skip != 'true' && steps.check_duplicate.outputs.is_duplicate != 'true'
+      - name: Evaluate
         env:
-          ISSUE_BODY: ${{ github.event.issue.body }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          # Untrusted: read only through the environment; argparse parses them as integers.
+          BATCH_ID: ${{ github.event.client_payload.batch_id || inputs.batch_id }}
+          SUBMISSION_ID: ${{ github.event.client_payload.submission_id }}
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
-          DATA_ENV: production
-          TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
-          python scripts/evaluate_submission.py
-
-      - name: Read evaluation outputs
-        id: read_outputs
-        if: steps.guard.outputs.skip != 'true' && steps.check_duplicate.outputs.is_duplicate != 'true'
-        run: |
-          echo "score=$(cat evaluation_score.txt)" >> $GITHUB_OUTPUT
-          if [ -f submission_data.json ]; then
-            echo "has_data=true" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          if [ -n "$BATCH_ID" ]; then
+            python scripts/evaluate_submission.py --batch "$BATCH_ID"
+          elif [ -n "$SUBMISSION_ID" ]; then
+            python scripts/evaluate_submission.py --id "$SUBMISSION_ID"
           else
-            echo "has_data=false" >> $GITHUB_OUTPUT
+            echo "::error::dispatch carried neither batch_id nor submission_id"
+            exit 1
           fi
-
-      - name: Post evaluation results
-        if: steps.guard.outputs.skip != 'true' && steps.check_duplicate.outputs.is_duplicate != 'true'
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const fs = require('fs');
-            const results = fs.readFileSync('evaluation_results.md', 'utf8');
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: results
-            });
-
-      - name: Add result label
-        if: steps.guard.outputs.skip != 'true' && steps.check_duplicate.outputs.is_duplicate != 'true'
-        uses: actions/github-script@v9
-        env:
-          HAS_DATA: ${{ steps.read_outputs.outputs.has_data }}
-        with:
-          script: |
-            const fs = require('fs');
-            const score = parseInt(fs.readFileSync('evaluation_score.txt', 'utf8').trim());
-            const hasData = process.env.HAS_DATA === 'true';
-
-            // Human gate: a passing evaluation never publishes anything by itself.
-            // It only marks the issue so a maintainer can comment /approve.
-            if (score >= 2 && hasData) {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                labels: ['ready-to-approve'],
-              });
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body: `✅ This submission scored ${score}/3.\n\nComment \`/approve\` to publish.`,
-              });
-              return;
-            }
-
-            // Even rejected ones go to needs-review for an admin decision
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              labels: ['needs-review'],
-            });
-
-            if (score < 2) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body: `⚠️ **Admin Review Required**\n\nThis submission scored ${score}/3 and needs manual verification.\n\n**To approve:** Comment \`/approve\` or \`/approve 3\` (to override score)\n**To reject:** Add the \`rejected\` label and close the issue`
-              });
-            }
-
-      - name: Upload submission data as artifact
-        if: steps.guard.outputs.skip != 'true' && steps.check_duplicate.outputs.is_duplicate != 'true' && steps.read_outputs.outputs.has_data == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: submission-data-${{ github.event.issue.number }}
-          path: submission_data.json
-          retention-days: 90
