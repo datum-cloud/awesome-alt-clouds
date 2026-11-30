@@ -439,9 +439,6 @@ class TestBuildComment:
 # main() — integration
 # ---------------------------------------------------------------------------
 
-import tempfile
-
-
 class TestMain:
 
     CLOUDS = [
@@ -454,8 +451,17 @@ class TestMain:
         }
     ]
 
-    def _run_main(self, env, clouds_json_content=None, watchlist_json_content=None, resolve_final_domain=None):
-        """Helper: run main() with patched env and data files.
+    def _run_main(
+        self,
+        env,
+        clouds=None,
+        watchlist=None,
+        resolve_final_domain=None,
+        post_comment=None,
+        add_label=None,
+        close_issue=None,
+    ):
+        """Helper: run main() with patched env and data loaders.
 
         By default `resolve_final_domain` is patched to always return '' (as
         if every live redirect check failed/timed out), so existing tests
@@ -463,40 +469,25 @@ class TestMain:
         network. Pass a callable via `resolve_final_domain` to simulate
         specific redirect outcomes.
         """
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump(clouds_json_content or self.CLOUDS, f)
-            clouds_path = f.name
-
-        watchlist_path = None
-        if watchlist_json_content is not None:
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-                json.dump(watchlist_json_content, f)
-                watchlist_path = f.name
-        else:
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-                json.dump([], f)
-                watchlist_path = f.name
-
         output_lines = []
-
-        def fake_write_output(key, value):
-            output_lines.append(f'{key}={value}')
-
         no_op = MagicMock()
         fake_resolve = resolve_final_domain or (lambda url, timeout=10: '')
+        mocks = {
+            'post_comment': post_comment or no_op,
+            'add_label': add_label or no_op,
+            'close_issue': close_issue or no_op,
+        }
 
-        with patch.dict(os.environ, env, clear=True):
-            with patch.object(cd, '_CLOUDS_JSON_PATH', clouds_path):
-                with patch.object(cd, '_WATCHLIST_JSON_PATH', watchlist_path):
-                    with patch.object(cd, '_write_github_output', side_effect=fake_write_output):
-                        with patch.object(cd, 'post_comment', no_op):
-                            with patch.object(cd, 'add_label', no_op):
-                                with patch.object(cd, 'close_issue', no_op):
-                                    with patch.object(cd, 'resolve_final_domain', side_effect=fake_resolve):
-                                        cd.main()
+        with patch.dict(os.environ, env, clear=True), \
+                patch.object(cd, 'load_clouds', return_value=self.CLOUDS if clouds is None else clouds), \
+                patch.object(cd, 'load_watchlist', return_value=watchlist or []), \
+                patch.object(cd, '_write_github_output', side_effect=lambda k, v: output_lines.append(f'{k}={v}')), \
+                patch.object(cd, 'post_comment', mocks['post_comment']), \
+                patch.object(cd, 'add_label', mocks['add_label']), \
+                patch.object(cd, 'close_issue', mocks['close_issue']), \
+                patch.object(cd, 'resolve_final_domain', side_effect=fake_resolve):
+            cd.main()
 
-        os.unlink(clouds_path)
-        os.unlink(watchlist_path)
         return output_lines, no_op
 
     def test_exact_domain_match_sets_is_duplicate_true(self):
@@ -519,22 +510,7 @@ class TestMain:
             'REPO': 'owner/repo',
         }
         close_mock = MagicMock()
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump(self.CLOUDS, f)
-            clouds_path = f.name
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump([], f)
-            watchlist_path = f.name
-        with patch.dict(os.environ, env, clear=True):
-            with patch.object(cd, '_CLOUDS_JSON_PATH', clouds_path):
-                with patch.object(cd, '_WATCHLIST_JSON_PATH', watchlist_path):
-                    with patch.object(cd, '_write_github_output', MagicMock()):
-                        with patch.object(cd, 'post_comment', MagicMock()):
-                            with patch.object(cd, 'add_label', MagicMock()):
-                                with patch.object(cd, 'close_issue', close_mock):
-                                    cd.main()
-        os.unlink(clouds_path)
-        os.unlink(watchlist_path)
+        self._run_main(env, close_issue=close_mock)
         close_mock.assert_called_once()
 
     def test_no_url_in_body_sets_is_duplicate_false(self):
@@ -568,23 +544,7 @@ class TestMain:
             'REPO': 'owner/repo',
         }
         close_mock = MagicMock()
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump(self.CLOUDS, f)
-            clouds_path = f.name
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump([], f)
-            watchlist_path = f.name
-        with patch.dict(os.environ, env, clear=True):
-            with patch.object(cd, '_CLOUDS_JSON_PATH', clouds_path):
-                with patch.object(cd, '_WATCHLIST_JSON_PATH', watchlist_path):
-                    with patch.object(cd, '_write_github_output', MagicMock()):
-                        with patch.object(cd, 'post_comment', MagicMock()):
-                            with patch.object(cd, 'add_label', MagicMock()):
-                                with patch.object(cd, 'close_issue', close_mock):
-                                    with patch.object(cd, 'resolve_final_domain', return_value=''):
-                                        cd.main()
-        os.unlink(clouds_path)
-        os.unlink(watchlist_path)
+        self._run_main(env, close_issue=close_mock)
         close_mock.assert_not_called()
 
     def test_redirect_domain_match_sets_is_duplicate_true_without_closing(self):
@@ -603,7 +563,8 @@ class TestMain:
         assert any('is_duplicate=true' in line for line in output_lines)
         assert any('duplicate_reason=redirect_domain' in line for line in output_lines)
 
-    def test_clouds_json_read_failure_sets_is_duplicate_false(self):
+    def test_no_existing_clouds_sets_is_duplicate_false(self):
+        # Fail-open: when no clouds could be loaded, a listed domain is not flagged.
         env = {
             'ISSUE_BODY': '**URL:** https://fly.io',
             'ISSUE_NUMBER': '50',
@@ -611,16 +572,7 @@ class TestMain:
             'GH_TOKEN': 'token',
             'REPO': 'owner/repo',
         }
-        output_lines = []
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump([], f)
-            watchlist_path = f.name
-        with patch.dict(os.environ, env, clear=True):
-            with patch.object(cd, '_CLOUDS_JSON_PATH', '/nonexistent/path/clouds.json'):
-                with patch.object(cd, '_WATCHLIST_JSON_PATH', watchlist_path):
-                    with patch.object(cd, '_write_github_output', side_effect=lambda k, v: output_lines.append(f'{k}={v}')):
-                        cd.main()
-        os.unlink(watchlist_path)
+        output_lines, _ = self._run_main(env, clouds=[])
         assert any('is_duplicate=false' in line for line in output_lines)
 
     def test_watchlist_resubmission_sets_is_duplicate_false(self):
@@ -637,7 +589,7 @@ class TestMain:
             'criteriaNeed': 'Public pricing page; self-service signup',
             'reasonNotQualifying': 'Score 1/3: no transparent pricing',
         }]
-        output_lines, mocks = self._run_main(env, watchlist_json_content=watchlist)
+        output_lines, mocks = self._run_main(env, watchlist=watchlist)
         assert any('is_duplicate=false' in line for line in output_lines)
         assert any('duplicate_reason=watchlist_resubmission' in line for line in output_lines)
         mocks.assert_called()
@@ -652,37 +604,23 @@ class TestMain:
         }
         watchlist = [{'name': 'Iren', 'url': 'https://iren.com', 'criteriaNeed': 'pricing'}]
         label_mock = MagicMock()
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump(self.CLOUDS, f)
-            clouds_path = f.name
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump(watchlist, f)
-            watchlist_path = f.name
-        with patch.dict(os.environ, env, clear=True):
-            with patch.object(cd, '_CLOUDS_JSON_PATH', clouds_path):
-                with patch.object(cd, '_WATCHLIST_JSON_PATH', watchlist_path):
-                    with patch.object(cd, '_write_github_output', MagicMock()):
-                        with patch.object(cd, 'post_comment', MagicMock()):
-                            with patch.object(cd, 'add_label', label_mock):
-                                with patch.object(cd, 'close_issue', MagicMock()):
-                                    cd.main()
-        os.unlink(clouds_path)
-        os.unlink(watchlist_path)
+        self._run_main(env, watchlist=watchlist, add_label=label_mock)
         label_mock.assert_called_once()
         assert label_mock.call_args[0][2] == 'watchlist'
 
 
 # ---------------------------------------------------------------------------
-# clouds loaded from the database (with clouds.json fallback)
+# clouds / watchlist loaded from the database (fail-open when unavailable)
 # ---------------------------------------------------------------------------
 
 from lib.clouds_repo import CloudRow, insert_cloud  # noqa: E402
 from lib.db import DbError, apply_migrations, connect  # noqa: E402
+from lib.watchlist_repo import WatchlistRow, upsert_watchlist  # noqa: E402
 
 _MIGRATIONS = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'db', 'migrations'))
 
 
-class TestCloudsFromDatabase:
+class TestLoadFromDatabase:
 
     ENV = {
         'ISSUE_BODY': '**URL:** https://fly.io',
@@ -692,54 +630,58 @@ class TestCloudsFromDatabase:
         'REPO': 'owner/repo',
     }
 
-    def _run(self, tmp_path, env, json_clouds=None):
-        clouds_path = tmp_path / 'clouds.json'
-        if json_clouds is not None:
-            clouds_path.write_text(json.dumps(json_clouds))
-        watchlist_path = tmp_path / 'watchlist.json'
-        watchlist_path.write_text('[]')
+    def _run(self, env):
         output = []
         with patch.dict(os.environ, env, clear=True):
-            with patch.object(cd, '_CLOUDS_JSON_PATH', str(clouds_path)):
-                with patch.object(cd, '_WATCHLIST_JSON_PATH', str(watchlist_path)):
-                    with patch.object(cd, '_write_github_output', side_effect=lambda k, v: output.append(f'{k}={v}')):
-                        with patch.object(cd, 'resolve_final_domain', return_value=''):
-                            with patch.object(cd, 'post_comment'), patch.object(cd, 'add_label'), \
-                                    patch.object(cd, 'close_issue'):
-                                cd.main()
+            with patch.object(cd, '_write_github_output', side_effect=lambda k, v: output.append(f'{k}={v}')):
+                with patch.object(cd, 'resolve_final_domain', return_value=''):
+                    with patch.object(cd, 'post_comment'), patch.object(cd, 'add_label'), \
+                            patch.object(cd, 'close_issue'):
+                        cd.main()
         return output
 
-    def test_check_duplicates_reads_db(self, tmp_path):
+    def _db(self, tmp_path):
         url = f'file:{tmp_path}/t.db'
         db = connect(url)
         apply_migrations(db, _MIGRATIONS)
+        return url, db
+
+    def test_check_duplicates_reads_db(self, tmp_path):
+        url, db = self._db(tmp_path)
         insert_cloud(db, CloudRow(
             name='Fly.io', url='https://fly.io/', description='App hosting.',
             score=3, category='Infrastructure Clouds',
         ))
-        # No clouds.json at all: a duplicate can only come from the database.
-        output = self._run(tmp_path, {**self.ENV, 'TURSO_DATABASE_URL': url})
+        output = self._run({**self.ENV, 'TURSO_DATABASE_URL': url})
         assert 'is_duplicate=true' in output
         assert 'duplicate_reason=exact_domain' in output
 
-    def test_check_duplicates_falls_back_to_json_on_db_error(self, tmp_path):
-        json_clouds = [{'name': 'Fly.io', 'url': 'https://fly.io', 'description': 'x', 'score': 3}]
-        with patch.object(cd, 'connect', side_effect=DbError('turso down')):
-            output = self._run(
-                tmp_path, {**self.ENV, 'TURSO_DATABASE_URL': 'libsql://x.turso.io'}, json_clouds
-            )
-        assert 'is_duplicate=true' in output
+    def test_check_duplicates_reads_watchlist_from_db(self, tmp_path):
+        url, db = self._db(tmp_path)
+        upsert_watchlist(db, WatchlistRow(
+            name='Fly.io', url='https://fly.io', category='Infrastructure Clouds',
+            date_added='2026-01-01', reason_not_qualifying='r', criteria_need='c',
+            last_reviewed='2026-02-02',
+        ))
+        output = self._run({**self.ENV, 'TURSO_DATABASE_URL': url})
+        assert 'is_duplicate=false' in output
+        assert 'duplicate_reason=watchlist_resubmission' in output
 
-    def test_check_duplicates_uses_json_when_database_url_unset(self, tmp_path):
-        json_clouds = [{'name': 'Fly.io', 'url': 'https://fly.io', 'description': 'x', 'score': 3}]
+    def test_db_error_fails_open_with_warning(self, tmp_path, caplog):
+        with patch.object(cd, 'connect', side_effect=DbError('turso down')):
+            output = self._run({**self.ENV, 'TURSO_DATABASE_URL': 'libsql://x.turso.io'})
+        assert 'is_duplicate=false' in output
+        assert 'duplicate_reason=no_match' in output
+        assert 'Could not read clouds from the database' in caplog.text
+
+    def test_unset_database_url_fails_open_without_connecting(self, caplog):
         with patch.object(cd, 'connect', side_effect=AssertionError('must not connect')):
-            output = self._run(tmp_path, dict(self.ENV), json_clouds)
-        assert 'is_duplicate=true' in output
+            output = self._run(dict(self.ENV))
+        assert 'is_duplicate=false' in output
+        assert 'TURSO_DATABASE_URL is not set' in caplog.text
 
     def test_load_clouds_dict_shape(self, tmp_path):
-        url = f'file:{tmp_path}/t.db'
-        db = connect(url)
-        apply_migrations(db, _MIGRATIONS)
+        url, db = self._db(tmp_path)
         insert_cloud(db, CloudRow(
             name='Acme', url='https://acme.example/', description='Hosts.',
             score=2, category='Infrastructure Clouds', tags=('gpu',),
@@ -752,3 +694,18 @@ class TestCloudsFromDatabase:
         assert entry['score'] == 2
         assert entry['categories'] == ['Infrastructure Clouds']
         assert entry['tags'] == ['gpu']
+
+    def test_load_watchlist_dict_shape(self, tmp_path):
+        url, db = self._db(tmp_path)
+        upsert_watchlist(db, WatchlistRow(
+            name='Iren', url='https://iren.com', category='Infrastructure Clouds',
+            date_added='2026-03-18', reason_not_qualifying='no pricing', criteria_need='pricing',
+            last_reviewed='2026-06-22',
+        ))
+        with patch.dict(os.environ, {'TURSO_DATABASE_URL': url}, clear=True):
+            [entry] = cd.load_watchlist()
+        assert entry == {
+            'name': 'Iren', 'url': 'https://iren.com', 'category': 'Infrastructure Clouds',
+            'dateAdded': '2026-03-18', 'reasonNotQualifying': 'no pricing',
+            'criteriaNeed': 'pricing', 'lastReviewed': '2026-06-22',
+        }

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,10 +28,9 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from generate_watchlist_json import parse_watchlist  # noqa: E402
 from lib.clouds_repo import from_entry, get_cloud, insert_cloud, update_cloud  # noqa: E402
 from lib.db import Db, DbError, apply_migrations, connect  # noqa: E402
-from lib.entry_format import Entry  # noqa: E402
+from lib.entry_format import ENTRY_RE, Entry, parse_entry  # noqa: E402
 from lib.profiles_repo import (  # noqa: E402
     parse_profile_md,
     profile_from_frontmatter,
@@ -37,7 +38,6 @@ from lib.profiles_repo import (  # noqa: E402
 )
 from lib.submissions_repo import SubmissionRow, record_evaluation  # noqa: E402
 from lib.watchlist_repo import WatchlistRow, upsert_watchlist  # noqa: E402
-from parse_readme_to_json import parse_readme  # noqa: E402
 from watchlist_add import parse_evaluation  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,6 +50,165 @@ PER_PAGE = 100
 def _raise_all(what: str, problems: list[str]) -> None:
     if problems:
         raise ValueError(f"{len(problems)} {what}:\n  " + "\n  ".join(problems))
+
+
+# ---------------------------------------------------------------------------
+# README / WATCHLIST.md parsers (moved here from the retired parse_readme_to_json.py
+# and generate_watchlist_json.py, which produced the static clouds.json/watchlist.json)
+# ---------------------------------------------------------------------------
+
+
+def _build_date_added_map(readme_path: str) -> dict[str, str]:
+    """Return a mapping of URL -> ISO date string of first git commit that added it.
+
+    Walks the full git log for readme_path in reverse (oldest-first) order,
+    scanning diff additions (+lines) for entry URLs.  The first time a URL
+    appears in an addition line is recorded as its dateAdded.
+    """
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "log",
+                "--reverse",  # oldest → newest
+                "--pretty=format:COMMIT_DATE:%ad",
+                "--date=short",  # YYYY-MM-DD
+                "-p",  # include patch
+                "--",
+                readme_path,
+            ],
+            capture_output=True,
+            text=True,
+            cwd=os.path.dirname(os.path.abspath(readme_path)),
+        )
+    except FileNotFoundError:
+        # git not available (e.g. running outside a repo)
+        return {}
+
+    if result.returncode != 0 or not result.stdout:
+        return {}
+
+    date_map: dict[str, str] = {}
+    current_date: str | None = None
+
+    for line in result.stdout.splitlines():
+        if line.startswith("COMMIT_DATE:"):
+            current_date = line[len("COMMIT_DATE:") :]
+            continue
+        # Only look at added lines in the diff
+        if not line.startswith("+") or line.startswith("+++"):
+            continue
+        m = ENTRY_RE.match(line)
+        if not m:
+            continue
+        url = m.group("url")
+        if url not in date_map and current_date:
+            date_map[url] = current_date
+
+    return date_map
+
+
+def parse_readme(readme_path):
+    """Parse README.md and extract all cloud services."""
+
+    with open(readme_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    date_map = _build_date_added_map(readme_path)
+
+    # url → entry dict (for deduplication)
+    seen = {}
+    order = []  # preserve first-seen order
+
+    skip_sections = {"Contents", "Criteria", "Contributing", "License"}
+    current_category = None
+
+    for line in content.split("\n"):
+        # Track current category section
+        if line.startswith("## "):
+            name = line.replace("## ", "").strip()
+            current_category = None if name in skip_sections else name
+            continue
+
+        # Parse service entries: * 🟢 [Name](url) - Description <!-- tags: a, b -->
+        parsed = parse_entry(line)
+        if not parsed or not current_category:
+            continue
+
+        url = parsed.url
+        score = parsed.score
+
+        if url in seen:
+            # Same entry listed under a second section — merge the category
+            if current_category not in seen[url]["categories"]:
+                seen[url]["categories"].append(current_category)
+            merged = list(dict.fromkeys([*seen[url].get("tags", []), *parsed.tags]))
+            if merged:
+                seen[url]["tags"] = merged
+        else:
+            entry = {
+                "name": parsed.name,
+                "url": url,
+                "description": parsed.description,
+                "score": score,
+                "categories": [current_category],
+            }
+            if parsed.unverified:
+                entry["unverified"] = True
+            if parsed.tags:
+                entry["tags"] = list(parsed.tags)
+            if url in date_map:
+                entry["dateAdded"] = date_map[url]
+            seen[url] = entry
+            order.append(url)
+
+    return [seen[url] for url in order]
+
+
+def parse_watchlist(content: str) -> list[dict]:
+    entries = []
+    in_table = False
+
+    for line in content.splitlines():
+        line = line.strip()
+
+        if line.startswith("| Name |"):
+            in_table = True
+            continue
+
+        if not in_table:
+            continue
+
+        if not line.startswith("|"):
+            in_table = False
+            continue
+
+        # Skip separator rows
+        if re.match(r"^\|[-| ]+\|$", line):
+            continue
+
+        parts = [p.strip() for p in line.split("|")]
+        parts = [p for p in parts if p]
+
+        if len(parts) < 7:
+            continue
+
+        if parts[0].lower() == "name":
+            continue
+
+        entries.append(
+            {
+                "name": parts[0],
+                "url": parts[1],
+                "category": parts[2],
+                "dateAdded": parts[3],
+                "reasonNotQualifying": parts[4],
+                "criteriaNeed": parts[5],
+                "lastReviewed": parts[6],
+            }
+        )
+
+    return entries
 
 
 # ---------------------------------------------------------------------------

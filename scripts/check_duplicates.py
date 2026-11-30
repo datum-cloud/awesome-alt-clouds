@@ -3,12 +3,14 @@
 Duplicate detection for awesome-alt-clouds submissions.
 
 Checks two sources in order:
-  1. the clouds table in Turso (falling back to public/clouds.json when the
-     database is unset or unreachable) — blocks re-submission of already-listed services. Matches
+  1. the clouds table in Turso (fail-open: when the database is unset or unreachable the
+     check sees no existing clouds and warns) — blocks re-submission of already-listed
+     services. Matches
      on exact domain, fuzzy name (including exact-name equality for short
      brand names), or a live HTTP redirect proving the submitted URL and an
      existing entry resolve to the same domain (e.g. 'ory.sh' -> 'ory.com').
-  2. watchlist.json — flags re-submissions of watched candidates without
+  2. the watchlist table in Turso (same fail-open rule) — flags re-submissions of watched
+     candidates without
      blocking them; lets the normal evaluation run so they can be promoted.
 
 Closed GitHub Issues are intentionally NOT checked. A declined submission
@@ -18,7 +20,6 @@ Writes is_duplicate=true/false to $GITHUB_OUTPUT.
 Exits 0 always — failures are non-fatal to avoid blocking submissions.
 """
 
-import json
 import logging
 import os
 import re
@@ -28,6 +29,7 @@ import requests
 
 from lib.clouds_repo import list_clouds
 from lib.db import connect
+from lib.watchlist_repo import list_watchlist
 
 # Noise words stripped during name normalisation.
 # 'io' is included to collapse TLD-style suffixes (e.g. "Fly.io" -> "fly").
@@ -82,7 +84,7 @@ def check_clouds_json(
     submitted_name: str,
     clouds: list[dict],
 ) -> tuple[str | None, dict | None]:
-    """Check submitted domain/name against entries in clouds.json.
+    """Check submitted domain/name against the existing cloud entries.
 
     Returns:
         ('exact_domain', entry) — submitted domain matches an existing entry
@@ -263,12 +265,6 @@ def build_comment(match_type: str, match: dict) -> str:
         raise ValueError(f'Unknown match_type: {match_type!r}')
 
 
-# Paths to data files — overridable in tests.
-# Live in public/ since the Astro migration (Phase 1, see analysis/2026-05-19-astro-migration-rfc.md).
-_CLOUDS_JSON_PATH = os.path.join(os.path.dirname(__file__), '..', 'public', 'clouds.json')
-_WATCHLIST_JSON_PATH = os.path.join(os.path.dirname(__file__), '..', 'public', 'watchlist.json')
-
-
 def _write_github_output(key: str, value: str) -> None:
     """Write a key=value pair to $GITHUB_OUTPUT (or stdout if not set)."""
     github_output = os.environ.get('GITHUB_OUTPUT', '')
@@ -279,37 +275,56 @@ def _write_github_output(key: str, value: str) -> None:
         logging.warning('GITHUB_OUTPUT not set; skipping output: %s=%s', key, value)
 
 
-def _load_clouds_json() -> list[dict]:
-    try:
-        with open(_CLOUDS_JSON_PATH, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        logging.warning('Could not read clouds.json: %s', e)
-        return []
-
-
 def load_clouds() -> list[dict]:
     """Existing clouds as dicts (name/url/description/score/categories/tags).
 
-    Read from the database when TURSO_DATABASE_URL is set; on any database
-    failure, or when it is unset, fall back to public/clouds.json (fail-open).
+    Fail-open: when TURSO_DATABASE_URL is unset, or the database cannot be read,
+    log a warning and return an empty list (a submission is never blocked).
     """
-    if os.environ.get('TURSO_DATABASE_URL'):
-        try:
-            return [
-                {
-                    'name': c.name,
-                    'url': c.url,
-                    'description': c.description,
-                    'score': c.score,
-                    'categories': [c.category],
-                    'tags': list(c.tags),
-                }
-                for c in list_clouds(connect())
-            ]
-        except Exception as e:  # DbError or anything unexpected: never block a submission
-            logging.warning('Could not read clouds from the database, using clouds.json: %s', e)
-    return _load_clouds_json()
+    if not os.environ.get('TURSO_DATABASE_URL'):
+        logging.warning('TURSO_DATABASE_URL is not set; skipping the existing-clouds check')
+        return []
+    try:
+        return [
+            {
+                'name': c.name,
+                'url': c.url,
+                'description': c.description,
+                'score': c.score,
+                'categories': [c.category],
+                'tags': list(c.tags),
+            }
+            for c in list_clouds(connect())
+        ]
+    except Exception as e:  # DbError or anything unexpected: never block a submission
+        logging.warning('Could not read clouds from the database; skipping that check: %s', e)
+        return []
+
+
+def load_watchlist() -> list[dict]:
+    """Watchlist rows as dicts (name/url/category/criteriaNeed/reasonNotQualifying/...).
+
+    Fail-open like load_clouds(): unset or unreachable database -> empty list + warning.
+    """
+    if not os.environ.get('TURSO_DATABASE_URL'):
+        logging.warning('TURSO_DATABASE_URL is not set; skipping the watchlist check')
+        return []
+    try:
+        return [
+            {
+                'name': r.name,
+                'url': r.url,
+                'category': r.category,
+                'dateAdded': r.date_added,
+                'reasonNotQualifying': r.reason_not_qualifying,
+                'criteriaNeed': r.criteria_need,
+                'lastReviewed': r.last_reviewed,
+            }
+            for r in list_watchlist(connect())
+        ]
+    except Exception as e:
+        logging.warning('Could not read the watchlist from the database; skipping that check: %s', e)
+        return []
 
 
 def main() -> None:
@@ -341,7 +356,7 @@ def main() -> None:
     submitted_domain = normalize_domain(urls[0])
     submitted_name = issue_title
 
-    # 1. Check the existing clouds (database, else clouds.json).
+    # 1. Check the existing clouds (database; fail-open to an empty list).
     # Closed GitHub Issues are intentionally NOT checked: a previously-rejected
     # submission must be able to re-submit freely.
     clouds = load_clouds()
@@ -359,15 +374,10 @@ def main() -> None:
         _write_github_output('duplicate_reason', match_type)
         return
 
-    # 2. Check watchlist.json — flag re-submissions of watched candidates so
+    # 2. Check the watchlist — flag re-submissions of watched candidates so
     # reviewers know this is a repeat attempt, but do NOT block evaluation.
     # The service may have improved; let the evaluator decide.
-    watchlist: list[dict] = []
-    try:
-        with open(_WATCHLIST_JSON_PATH, 'r', encoding='utf-8') as f:
-            watchlist = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        logging.warning('Could not read watchlist.json: %s', e)
+    watchlist = load_watchlist()
 
     watchlist_match = next(
         (entry for entry in watchlist if normalize_domain(entry.get('url', '')) == submitted_domain),

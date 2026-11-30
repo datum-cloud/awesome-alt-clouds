@@ -4,37 +4,28 @@ import CloudRow from "../../components/list/CloudRow.astro";
 import CloudTable from "../../components/list/CloudTable.astro";
 import SidebarShell from "../../components/site/SidebarShell.astro";
 import { asset } from "../../lib/assets";
-import { CATEGORY_BLURBS, getCategoryDescription } from "../../lib/categories";
-import {
-  categoryToSlug,
-  clouds,
-  countByCategory,
-  getCategories,
-} from "../../lib/clouds";
+import { CATEGORY_BLURBS, getCategoryBySlug, getCategoryDescription } from "../../lib/categories";
+import { categoryToSlug, countByCategory } from "../../lib/clouds";
+import { getClouds } from "../../lib/data/clouds";
 import { getListItems } from "../../lib/list-items";
 import { siteName } from "../../lib/site-meta";
 import { absoluteUrl } from "../../lib/site-urls";
 
-export function getStaticPaths() {
-  return getCategories()
-    .filter((cat) => cat !== "All")
-    .map((category) => ({
-      params: { slug: categoryToSlug(category) },
-      props: { category },
-    }));
+const clouds = await getClouds();
+const category = getCategoryBySlug(clouds, Astro.params.slug ?? "");
+
+// Unknown (or retired, but those are caught by the legacy redirects first) slug: 404 page.
+if (!category) {
+  // An empty-body 404 makes Astro serve the (prerendered) 404 page with status 404.
+  return new Response(null, { status: 404 });
 }
 
-interface Props {
-  category: string;
-}
-
-const { category } = Astro.props;
 const slug = categoryToSlug(category);
 const categoryClouds = [...clouds]
   .filter((c) => c.categories.includes(category))
   .sort((a, b) => a.name.localeCompare(b.name));
 const items = await getListItems(categoryClouds);
-const providerCount = countByCategory(category);
+const providerCount = countByCategory(clouds, category);
 const description = getCategoryDescription(category);
 const pageTitle = `${category} | ${siteName}`;
 const canonical = `${absoluteUrl("categories/" + slug)}/`;

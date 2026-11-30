@@ -1,4 +1,6 @@
 ---
+export const prerender = true;
+
 import { render } from "astro:content";
 import BlogPost from "../../layouts/BlogPost.astro";
 import { getPublishablePosts, type BlogPost as BlogPostEntry } from "../../lib/blog";

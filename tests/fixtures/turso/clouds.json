@@ -1,0 +1,208 @@
+[
+  {
+    "name": "Arcade",
+    "url": "https://www.arcade.dev/",
+    "description": "Cloud service provider.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-02-20"
+  },
+  {
+    "name": "Hétzner Test",
+    "url": "https://hetzner.example/",
+    "description": "Dedicated servers & cloud, \"quoted\" <b>.",
+    "score": 2,
+    "categories": ["Infrastructure Clouds"],
+    "tags": ["gpu", "region:de"],
+    "dateAdded": "2025-05-05"
+  },
+  {
+    "name": "Modalish",
+    "url": "https://modalish.example/",
+    "description": "Runs serverless GPU functions.",
+    "score": 3,
+    "categories": ["Workload Clouds"],
+    "tags": ["serverless-functions", "gpu"],
+    "dateAdded": "2026-01-10"
+  },
+  {
+    "name": "Neondb",
+    "url": "https://neondb.example/",
+    "description": "Serverless Postgres.",
+    "score": 3,
+    "categories": ["Workload Clouds"],
+    "tags": ["postgres-sql", "open-source"]
+  },
+  {
+    "name": "Emerging One",
+    "url": "https://emerging.example/",
+    "description": "Early stage inference API.",
+    "score": 2,
+    "categories": ["Workload Clouds"],
+    "tags": ["llm-inference"],
+    "unverified": true,
+    "dateAdded": "2026-06-01"
+  },
+  {
+    "name": "OVH Sovereign",
+    "url": "https://ovh.example/",
+    "description": "European sovereign cloud.",
+    "score": 3,
+    "categories": ["Sovereign Clouds"],
+    "tags": ["region:fr", "owns-hardware"],
+    "dateAdded": "2024-11-30"
+  },
+  {
+    "name": "AuthKit",
+    "url": "https://authkit.example/",
+    "description": "Provides identity and SSO.",
+    "score": 3,
+    "categories": ["Service Clouds"],
+    "dateAdded": "2026-03-03"
+  },
+  {
+    "name": "Billy",
+    "url": "https://billy.example/",
+    "description": "Handles usage-based billing.",
+    "score": 2,
+    "categories": ["Service Clouds"],
+    "unverified": true
+  },
+  {
+    "name": "Payrail",
+    "url": "https://payrail.example/",
+    "description": "Banking infrastructure.",
+    "score": 3,
+    "categories": ["Vertical Clouds"],
+    "tags": ["agent-native"],
+    "dateAdded": "2026-04-04"
+  },
+  {
+    "name": "Bare Metal 01",
+    "url": "https://bm1.example/",
+    "description": "Bare metal host number 1.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-01"
+  },
+  {
+    "name": "Bare Metal 02",
+    "url": "https://bm2.example/",
+    "description": "Bare metal host number 2.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-02"
+  },
+  {
+    "name": "Bare Metal 03",
+    "url": "https://bm3.example/",
+    "description": "Bare metal host number 3.",
+    "score": 2,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-03"
+  },
+  {
+    "name": "Bare Metal 04",
+    "url": "https://bm4.example/",
+    "description": "Bare metal host number 4.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-04"
+  },
+  {
+    "name": "Bare Metal 05",
+    "url": "https://bm5.example/",
+    "description": "Bare metal host number 5.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-05"
+  },
+  {
+    "name": "Bare Metal 06",
+    "url": "https://bm6.example/",
+    "description": "Bare metal host number 6.",
+    "score": 2,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-06"
+  },
+  {
+    "name": "Bare Metal 07",
+    "url": "https://bm7.example/",
+    "description": "Bare metal host number 7.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-07"
+  },
+  {
+    "name": "Bare Metal 08",
+    "url": "https://bm8.example/",
+    "description": "Bare metal host number 8.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-08"
+  },
+  {
+    "name": "Bare Metal 09",
+    "url": "https://bm9.example/",
+    "description": "Bare metal host number 9.",
+    "score": 2,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-09"
+  },
+  {
+    "name": "Bare Metal 10",
+    "url": "https://bm10.example/",
+    "description": "Bare metal host number 10.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-10"
+  },
+  {
+    "name": "Bare Metal 11",
+    "url": "https://bm11.example/",
+    "description": "Bare metal host number 11.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-11"
+  },
+  {
+    "name": "Bare Metal 12",
+    "url": "https://bm12.example/",
+    "description": "Bare metal host number 12.",
+    "score": 2,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-12"
+  },
+  {
+    "name": "Bare Metal 13",
+    "url": "https://bm13.example/",
+    "description": "Bare metal host number 13.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-13"
+  },
+  {
+    "name": "Bare Metal 14",
+    "url": "https://bm14.example/",
+    "description": "Bare metal host number 14.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-14"
+  },
+  {
+    "name": "Bare Metal 15",
+    "url": "https://bm15.example/",
+    "description": "Bare metal host number 15.",
+    "score": 2,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-15"
+  },
+  {
+    "name": "Bare Metal 16",
+    "url": "https://bm16.example/",
+    "description": "Bare metal host number 16.",
+    "score": 3,
+    "categories": ["Infrastructure Clouds"],
+    "dateAdded": "2026-05-16"
+  }
+]

@@ -1,13 +1,15 @@
 import { blockSearchBots } from "../lib/site";
 import { absoluteUrl } from "../lib/site-urls";
 
-/** Build-time endpoint — emits static dist/robots.txt on GitHub Pages. */
+// Reads no database data, so it is rendered once at build time.
+export const prerender = true;
+
 export async function GET() {
   const lines = blockSearchBots
     ? ["User-agent: *", "Disallow: /"]
     : ["User-agent: *", "Allow: /", "", `Sitemap: ${absoluteUrl("sitemap-index.xml")}`];
 
   return new Response(lines.join("\n") + "\n", {
-    headers: { "Content-Type": "text/plain" },
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
 }

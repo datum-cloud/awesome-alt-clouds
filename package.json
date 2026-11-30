@@ -10,21 +10,23 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "postbuild": "python3 scripts/rewrite_dist_relative_paths.py dist",
     "preview": "astro preview",
     "astro": "astro",
     "check": "astro check",
     "lint": "eslint . && astro check",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "vitest run"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.1.6",
+    "@astrojs/node": "^11.1.14",
     "@astrojs/rss": "^4.0.19",
-    "@astrojs/sitemap": "^3.7.6",
+    "@libsql/client": "^0.18.0",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.4.13",
+    "marked": "^18.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3"
   },
@@ -35,6 +37,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-astro": "^3.2.1",
     "prettier": "^3.10.1",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.2"
   }
 }

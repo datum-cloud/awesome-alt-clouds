@@ -1,7 +1,7 @@
 ---
 /**
  * The List (Figma nodes 1:1304 list view, 1:2077 grid view).
- * Rows and tiles are rendered once each at build time; `list-filters.ts` filters,
+ * Rows and tiles are rendered once each on the server; `list-filters.ts` filters,
  * sorts and switches between them on the client.
  */
 import CloudRow from "../../components/list/CloudRow.astro";
@@ -13,12 +13,14 @@ import SidebarShell from "../../components/site/SidebarShell.astro";
 import Base from "../../layouts/Base.astro";
 import { asset } from "../../lib/assets";
 import { categoryToSlug, countByCategory, getTagCounts } from "../../lib/clouds";
+import { getClouds } from "../../lib/data/clouds";
 import { getListItems } from "../../lib/list-items";
 import { absoluteUrl } from "../../lib/site-urls";
 import { CATEGORIES, groupTagCounts } from "../../lib/taxonomy";
 
-const items = await getListItems();
-const tagGroups = groupTagCounts(getTagCounts());
+const clouds = await getClouds();
+const items = await getListItems(clouds);
+const tagGroups = groupTagCounts(getTagCounts(clouds));
 const title = `The List: ${items.length} alternative cloud providers | Alt Cloud`;
 const description =
   "Browse and filter every alternative cloud provider in the directory by category, tag and name.";
@@ -52,7 +54,7 @@ const toggleBtn = "grid h-6 w-8 place-items-center aria-pressed:bg-mint";
           {
             CATEGORIES.map((cat) => (
               <option value={categoryToSlug(cat)} data-category={cat} data-label={`Category: ${cat}`}>
-                Category: {cat} ({countByCategory(cat)})
+                Category: {cat} ({countByCategory(clouds, cat)})
               </option>
             ))
           }

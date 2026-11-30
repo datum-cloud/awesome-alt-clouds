@@ -1,71 +1,91 @@
-import { ChangeFreqEnum, type SitemapItem } from "@astrojs/sitemap";
-import { siteConfig } from "../../site.config.mjs";
-import { clouds } from "./clouds";
+import { absoluteUrl, homepageUrl } from "./site-urls";
 
-const preview = siteConfig.preview;
+export type ChangeFreq = "weekly" | "monthly";
 
-const siteBasePath = preview
-  ? (siteConfig.previewBase ?? "/").replace(/^\/?/, "/").replace(/\/?$/, "/")
-  : (siteConfig.productionBase ?? "/").replace(/^\/?/, "/").replace(/\/?$/, "/");
-
-const cloudSlugs = new Set(clouds.map((cloud) => cloud.slug));
-
-/** Path under the deploy base, without leading/trailing slashes (empty string = homepage). */
-export function relativeSitePath(absoluteUrl: string): string {
-  const pathname = new URL(absoluteUrl).pathname;
-
-  if (siteBasePath === "/") {
-    return pathname.replace(/^\/|\/$/g, "");
-  }
-
-  const basePrefix = siteBasePath.replace(/\/$/, "");
-  if (pathname === basePrefix || pathname === `${basePrefix}/`) {
-    return "";
-  }
-
-  if (pathname.startsWith(`${basePrefix}/`)) {
-    return pathname.slice(basePrefix.length + 1).replace(/\/$/, "");
-  }
-
-  return pathname.replace(/^\/|\/$/g, "");
+export interface SitemapEntry {
+  loc: string;
+  changefreq?: ChangeFreq;
+  priority?: number;
 }
 
-export function isBlogSitemapUrl(url: string): boolean {
-  const rel = relativeSitePath(url);
-  return rel === "blog" || rel.startsWith("blog/");
+/**
+ * Named sitemap files (same names the retired `@astrojs/sitemap` integration produced):
+ * sitemap-blog-0.xml, sitemap-clouds-0.xml, sitemap-categories-0.xml, and the remainder in
+ * sitemap-pages-0.xml. Only chunks with at least one URL are listed in the index.
+ */
+export const SITEMAP_CHUNK_NAMES = ["blog", "clouds", "categories", "pages"] as const;
+export type SitemapChunkName = (typeof SITEMAP_CHUNK_NAMES)[number];
+
+/** Static pages that have no chunk of their own (the "pages" chunk). */
+const STATIC_PAGES = ["list", "definitions", "submit", "watchlist", "compare", "extension"];
+
+export interface SitemapSource {
+  /** Slugs of categories that have at least one cloud. */
+  categorySlugs: readonly string[];
+  /** Slugs of publishable cloud profiles (the publish gate has already been applied). */
+  profileSlugs: readonly string[];
+  /** Ids of publishable blog posts. */
+  postSlugs: readonly string[];
 }
 
-export function isCloudProfileSitemapUrl(url: string): boolean {
-  const rel = relativeSitePath(url);
-  if (!rel || rel.includes("/")) return false;
-  return cloudSlugs.has(rel);
+const dir = (path: string) => `${absoluteUrl(path)}/`;
+
+export function buildSitemapChunks(
+  source: SitemapSource
+): Record<SitemapChunkName, SitemapEntry[]> {
+  return {
+    blog: [
+      { loc: dir("blog"), changefreq: "weekly", priority: 0.8 },
+      ...source.postSlugs.map((slug) => ({
+        loc: dir(`blog/${slug}`),
+        changefreq: "weekly" as const,
+        priority: 0.8,
+      })),
+    ],
+    clouds: source.profileSlugs.map((slug) => ({
+      loc: dir(slug),
+      changefreq: "monthly" as const,
+      priority: 0.7,
+    })),
+    categories: source.categorySlugs.map((slug) => ({
+      loc: dir(`categories/${slug}`),
+      changefreq: "weekly" as const,
+      priority: 0.75,
+    })),
+    pages: [{ loc: homepageUrl() }, ...STATIC_PAGES.map((page) => ({ loc: dir(page) }))],
+  };
 }
 
-export function isCategorySitemapUrl(url: string): boolean {
-  const rel = relativeSitePath(url);
-  return rel.startsWith("categories/");
+/** File name a chunk is served under, e.g. `sitemap-blog-0.xml`. */
+export function chunkFileName(name: SitemapChunkName): string {
+  return `sitemap-${name}-0.xml`;
 }
 
-type SitemapChunkFn = (item: SitemapItem) => SitemapItem | undefined;
-
-function blogChunk(item: SitemapItem): SitemapItem | undefined {
-  if (!isBlogSitemapUrl(item.url)) return undefined;
-  return { ...item, changefreq: ChangeFreqEnum.WEEKLY, priority: 0.8 };
+/** Inverse of the route param: `blog-0` -> `blog`; anything else -> undefined. */
+export function chunkFromParam(param: string | undefined): SitemapChunkName | undefined {
+  return SITEMAP_CHUNK_NAMES.find((name) => `${name}-0` === param);
 }
 
-function cloudsChunk(item: SitemapItem): SitemapItem | undefined {
-  if (!isCloudProfileSitemapUrl(item.url)) return undefined;
-  return { ...item, changefreq: ChangeFreqEnum.MONTHLY, priority: 0.7 };
+function xmlEscape(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
-function categoriesChunk(item: SitemapItem): SitemapItem | undefined {
-  if (!isCategorySitemapUrl(item.url)) return undefined;
-  return { ...item, changefreq: ChangeFreqEnum.WEEKLY, priority: 0.75 };
+export function renderSitemap(entries: readonly SitemapEntry[]): string {
+  const urls = entries.map((e) => {
+    const parts = [`<loc>${xmlEscape(e.loc)}</loc>`];
+    if (e.changefreq) parts.push(`<changefreq>${e.changefreq}</changefreq>`);
+    if (e.priority !== undefined) parts.push(`<priority>${e.priority}</priority>`);
+    return `  <url>${parts.join("")}</url>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 
-/** Named sitemap files: sitemap-blog-0.xml, sitemap-clouds-0.xml, sitemap-categories-0.xml; remainder → sitemap-pages-0.xml */
-export const sitemapChunks: Record<string, SitemapChunkFn> = {
-  blog: blogChunk,
-  clouds: cloudsChunk,
-  categories: categoriesChunk,
-};
+export function renderSitemapIndex(locs: readonly string[]): string {
+  const items = locs.map((loc) => `  <sitemap><loc>${xmlEscape(loc)}</loc></sitemap>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items.join("\n")}\n</sitemapindex>\n`;
+}

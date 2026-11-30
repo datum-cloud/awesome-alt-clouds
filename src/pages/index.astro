@@ -7,11 +7,13 @@ import InlineSvg from "../components/ui/InlineSvg.astro";
 import Base from "../layouts/Base.astro";
 import { asset } from "../lib/assets";
 import { CATEGORY_BLURBS } from "../lib/categories";
-import { categoryToSlug, cloudLink, clouds, countByCategory, logoUrl, newestClouds } from "../lib/clouds";
+import { categoryToSlug, cloudLink, countByCategory, logoUrl, newestClouds } from "../lib/clouds";
+import { getClouds } from "../lib/data/clouds";
 import { getFeaturedSlugs } from "../lib/profile";
 import { CLOUDS_JSON, LLMS_TXT, REPO_URL } from "../lib/site-links";
 import { CATEGORIES } from "../lib/taxonomy";
 
+const clouds = await getClouds();
 const total = clouds.length;
 const pass3 = clouds.filter((c) => c.score === 3).length;
 const pass2 = clouds.filter((c) => c.score === 2).length;
@@ -23,13 +25,13 @@ const categories = CATEGORIES.map((name) => {
   return {
     first,
     rest: rest.join(" "),
-    count: countByCategory(name),
+    count: countByCategory(clouds, name),
     blurb: CATEGORY_BLURBS[name] ?? "",
     href: asset(`list/?category=${categoryToSlug(name)}`),
   };
 });
 
-const newest = newestClouds(8).map((cloud) => ({ cloud, ...cloudLink(cloud, publishedSlugs, base) }));
+const newest = newestClouds(clouds, 8).map((cloud) => ({ cloud, ...cloudLink(cloud, publishedSlugs, base) }));
 
 const stats = [
   { label: "Total providers", value: total, lead: true },
