@@ -1,5 +1,7 @@
 # In-server intake Implementation Plan
 
+> **STATUS: STOPPED after Task 0 (2026-12-02).** Phase 0 verdict is fallback-B: timers do not run while a Datum instance is idle, so an in-server runner cannot work. See "Phase 0 results" in the spec. Tasks 1-13 are not to be executed; a plan for approach B replaces this one.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Evaluate submissions and graduation requests automatically inside the Astro/Bun server, apply approvals inside the admin request, and retire the GitHub Actions evaluate/approve path and its dispatch token, with exactly one runner live at any time.

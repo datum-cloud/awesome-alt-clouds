@@ -222,3 +222,14 @@ the remaining calls to the author. Those calls, all open to correction:
 5. Parity needs both checks, with the shadow run kept small (about 10 submissions); the
    maintainer reads the side-by-side report. Existing catalogue entries are NOT
    re-evaluated or changed by any of this.
+
+## Phase 0 results (2026-12-02, preview on Datum Compute, Bun runtime)
+
+Verdict: **fallback-B** (approach A does not work). Measured on a preview of the spike branch:
+
+- (a) Outbound fetch: PASS. IPv4-only host (`ipv4.google.com`, 200 in 81 ms via DNS64/NAT64), IPv6-only host, dual-stack host, Jina Reader, the Anthropic API (existing key, 200) and Turso all answered.
+- (b) Pinning: a connection to a resolved IPv4 literal fails with `ENETUNREACH` (IPv4 literals do not work on Datum). Pinning through the AAAA address or a `64:ff9b::<ipv4>` literal was not measured because of (c).
+- (c) Background work: **FAIL.** After 303 s of uptime a 30 s `setInterval` had fired 0 times, and a 180 s job logging every 10 s logged a single line at +243 s, exactly when the next request arrived. Timers do not run while the instance is idle; it is suspended between requests. A runner or poll loop inside the server therefore cannot be relied on, and evaluation started after a response may be frozen mid-flight.
+- (d) Front-proxy request timeout: not measured (moot for the fallback).
+
+Consequence: the plan `2026-12-02-in-server-intake.md` is stopped after Task 0 and replaced by a plan for approach B (a scheduled Python job that reads `queued` and `approving` rows from the database; no dispatch token; exactly one runner live). The NAT64 finding (judge `64:ff9b::/96` by the embedded IPv4) still applies to any server-side URL check.
