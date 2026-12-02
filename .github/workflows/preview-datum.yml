@@ -401,7 +401,11 @@ jobs:
         run: |
           echo "::add-mask::${PREVIEW_BASIC_AUTH}"
           probe() {
+            # JSON content type: Astro's own cross-site form check (Origin vs the request URL,
+            # which behind the proxy is http://localhost:<port>) applies only to form-like or
+            # untyped POSTs without Sec-Fetch-Site, and would answer 403 before our guard runs.
             curl -s -o /dev/null -m 15 -w '%{http_code}' -X POST -u "$PREVIEW_BASIC_AUTH" \
+              -H "Content-Type: application/json" -d '{}' \
               -H "Origin: $1" "${PREVIEW_URL}/api/awesome/logout" || true
           }
           code=000
