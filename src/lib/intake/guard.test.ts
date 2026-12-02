@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "../db";
 import { createTestDb } from "../data/test-db";
-import { checkPublicUrl, clientIp, rateLimit, verifyTurnstile } from "./guard";
+import { checkPublicUrl, clientIp, rateLimit } from "./guard";
 
 describe("checkPublicUrl", () => {
   it.each([
@@ -50,54 +50,6 @@ describe("clientIp", () => {
   it("falls back to the socket address", () => {
     expect(clientIp(new Request("http://x/"), "9.9.9.9")).toBe("9.9.9.9");
     expect(clientIp(new Request("http://x/"), undefined)).toBe("unknown");
-  });
-});
-
-describe("verifyTurnstile", () => {
-  const saved = process.env.TURNSTILE_SECRET;
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    if (saved === undefined) delete process.env.TURNSTILE_SECRET;
-    else process.env.TURNSTILE_SECRET = saved;
-  });
-
-  it("posts the secret, token and ip to siteverify and returns success", async () => {
-    process.env.TURNSTILE_SECRET = "sekret";
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true })));
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await verifyTurnstile("tok", "1.2.3.4")).toBe(true);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
-    const body = new URLSearchParams(String(init.body));
-    expect(body.get("secret")).toBe("sekret");
-    expect(body.get("response")).toBe("tok");
-    expect(body.get("remoteip")).toBe("1.2.3.4");
-  });
-  it("fails closed on success:false, HTTP error, network error, missing secret, empty token", async () => {
-    process.env.TURNSTILE_SECRET = "sekret";
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ success: false })))
-    );
-    expect(await verifyTurnstile("tok", "ip")).toBe(false);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("no", { status: 500 }))
-    );
-    expect(await verifyTurnstile("tok", "ip")).toBe(false);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("net");
-      })
-    );
-    expect(await verifyTurnstile("tok", "ip")).toBe(false);
-    const never = vi.fn();
-    vi.stubGlobal("fetch", never);
-    expect(await verifyTurnstile("", "ip")).toBe(false);
-    delete process.env.TURNSTILE_SECRET;
-    expect(await verifyTurnstile("tok", "ip")).toBe(false);
-    expect(never).not.toHaveBeenCalled();
   });
 });
 

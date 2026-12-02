@@ -1,9 +1,9 @@
 ---
 // One shared dialog for every watchlist row: the "Submit evidence" buttons carry data-id /
-// data-name. The page that renders this must be SSR (the Turnstile site key is runtime env).
+// data-name. The bot check is the self-hosted ALTCHA widget.
 import { asset } from "../lib/assets";
+import AltchaWidget from "./AltchaWidget.astro";
 
-const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY ?? "";
 const apiBase = asset("api/watchlist/");
 const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-2 text-sm";
 ---
@@ -33,11 +33,7 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
     <div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">
       <label>Website <input id="evidence-website" type="text" tabindex="-1" autocomplete="off" /></label>
     </div>
-    {
-      turnstileSiteKey && (
-        <div class="cf-turnstile" data-sitekey={turnstileSiteKey} data-theme="light" />
-      )
-    }
+    <AltchaWidget class="" />
     <p id="evidence-msg" class="min-h-5 text-sm font-semibold" role="status" aria-live="polite"></p>
     <div class="flex justify-end gap-3">
       <button type="button" id="evidence-cancel" class="px-3 py-2 text-sm underline underline-offset-4">
@@ -47,7 +43,6 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
         type="submit"
         id="evidence-send"
         class="rounded-lg bg-rich-earth px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-        disabled={!turnstileSiteKey}
       >
         Send evidence
       </button>
@@ -56,6 +51,8 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
 </dialog>
 
 <script>
+  import { altchaPayload, resetAltcha } from "../scripts/altcha-form";
+
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
   const dialog = $<HTMLDialogElement>("evidence-dialog");
   const form = $<HTMLFormElement>("evidence-form");
@@ -65,12 +62,8 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
   const say = (text: string) => {
     if (msg) msg.textContent = text; // textContent only: never markup
   };
-  const resetTurnstile = () => {
-    try {
-      (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
-    } catch {
-      // widget not ready
-    }
+  const resetBotCheck = () => {
+    if (form) resetAltcha(form);
   };
 
   document.querySelectorAll<HTMLButtonElement>("[data-evidence-open]").forEach((btn) => {
@@ -80,7 +73,7 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
       if (name) name.textContent = btn.dataset.name ?? "";
       form?.reset();
       say("");
-      resetTurnstile();
+      resetBotCheck();
       if (dialog && typeof dialog.showModal === "function") dialog.showModal();
     });
   });
@@ -91,10 +84,9 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
     const note = ($<HTMLTextAreaElement>("evidence-note")?.value ?? "").trim();
     const evidenceUrl = ($<HTMLInputElement>("evidence-url")?.value ?? "").trim();
     const website = $<HTMLInputElement>("evidence-website")?.value ?? "";
-    const turnstileToken =
-      form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]')?.value ?? "";
+    const altcha = altchaPayload(form);
     if (!note) return say("Please describe what changed.");
-    if (!turnstileToken) return say("Please wait for the verification to finish, then try again.");
+    if (!altcha) return say("Please wait for the verification to finish, then try again.");
 
     const send = $<HTMLButtonElement>("evidence-send");
     if (send) send.disabled = true;
@@ -106,7 +98,7 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
         body: JSON.stringify({
           note,
           evidenceUrl: evidenceUrl || undefined,
-          turnstileToken,
+          altcha,
           website: website || undefined,
         }),
       });
@@ -115,7 +107,7 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
         say("Thank you. A maintainer will review your evidence.");
         form.reset();
         if (send) send.disabled = false;
-        resetTurnstile();
+        resetBotCheck();
         return;
       }
       if (res.status === 429) say("Too many submissions from your network. Try again in an hour.");
@@ -126,11 +118,6 @@ const field = "mt-1 w-full border border-clay-beige rounded-lg bg-white px-3 py-
       say("Network error. Please try again.");
     }
     if (send) send.disabled = false;
-    resetTurnstile();
+    resetBotCheck();
   });
 </script>
-{
-  turnstileSiteKey && (
-    <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
-  )
-}

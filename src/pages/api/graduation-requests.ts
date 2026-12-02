@@ -2,7 +2,8 @@ import type { APIRoute } from "astro";
 import { TooLarge, readCappedText } from "../../lib/intake/body";
 import { dispatch } from "../../lib/intake/dispatch";
 import { corsHeaders, extensionOrigin } from "../../lib/intake/extension";
-import { clientIp, rateLimit, verifyTurnstile } from "../../lib/intake/guard";
+import { verifyAltcha } from "../../lib/intake/altcha";
+import { clientIp, rateLimit } from "../../lib/intake/guard";
 import { OpenLimitReached, createGraduationRequest } from "../../lib/intake/repo";
 import { hashIp, newToken } from "../../lib/intake/tokens";
 import { getDb } from "../../lib/db";
@@ -14,10 +15,10 @@ export const prerender = false;
 const MAX_BODY_BYTES = 64 * 1024;
 const REQUESTS_PER_HOUR = 5;
 const MAX_OPEN_PER_CLOUD = 3;
-// Requests that skip Turnstile (an allowed extension Origin is trivially forgeable by a non-
+// Requests that skip the ALTCHA check (an allowed extension Origin is trivially forgeable by a non-
 // browser client) share ONE global bucket: at most 30 per hour across all clients, so a forged
 // Origin from rotating addresses cannot fill the open-request cap on every unverified cloud or
-// spam the LLM evaluation queue. Browser-form requests (Turnstile) are not counted here.
+// spam the LLM evaluation queue. Browser-form requests (ALTCHA) are not counted here.
 const EXTENSION_GLOBAL_PER_HOUR = 30;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
 
@@ -57,7 +58,7 @@ export const OPTIONS: APIRoute = ({ request }) => {
   });
 };
 
-/** POST { slug, reason?, evidence?, turnstileToken?, website? } */
+/** POST { slug, reason?, evidence?, altcha?, website? } */
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   const origin = extensionOrigin(request);
   const reply = (status: number, body: unknown) => json(status, body, origin);
@@ -93,11 +94,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   try {
     const ip = clientIp(request, clientAddress);
     if (!origin) {
-      // Only an allowed extension origin skips the bot check; everyone else needs Turnstile.
-      const token = typeof body.turnstileToken === "string" ? body.turnstileToken : "";
-      if (!token) return bad("Complete the verification", "turnstileToken");
-      if (!(await verifyTurnstile(token, ip)))
-        return bad("Verification failed, try again", "turnstileToken");
+      // Only an allowed extension origin skips the bot check; everyone else needs the ALTCHA check.
+      const token = typeof body.altcha === "string" ? body.altcha : "";
+      if (!token) return bad("Complete the verification", "altcha");
+      if (!(await verifyAltcha(token))) return bad("Verification failed, try again", "altcha");
     }
 
     const ipHash = hashIp(ip); // throws when IP_HASH_SALT is unset -> generic 500 below

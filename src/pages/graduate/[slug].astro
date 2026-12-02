@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 
+import AltchaWidget from "../../components/AltchaWidget.astro";
 import Base from "../../layouts/Base.astro";
 import { asset } from "../../lib/assets";
 import { getDb } from "../../lib/db";
@@ -30,8 +31,6 @@ if (!cloud) return new Response(null, { status: 404 });
 Astro.response.headers.set("Cache-Control", "private, no-store");
 Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
 
-// Runtime env, read per request (never baked into the build).
-const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY ?? "";
 const apiUrl = asset("api/graduation-requests");
 const statusBase = asset("graduate/status/");
 const backUrl = asset(`${slug}/`);
@@ -98,22 +97,13 @@ const field =
           <label for="website">Website</label>
           <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
         </div>
-        {
-          turnstileSiteKey ? (
-            <div class="cf-turnstile mb-6" data-sitekey={turnstileSiteKey} data-theme="light" />
-          ) : (
-            <p class="mb-6 text-sm text-warm-stone">
-              Requests are temporarily unavailable. Please try again later.
-            </p>
-          )
-        }
+        <AltchaWidget />
 
         <div id="form-error" role="alert" class="hidden mb-4 border-2 border-midnight bg-cream p-3 text-sm"></div>
 
         <button
           type="submit"
           id="submit-btn"
-          disabled={!turnstileSiteKey}
           class="bg-rich-earth hover:bg-charcoal text-cream py-4 px-8 rounded-xl text-base font-semibold w-full transition-all disabled:opacity-60 disabled:cursor-not-allowed"
         >
           Request a re-check
@@ -123,6 +113,8 @@ const field =
   </div>
 
   <script>
+    import { altchaPayload, resetAltcha } from "../../scripts/altcha-form";
+
     const form = document.getElementById("graduation-form") as HTMLFormElement | null;
     const errorBox = document.getElementById("form-error");
     const button = document.getElementById("submit-btn") as HTMLButtonElement | null;
@@ -131,20 +123,11 @@ const field =
       errorBox.textContent = message;
       errorBox.classList.remove("hidden");
     };
-    const resetTurnstile = () => {
-      try {
-        (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
-      } catch {
-        // widget not ready
-      }
-    };
-
     form?.addEventListener("submit", async (e) => {
       e.preventDefault();
       errorBox?.classList.add("hidden");
-      const turnstileToken =
-        form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]')?.value ?? "";
-      if (!turnstileToken) {
+      const altcha = altchaPayload(form);
+      if (!altcha) {
         showError("Please wait for the verification to finish, then try again.");
         return;
       }
@@ -163,7 +146,7 @@ const field =
             reason: value("reason"),
             evidence: value("evidence"),
             website: value("website"),
-            turnstileToken,
+            altcha,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -191,12 +174,7 @@ const field =
         button.disabled = false;
         button.textContent = "Request a re-check";
       }
-      resetTurnstile();
+      resetAltcha(form);
     });
   </script>
-  {
-    turnstileSiteKey && (
-      <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
-    )
-  }
 </Base>

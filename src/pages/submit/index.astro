@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 
+import AltchaWidget from "../../components/AltchaWidget.astro";
 import Base from "../../layouts/Base.astro";
 import { asset } from "../../lib/assets";
 import { submitDescription, submitTitle } from "../../lib/site-meta";
@@ -8,8 +9,6 @@ import { absoluteUrl } from "../../lib/site-urls";
 
 const homeUrl = asset("");
 const submitCanonical = `${absoluteUrl("submit")}/`;
-// Runtime env, read per request (never baked into the build).
-const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY ?? "";
 const apiUrl = asset("api/submissions");
 const statusBase = asset("submit/status/");
 const listBase = asset("");
@@ -138,15 +137,7 @@ const listBase = asset("");
             <label for="website">Website</label>
             <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
           </div>
-          {
-            turnstileSiteKey ? (
-              <div class="cf-turnstile mb-6" data-sitekey={turnstileSiteKey} data-theme="light" />
-            ) : (
-              <p class="mb-6 text-sm text-warm-stone">
-                Submissions are temporarily unavailable. Please try again later.
-              </p>
-            )
-          }
+          <AltchaWidget />
 
           <div
             id="form-error"
@@ -160,7 +151,6 @@ const listBase = asset("");
           <button
             type="submit"
             id="submit-btn"
-            disabled={!turnstileSiteKey}
             class="bg-rich-earth hover:bg-charcoal text-cream py-4 px-8 rounded-xl text-base font-semibold w-full hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:translate-y-0"
           >
             Submit for Review
@@ -172,6 +162,8 @@ const listBase = asset("");
   </div>
 
   <script>
+    import { altchaPayload, resetAltcha } from "../../scripts/altcha-form";
+
     // "Back" returns to wherever the visitor came from on this site (the list,
     // a detail page, ...). Direct visits / external referrers keep the href
     // fallback to the homepage.
@@ -280,15 +272,6 @@ const listBase = asset("");
       box.classList.remove("hidden");
     }
 
-    // Cloudflare Turnstile (api.js) is loaded below; reset gives a fresh single-use token.
-    const resetTurnstile = () => {
-      try {
-        (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
-      } catch {
-        // widget not ready
-      }
-    };
-
     $("submission-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const form = e.currentTarget as HTMLFormElement;
@@ -302,9 +285,8 @@ const listBase = asset("");
         showError("Please enter at least one URL.");
         return;
       }
-      const turnstileToken =
-        (form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]')?.value ?? "") || "";
-      if (!turnstileToken) {
+      const altcha = altchaPayload(form);
+      if (!altcha) {
         showError("Please wait for the verification to finish, then try again.");
         return;
       }
@@ -321,14 +303,14 @@ const listBase = asset("");
           btn.disabled = false;
           btn.textContent = "Submit for Review";
         }
-        resetTurnstile();
+        resetAltcha(form);
       };
 
       try {
         const res = await fetch(form.dataset.api ?? "", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ urls, notes, turnstileToken, website }),
+          body: JSON.stringify({ urls, notes, altcha, website }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.status === 201 && typeof data.token === "string") {
@@ -352,9 +334,4 @@ const listBase = asset("");
       restore();
     });
   </script>
-  {
-    turnstileSiteKey && (
-      <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
-    )
-  }
 </Base>

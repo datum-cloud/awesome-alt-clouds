@@ -1,27 +1,5 @@
-/** Public-form abuse guards: Turnstile, rate limiting, URL safety (SSRF first line), client IP. */
+/** Public-form abuse guards (the bot check is ALTCHA, ./altcha.ts): rate limiting, URL safety (SSRF first line), client IP. */
 import { getDb } from "../db";
-
-const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-
-/** Fails closed: any error, missing secret or empty token is a rejection. */
-export async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
-  const secret = process.env.TURNSTILE_SECRET; // read at call time
-  if (!secret || !token) return false;
-  try {
-    const body = new URLSearchParams({ secret, response: token });
-    if (ip && ip !== "unknown") body.set("remoteip", ip);
-    const res = await fetch(SITEVERIFY, {
-      method: "POST",
-      body,
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { success?: boolean };
-    return data.success === true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Fixed-window counter in `rate_limits`. Returns true while the caller is within

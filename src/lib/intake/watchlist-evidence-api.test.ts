@@ -2,13 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDb } from "../db";
 import { createTestDb, type TestDb } from "../data/test-db";
 
+vi.mock("./altcha", () => ({
+  verifyAltcha: (p: string) => altchaMock(p),
+}));
+
 import { POST } from "../../pages/api/watchlist/[id]/evidence";
 
 let t: TestDb;
 let wid = 0;
-const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "IP_HASH_SALT", "TURNSTILE_SECRET"] as const;
+const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "IP_HASH_SALT", "ALTCHA_HMAC_KEY"] as const;
 const saved: Record<string, string | undefined> = {};
-let turnstileOk = true;
+let altchaOk = true;
+const altchaMock = vi.fn<(payload: string) => Promise<boolean>>(async () => altchaOk);
 
 beforeEach(async () => {
   for (const k of KEYS) saved[k] = process.env[k];
@@ -16,12 +21,8 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.IP_HASH_SALT = "salt";
-  process.env.TURNSTILE_SECRET = "sekret";
-  turnstileOk = true;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ success: turnstileOk })))
-  );
+  altchaOk = true;
+  altchaMock.mockClear();
   resetDb();
   const r = await t.client.execute(
     "INSERT INTO watchlist (name, url, category, date_added, reason_not_qualifying, criteria_need, last_reviewed) VALUES ('Acme','https://acme.example/','X','2026-01-01','r','c','2026-01-02') RETURNING id"
@@ -49,7 +50,7 @@ function call(id: string | number, body: unknown, opts: { ip?: string; raw?: str
     params: { id: String(id) },
   } as unknown as Parameters<typeof POST>[0]);
 }
-const base = { note: "Pricing page is public now.", turnstileToken: "tok" };
+const base = { note: "Pricing page is public now.", altcha: "tok" };
 const count = async () =>
   Number((await t.client.execute("SELECT count(*) AS n FROM watchlist_evidence")).rows[0].n);
 
@@ -101,9 +102,9 @@ describe("POST /api/watchlist/[id]/evidence", () => {
     expect(await count()).toBe(0);
   });
 
-  it("requires a valid Turnstile token", async () => {
+  it("requires a valid ALTCHA token", async () => {
     expect((await call(wid, { note: "x" })).status).toBe(400);
-    turnstileOk = false;
+    altchaOk = false;
     expect((await call(wid, base)).status).toBe(400);
     expect(await count()).toBe(0);
   });
@@ -122,7 +123,7 @@ describe("POST /api/watchlist/[id]/evidence", () => {
     const res = await call(wid, { ...base, website: "http://spam.example" });
     expect(res.status).toBe(201);
     expect(await count()).toBe(0);
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(altchaMock).not.toHaveBeenCalled();
   });
 
   it("caps open evidence per row (409) even under concurrency", async () => {
