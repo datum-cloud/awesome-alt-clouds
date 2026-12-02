@@ -19,11 +19,28 @@ function urljoin(base: string, href: string): string {
   }
 }
 
+/**
+ * Host + path of an http(s) link, lowercased; "" for anything else. The query string and fragment
+ * are left out: tracking pixels carry words like `tw_iframe_status` there. Mirrors `_link_target`.
+ */
+function linkTarget(baseUrl: string, href: string): string {
+  try {
+    const u = new URL(urljoin(baseUrl, href));
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return (u.host + u.pathname).toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 function findLinkMatching(html: string, baseUrl: string, patterns: string[]): string | null {
   const links = findLinks(parseHtml(html));
   for (const pattern of patterns) {
     for (const link of links) {
-      if (link.href.toLowerCase().includes(pattern) || link.text.toLowerCase().includes(pattern)) {
+      if (
+        linkTarget(baseUrl, link.href).includes(pattern) ||
+        link.text.toLowerCase().includes(pattern)
+      ) {
         return urljoin(baseUrl, link.href);
       }
     }
@@ -179,8 +196,10 @@ export async function checkSla(page: FetchedPage, deps: FetchPageDeps = {}): Pro
   if (statusUrl) return { ...result, passed: true, evidence: `Status page found: ${statusUrl}` };
 
   const text = getText(parseHtml(page.html)).toLowerCase();
+  // "sla" only as a word: "translate", "islands", "Slack" are not an SLA.
   if (
-    ["sla", "service level", "99.9%", "99.99%", "uptime guarantee"].some((p) => text.includes(p))
+    /\bsla\b/.test(text) ||
+    ["service level", "99.9%", "99.99%", "uptime guarantee"].some((p) => text.includes(p))
   ) {
     return { ...result, passed: true, evidence: "SLA mentioned on website" };
   }

@@ -63,14 +63,21 @@ def find_link_matching(soup, base_url, patterns):
         return None
 
     for pattern in patterns:
-        # Check href attributes
         for a in soup.find_all('a', href=True):
-            href = a['href'].lower()
             text = a.get_text().lower()
-            if pattern in href or pattern in text:
+            if pattern in _link_target(base_url, a['href']) or pattern in text:
                 return urljoin(base_url, a['href'])
 
     return None
+
+
+def _link_target(base_url, href):
+    """Host + path of an http(s) link, lowercased; '' for anything else. The query string and
+    fragment are left out: tracking pixels carry words like `tw_iframe_status` there."""
+    parsed = urlparse(urljoin(base_url, href))
+    if parsed.scheme not in ('http', 'https'):
+        return ''
+    return (parsed.netloc + parsed.path).lower()
 
 
 def _check_pricing_indicators(soup):
@@ -203,13 +210,13 @@ def check_production_indicators(soup, base_url):
     # Check for SLA in page text
     if soup:
         text = soup.get_text().lower()
-        sla_patterns = ['sla', 'service level', '99.9%', '99.99%', 'uptime guarantee']
+        # "sla" only as a word: "translate", "islands", "Slack" are not an SLA.
+        sla_patterns = ['service level', '99.9%', '99.99%', 'uptime guarantee']
 
-        for pattern in sla_patterns:
-            if pattern in text:
-                result['passed'] = True
-                result['evidence'] = f'SLA mentioned on website'
-                return result
+        if re.search(r'\bsla\b', text) or any(p in text for p in sla_patterns):
+            result['passed'] = True
+            result['evidence'] = 'SLA mentioned on website'
+            return result
 
     # Try common status page URLs
     domain = urlparse(base_url).netloc.replace('www.', '')
