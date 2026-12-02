@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { requireAdmin } from "../../../../lib/admin/guard";
-import { evaluateNow } from "../../../../lib/admin/evaluate";
+import { evaluateNow, recoverApproving } from "../../../../lib/admin/evaluate";
 import { approve, loadGraduation, reevaluate, reject } from "../../../../lib/admin/graduations";
 import type { Result } from "../../../../lib/admin/submissions";
 import { TooLarge, readCappedText } from "../../../../lib/intake/body";
@@ -45,7 +45,7 @@ export const POST: APIRoute = async ({ request, params }) => {
   const action = body.action;
   if (
     typeof action !== "string" ||
-    !["approve", "reject", "reevaluate", "evaluate"].includes(action)
+    !["approve", "reject", "reevaluate", "evaluate", "recover"].includes(action)
   ) {
     return json(400, { error: "Unknown action", field: "action" });
   }
@@ -60,6 +60,8 @@ export const POST: APIRoute = async ({ request, params }) => {
         return respond(await reject(row, admin.login, body.reason));
       case "evaluate":
         return respond(await evaluateNow("graduation_requests", id, admin.login));
+      case "recover":
+        return respond(await recoverApproving("graduation_requests", id, admin.login));
       default:
         return respond(await reevaluate(row, admin.login));
     }

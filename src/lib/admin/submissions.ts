@@ -9,7 +9,7 @@ import { approveSubmission } from "../intake/approve/approve-job";
 import { dispatch } from "../intake/dispatch";
 import { intakeRunnerMode } from "../intake/mode";
 import { transition } from "../intake/repo";
-import { evaluateNow } from "./evaluate";
+import { dailyCapRefusal, evaluateNow } from "./evaluate";
 import { cleanReadmeText, cleanReadmeUrl } from "../readme-text";
 import { CATEGORIES, isValidTag, tagFamily } from "../taxonomy";
 
@@ -334,6 +334,11 @@ export async function reevaluate(row: SubmissionRow, actor: string): Promise<Res
     return conflict(
       `Submission is '${row.status}'; only evaluated or failed rows can be re-evaluated`
     );
+  }
+  if (intakeRunnerMode() === "server") {
+    // Refuse before the row leaves `evaluated`: a requeued row cannot be approved.
+    const refusal = await dailyCapRefusal();
+    if (refusal) return refusal;
   }
   const won = await transition("submissions", row.id, row.status, "queued", {
     actor,

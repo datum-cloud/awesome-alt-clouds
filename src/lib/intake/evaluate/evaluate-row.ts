@@ -28,6 +28,13 @@ export type EvaluateOutcome = "evaluated" | "duplicate" | "failed" | "skipped";
 export interface EvaluateRowDeps extends EvaluateDeps {
   evaluate?: typeof evaluateService;
   generate?: typeof generateMetadata;
+  /** Fired when the request deadline passed: the attempt must not write a result. */
+  signal?: AbortSignal;
+}
+
+/** Throws once the attempt was cancelled, so a late result never overwrites a newer state. */
+export function assertNotCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new Error("Evaluation was cancelled at the request deadline");
 }
 
 const CRITERIA_KEYS = ["pricing", "self_service", "sla"] as const;
@@ -103,6 +110,7 @@ export async function evaluateSubmissionRow(
     const clouds: ListedCloud[] = await loadClouds(db);
     const dup = await findDuplicate(url, "", clouds, deps);
     if (dup && (dup.kind === "exact_domain" || dup.kind === "redirect_domain")) {
+      assertNotCancelled(deps.signal);
       await transition("submissions", id, "evaluating", "duplicate", {
         actor: ACTOR,
         action: "evaluate.duplicate",
@@ -148,6 +156,7 @@ export async function evaluateSubmissionRow(
         Boolean(result.criteria[i].passed),
       ])
     );
+    assertNotCancelled(deps.signal);
     await transition("submissions", id, "evaluating", "evaluated", {
       actor: ACTOR,
       action: "evaluate.finish",

@@ -8,7 +8,7 @@ import { getDb } from "../../db";
 import { CATEGORIES } from "../../taxonomy";
 import { transition } from "../repo";
 import { normalizeClassification } from "./classify";
-import type { EvaluateOutcome, EvaluateRowDeps } from "./evaluate-row";
+import { assertNotCancelled, type EvaluateOutcome, type EvaluateRowDeps } from "./evaluate-row";
 import { evaluateService, generateMetadata, type Metadata } from "./evaluate-service";
 import { renderResultMarkdown } from "./report";
 
@@ -81,6 +81,7 @@ export async function evaluateGraduationRow(
     const cloud = await cloudFor(id);
     if (!cloud) throw new Error("the cloud no longer exists");
     if (!cloud.unverified) {
+      assertNotCancelled(deps.signal);
       await transition("graduation_requests", id, "evaluating", "duplicate", {
         actor: ACTOR,
         action: "graduation.already_verified",
@@ -127,6 +128,7 @@ export async function evaluateGraduationRow(
       tags: classified.tags,
     };
 
+    assertNotCancelled(deps.signal);
     await transition("graduation_requests", id, "evaluating", "evaluated", {
       actor: ACTOR,
       action: "graduation.evaluate_finish",

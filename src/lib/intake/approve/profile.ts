@@ -17,6 +17,12 @@ import type { Guard, Stmt } from "../repo";
 export const PROFILE_MODEL = "claude-sonnet-5";
 export const PROFILE_MAX_TOKENS = 2048;
 export const DEFAULT_PROFILE_TIMEOUT_MS = 35_000;
+
+/** The profile budget: INTAKE_PROFILE_TIMEOUT_SECONDS (whole seconds) or 35 s. */
+export function profileTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number((env.INTAKE_PROFILE_TIMEOUT_SECONDS ?? "").trim());
+  return Number.isInteger(n) && n > 0 ? n * 1000 : DEFAULT_PROFILE_TIMEOUT_MS;
+}
 export const PRICING_MODELS = [
   "hourly",
   "monthly",
@@ -214,7 +220,7 @@ export async function buildProfile(
     timer = setTimeout(() => {
       controller.abort();
       resolve(null);
-    }, opts.timeoutMs ?? DEFAULT_PROFILE_TIMEOUT_MS);
+    }, opts.timeoutMs ?? profileTimeoutMs());
   });
   const work = (async () => {
     const page = await (opts.fetchPage ?? ((u: string) => fetchPageWithFallback(u)))(service.url);

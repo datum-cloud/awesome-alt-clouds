@@ -105,6 +105,24 @@ describe("evaluateSubmissionRow", () => {
     expect(await audit(id)).toEqual(["evaluate.start", "evaluate.finish"]);
   });
 
+  it("a cancelled evaluation never writes its result", async () => {
+    const id = await seed();
+    const ctrl = new AbortController();
+    const evaluate = vi.fn(async () => {
+      ctrl.abort(); // the request deadline fired while the work was running
+      return goodResult();
+    });
+    const outcome = await evaluateSubmissionRow(id, {
+      evaluate,
+      fetchImpl: noNetwork,
+      lookup,
+      signal: ctrl.signal,
+    });
+    expect(outcome).toBe("failed");
+    expect((await row(id)).status).toBe("failed");
+    expect(await audit(id)).not.toContain("evaluate.finish");
+  });
+
   it("marks an exact-domain duplicate without evaluating", async () => {
     await t.client.execute(
       "INSERT INTO clouds (slug, name, url, description, score, category) VALUES ('listed','Listed Co','https://www.acme.example/','d',3,'Service Clouds')"

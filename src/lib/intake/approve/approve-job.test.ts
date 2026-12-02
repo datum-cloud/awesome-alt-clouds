@@ -306,6 +306,29 @@ describe("profile", () => {
     });
   });
 
+  it("buildProfile takes its budget from INTAKE_PROFILE_TIMEOUT_SECONDS", async () => {
+    const before = process.env.INTAKE_PROFILE_TIMEOUT_SECONDS;
+    process.env.INTAKE_PROFILE_TIMEOUT_SECONDS = "1";
+    try {
+      const started = Date.now();
+      const p = await buildProfile(
+        {
+          name: "Acme",
+          url: "https://acme.example/",
+          score: 3,
+          category: "Infrastructure Clouds",
+          description: "d",
+        },
+        { fetchPage: async () => null, callClaude: () => new Promise(() => {}) }
+      );
+      expect(p).toBeNull();
+      expect(Date.now() - started).toBeLessThan(5000);
+    } finally {
+      if (before === undefined) delete process.env.INTAKE_PROFILE_TIMEOUT_SECONDS;
+      else process.env.INTAKE_PROFILE_TIMEOUT_SECONDS = before;
+    }
+  });
+
   it("buildProfile returns null on timeout", async () => {
     const p = await buildProfile(
       {

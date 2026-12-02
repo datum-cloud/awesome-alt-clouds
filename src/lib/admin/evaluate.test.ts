@@ -4,12 +4,19 @@ import { resetDb } from "../db";
 import { createTestDb, type TestDb } from "../data/test-db";
 import { transition } from "../intake/repo";
 
-const evaluateMock = vi.fn<(id: number) => Promise<string>>();
+type Deps = { signal?: AbortSignal; fetchImpl?: typeof fetch };
+const evaluateMock = vi.fn<(id: number, deps?: Deps) => Promise<string>>();
 vi.mock("../intake/evaluate/evaluate-row", () => ({
-  evaluateSubmissionRow: (id: number) => evaluateMock(id),
+  evaluateSubmissionRow: (id: number, deps?: Deps) => evaluateMock(id, deps),
 }));
 
-import { evaluateAllQueued, evaluateNow, showEvaluate } from "./evaluate";
+import {
+  evaluateAllQueued,
+  evaluateNow,
+  recoverApproving,
+  showEvaluate,
+  showRecover,
+} from "./evaluate";
 
 let t: TestDb;
 const KEYS = [
@@ -82,7 +89,7 @@ describe("evaluateNow", () => {
     const r = await evaluateNow("submissions", id, "octo");
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ ok: true, status: "evaluated" });
-    expect(evaluateMock).toHaveBeenCalledWith(id);
+    expect(evaluateMock.mock.calls[0][0]).toBe(id);
     expect((await row(id)).status).toBe("evaluated");
   });
 
@@ -172,6 +179,32 @@ describe("evaluateNow", () => {
     await new Promise((r) => setTimeout(r, 250));
   });
 
+  it("the deadline cancels the abandoned evaluation and its outbound requests", async () => {
+    let seen: Deps | undefined;
+    evaluateMock.mockImplementation(async (id, deps) => {
+      seen = deps;
+      await transition("submissions", id, "queued", "evaluating", {
+        actor: "evaluate",
+        action: "evaluate.start",
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      return "evaluated";
+    });
+    const id = await sub("queued");
+    const r = await evaluateNow("submissions", id, "octo", { deadlineMs: 20 });
+    expect(r.status).toBe(504);
+    expect(seen?.signal?.aborted).toBe(true);
+    const inner = vi.fn<typeof fetch>(async () => new Response("ok"));
+    vi.stubGlobal("fetch", inner);
+    try {
+      await seen!.fetchImpl!("https://x.example/");
+      expect((inner.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  });
+
   it("two concurrent clicks on one row call the evaluator once", async () => {
     const id = await sub("queued");
     const [a, b] = await Promise.all([
@@ -219,10 +252,65 @@ describe("Re-evaluate in server mode", () => {
     vi.unstubAllGlobals();
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ status: "evaluated" });
-    expect(evaluateMock).toHaveBeenCalledWith(id);
+    expect(evaluateMock.mock.calls[0][0]).toBe(id);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(await actions()).toContain("submission.reevaluate");
   });
+});
+
+describe("Re-evaluate at the daily cap", () => {
+  it("is refused before the row leaves evaluated", async () => {
+    const { loadSubmission, reevaluate } = await import("./submissions");
+    process.env.INTAKE_DAILY_EVALUATION_CAP = "1";
+    await t.client.execute({
+      sql: "INSERT INTO audit_log (actor, action, target_type, target_id, payload, created_at) VALUES ('evaluate', 'evaluate.start', 'submission', 99, '{}', ?)",
+      args: [minutesAgo(0)],
+    });
+    const id = await sub("evaluated");
+    const r = await reevaluate((await loadSubmission(id))!, "octo");
+    expect(r.status).toBe(429);
+    expect((await row(id)).status).toBe("evaluated");
+    expect(evaluateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("recoverApproving", () => {
+  it("returns an approving row older than 5 minutes to evaluated, audited", async () => {
+    const id = await sub("approving", 6);
+    const r = await recoverApproving("submissions", id, "octo");
+    expect(r.status).toBe(200);
+    const after = await row(id);
+    expect(after.status).toBe("evaluated");
+    expect(String(after.last_error)).toMatch(/did not finish/);
+    expect(await actions()).toContain("submission.approve.recover");
+  });
+  it("leaves a recent approving row alone", async () => {
+    const id = await sub("approving", 2);
+    expect((await recoverApproving("submissions", id, "octo")).status).toBe(409);
+    expect((await row(id)).status).toBe("approving");
+  });
+  it("is refused in actions mode (the approve job owns the row)", async () => {
+    process.env.INTAKE_RUNNER = "actions";
+    const id = await sub("approving", 60);
+    expect((await recoverApproving("submissions", id, "octo")).status).toBe(409);
+  });
+  it("showRecover matches the same rule", () => {
+    const now = Date.now();
+    const at = (m: number) => new Date(now - m * 60_000).toISOString();
+    expect(showRecover({ status: "approving", statusChangedAt: at(6) }, "server", now)).toBe(true);
+    expect(showRecover({ status: "approving", statusChangedAt: at(2) }, "server", now)).toBe(false);
+    expect(showRecover({ status: "approving", statusChangedAt: at(6) }, "actions", now)).toBe(
+      false
+    );
+  });
+  it.each(["src/pages/awesome/submissions/[id].astro", "src/pages/awesome/graduations/[id].astro"])(
+    "%s offers the recovery button",
+    (file) => {
+      const src = readFileSync(file, "utf8");
+      expect(src).toMatch(/showRecover\(/);
+      expect(src).toMatch(/data-action="recover"/);
+    }
+  );
 });
 
 describe("evaluateAllQueued", () => {

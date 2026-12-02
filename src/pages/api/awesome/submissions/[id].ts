@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { evaluateNow } from "../../../../lib/admin/evaluate";
+import { evaluateNow, recoverApproving } from "../../../../lib/admin/evaluate";
 import { requireAdmin } from "../../../../lib/admin/guard";
 import {
   approve,
@@ -51,7 +51,7 @@ export const POST: APIRoute = async ({ request, params }) => {
   const action = body.action;
   if (
     typeof action !== "string" ||
-    !["approve", "reject", "watchlist", "reevaluate", "evaluate"].includes(action)
+    !["approve", "reject", "watchlist", "reevaluate", "evaluate", "recover"].includes(action)
   ) {
     return json(400, { error: "Unknown action", field: "action" });
   }
@@ -73,6 +73,8 @@ export const POST: APIRoute = async ({ request, params }) => {
         );
       case "evaluate":
         return respond(await evaluateNow("submissions", id, admin.login));
+      case "recover":
+        return respond(await recoverApproving("submissions", id, admin.login));
       default:
         return respond(await reevaluate(row, admin.login));
     }

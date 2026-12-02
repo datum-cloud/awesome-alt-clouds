@@ -14,7 +14,8 @@
  */
 import { getDb } from "../db";
 import { evaluateGraduationRow } from "../intake/evaluate/evaluate-graduation";
-import { evaluateSubmissionRow } from "../intake/evaluate/evaluate-row";
+import { evaluateSubmissionRow, type EvaluateRowDeps } from "../intake/evaluate/evaluate-row";
+import { callClaude, type ClaudeRequest } from "../intake/evaluate/llm";
 import { intakeRunnerMode, type RunnerMode } from "../intake/mode";
 import { transition, type Table } from "../intake/repo";
 import type { Result } from "./submissions";
@@ -23,6 +24,8 @@ export const EVALUATING_STALE_MINUTES = 10;
 export const DEFAULT_DEADLINE_SECONDS = 50;
 export const DEFAULT_DAILY_CAP = 200;
 export const DEFAULT_BATCH_LIMIT = 3;
+/** An `approving` row older than this belongs to an approve request that died. */
+export const APPROVING_STALE_MINUTES = 5;
 
 type Outcome = "evaluated" | "duplicate" | "failed" | "skipped";
 
@@ -31,10 +34,28 @@ const PREFIX: Record<Table, string> = {
   graduation_requests: "graduation",
 };
 
-const EVALUATORS: Record<Table, (id: number) => Promise<Outcome>> = {
-  submissions: (id) => evaluateSubmissionRow(id),
-  graduation_requests: (id) => evaluateGraduationRow(id),
+const EVALUATORS: Record<Table, (id: number, deps: EvaluateRowDeps) => Promise<Outcome>> = {
+  submissions: (id, deps) => evaluateSubmissionRow(id, deps),
+  graduation_requests: (id, deps) => evaluateGraduationRow(id, deps),
 };
+
+const withSignal = (own: AbortSignal | null | undefined, cancel: AbortSignal) =>
+  own ? AbortSignal.any([own, cancel]) : cancel;
+
+/**
+ * Evaluator deps whose every outbound request (page fetches, probes, Claude) is cancelled with
+ * `cancel`, and which refuse to write a result once it fired.
+ */
+function cancellable(cancel: AbortSignal): EvaluateRowDeps {
+  const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) =>
+    fetch(input, { ...init, signal: withSignal(init?.signal, cancel) })) as typeof fetch;
+  return {
+    signal: cancel,
+    fetchImpl,
+    callClaude: (req: ClaudeRequest) =>
+      callClaude({ ...req, signal: withSignal(req.signal, cancel) }),
+  };
+}
 
 /** Rows with an evaluation running in THIS process (cross-instance races are settled by CAS). */
 const inFlight = new Set<string>();
@@ -48,9 +69,9 @@ function positiveInt(raw: string | undefined, fallback: number): number {
 
 export type EvaluateRow = { status: string; statusChangedAt: string | null };
 
-function isStale(row: EvaluateRow, nowMs: number): boolean {
+function isStale(row: EvaluateRow, nowMs: number, minutes = EVALUATING_STALE_MINUTES): boolean {
   const changed = row.statusChangedAt ? Date.parse(row.statusChangedAt) : NaN;
-  return Number.isNaN(changed) || nowMs - changed > EVALUATING_STALE_MINUTES * 60_000;
+  return Number.isNaN(changed) || nowMs - changed > minutes * 60_000;
 }
 
 /** Whether a detail page shows the Evaluate button for this row. */
@@ -61,6 +82,61 @@ export function showEvaluate(
 ): boolean {
   if (mode !== "server") return false;
   return row.status === "queued" || (row.status === "evaluating" && isStale(row, nowMs));
+}
+
+/** Whether a detail page offers "Return to evaluated" for an approve that never finished. */
+export function showRecover(
+  row: EvaluateRow,
+  mode: RunnerMode = intakeRunnerMode(),
+  nowMs = Date.now()
+): boolean {
+  return (
+    mode === "server" && row.status === "approving" && isStale(row, nowMs, APPROVING_STALE_MINUTES)
+  );
+}
+
+/**
+ * Server mode only: an `approving` row older than APPROVING_STALE_MINUTES was left by an approve
+ * request that was cut off (restart, proxy timeout, frozen instance); nothing will finish it.
+ * Return it to `evaluated` (CAS + audit) so the maintainer can approve again.
+ */
+export async function recoverApproving(table: Table, id: number, actor: string): Promise<Result> {
+  if (intakeRunnerMode() !== "server") {
+    return conflict("The approve job owns this row here (INTAKE_RUNNER=actions)");
+  }
+  const row = await loadRow(table, id);
+  if (!row) return { status: 404, body: { error: "Not found" } };
+  if (!showRecover(row, "server")) {
+    return conflict(
+      `Only a row stuck in 'approving' for more than ${APPROVING_STALE_MINUTES} minutes can be returned`
+    );
+  }
+  const won = await transition(table, id, "approving", "evaluated", {
+    actor,
+    action: `${PREFIX[table]}.approve.recover`,
+    fields: { last_error: "The approval did not finish (the request was cut off); approve again" },
+  });
+  if (!won) return conflict("Row was already changed by someone else");
+  return { status: 200, body: { ok: true, status: "evaluated" } };
+}
+
+function dailyCap(override?: number): number {
+  return override ?? positiveInt(process.env.INTAKE_DAILY_EVALUATION_CAP, DEFAULT_DAILY_CAP);
+}
+
+/** The 429 answer when today's evaluations reached the cap, else null. */
+export async function dailyCapRefusal(
+  nowMs = Date.now(),
+  override?: number
+): Promise<Result | null> {
+  const cap = dailyCap(override);
+  if ((await evaluationsToday(nowMs)) < cap) return null;
+  return {
+    status: 429,
+    body: {
+      error: `Daily evaluation cap reached (${cap}). Try again after 00:00 UTC or raise INTAKE_DAILY_EVALUATION_CAP.`,
+    },
+  };
 }
 
 async function evaluationsToday(nowMs: number): Promise<number> {
@@ -123,16 +199,8 @@ export async function evaluateNow(
       return conflict(`Row is '${row.status}'; only queued rows can be evaluated`);
     }
 
-    const cap =
-      opts.dailyCap ?? positiveInt(process.env.INTAKE_DAILY_EVALUATION_CAP, DEFAULT_DAILY_CAP);
-    if ((await evaluationsToday(nowMs)) >= cap) {
-      return {
-        status: 429,
-        body: {
-          error: `Daily evaluation cap reached (${cap}). Try again after 00:00 UTC or raise INTAKE_DAILY_EVALUATION_CAP.`,
-        },
-      };
-    }
+    const refusal = await dailyCapRefusal(nowMs, opts.dailyCap);
+    if (refusal) return refusal;
 
     if (row.status === "evaluating") {
       const won = await transition(table, id, "evaluating", "queued", {
@@ -145,7 +213,8 @@ export async function evaluateNow(
     const deadlineMs =
       opts.deadlineMs ??
       positiveInt(process.env.INTAKE_EVALUATE_DEADLINE_SECONDS, DEFAULT_DEADLINE_SECONDS) * 1000;
-    const work = evaluator(id);
+    const cancel = new AbortController();
+    const work = evaluator(id, cancellable(cancel.signal));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<"timeout">((resolve) => {
       timer = setTimeout(() => resolve("timeout"), deadlineMs);
@@ -163,6 +232,7 @@ export async function evaluateNow(
       // Keep the lock until the abandoned attempt settles, so a re-click on this instance cannot
       // start a second evaluation of the same row while the first is still writing.
       release = false;
+      cancel.abort(); // stop its fetches and model calls; it can no longer write a result
       void work.catch(() => undefined).finally(() => inFlight.delete(key));
       const seconds = Math.round(deadlineMs / 1000);
       await transition(table, id, "evaluating", "failed", {
