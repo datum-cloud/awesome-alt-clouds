@@ -37,6 +37,10 @@ Deleting a branch removes its preview (autoclean). To preview:
 3. Push more commits and run it again: the same workload, URL and database are
    updated (the branch's new migrations are applied; the data is kept). Tick
    `reset_db` to throw the preview's data away and copy production again.
+   Set `intake_runner: server` to let the admin console evaluate and approve
+   inside the request (the **Evaluate** button) instead of the GitHub workflows.
+   A preview has its own database and `settings` row, so it can run `server`
+   while production still runs `actions`; exactly one runner is live per database.
 4. When done, run **Preview Datum Compute cleanup** with `action: destroy` and
    the branch, or just delete the branch (autoclean). Both also destroy the
    preview database. `action: list` shows every
@@ -183,6 +187,10 @@ short time between the rollout and the policy reaching the edge.
    token with `contents: write` on this repository only, separate from production's
    `INTAKE_DISPATCH_TOKEN`), and optionally the repository variable
    **`EXTENSION_ORIGINS`**. The deploy job stops if the first two are missing.
+   With `intake_runner: server` the repository secret **`ANTHROPIC_API_KEY`** is
+   required instead of the dispatch token (which becomes optional), and the
+   optional repository variable **`INTAKE_DAILY_EVALUATION_CAP`** (default 200)
+   caps evaluations per UTC day.
 6. The GHCR package `awesome-alt-clouds-compute` is already public with this
    repository on the Write role (see docs/datum-compute.md). Preview tags go to
    the same package, so **anyone can pull a preview image**, including unmerged

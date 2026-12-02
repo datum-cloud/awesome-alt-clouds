@@ -41,6 +41,11 @@ on:
         description: Destroy the preview database first and copy production again
         type: boolean
         default: false
+      intake_runner:
+        description: Who evaluates and approves intake rows on this preview (server = the admin console, in the request)
+        type: choice
+        options: [actions, server]
+        default: actions
 
 permissions:
   contents: read
@@ -314,6 +319,12 @@ jobs:
           PREVIEW_IP_HASH_SALT: ${{ secrets.PREVIEW_IP_HASH_SALT }}
           PREVIEW_INTAKE_DISPATCH_TOKEN: ${{ secrets.PREVIEW_INTAKE_DISPATCH_TOKEN }}
           EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
+          # Previews run either runner independently of production (own database, own
+          # `settings` row). In server mode the model key is required and the dispatch
+          # token is optional (previews never dispatch data-changed).
+          INTAKE_RUNNER: ${{ inputs.intake_runner || 'actions' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP || '200' }}
           # Cloudflare's documented always-pass Turnstile TEST keys; never real ones here.
           TURNSTILE_TEST_SITE_KEY: "1x00000000000000000000AA"
           TURNSTILE_TEST_SECRET: "1x0000000000000000000000000000000AA"
@@ -321,9 +332,14 @@ jobs:
           # Without this, a failed deploy is hidden by tee.
           set -o pipefail
           [ -n "$PREVIEW_IP_HASH_SALT" ] || { echo "::error::the PREVIEW_IP_HASH_SALT secret is not set"; exit 1; }
-          [ -n "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || { echo "::error::the PREVIEW_INTAKE_DISPATCH_TOKEN secret is not set"; exit 1; }
+          case "$INTAKE_RUNNER" in
+            server) [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::the ANTHROPIC_API_KEY secret is not set (needed with intake_runner=server)"; exit 1; } ;;
+            actions) [ -n "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || { echo "::error::the PREVIEW_INTAKE_DISPATCH_TOKEN secret is not set"; exit 1; } ;;
+            *) echo "::error::intake_runner must be server or actions"; exit 1 ;;
+          esac
           echo "::add-mask::${PREVIEW_IP_HASH_SALT}"
-          echo "::add-mask::${PREVIEW_INTAKE_DISPATCH_TOKEN}"
+          [ -z "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || echo "::add-mask::${PREVIEW_INTAKE_DISPATCH_TOKEN}"
+          [ -z "$ANTHROPIC_API_KEY" ] || echo "::add-mask::${ANTHROPIC_API_KEY}"
           # A fresh 30-day token for this preview's database only (masked by
           # preview.sh); every deploy mints a new one.
           db_url="$(bash .github/scripts/preview.sh db-url)"
@@ -348,6 +364,9 @@ jobs:
             local extra=("$@")
             # Optional on a preview (it only lets the browser extension skip Turnstile).
             [ -z "$EXTENSION_ORIGINS" ] || extra+=(--env "EXTENSION_ORIGINS=${EXTENSION_ORIGINS}")
+            [ -z "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || extra+=(--env "GITHUB_DISPATCH_TOKEN=${PREVIEW_INTAKE_DISPATCH_TOKEN}")
+            # The model key reaches the workload only when the server runs intake.
+            [ "$INTAKE_RUNNER" != server ] || extra+=(--env "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}")
             datumctl compute deploy "$PREVIEW_WORKLOAD" \
               --project "$DATUM_PROJECT" \
               --image "$image" \
@@ -362,7 +381,8 @@ jobs:
               --env "TURNSTILE_SITE_KEY=${TURNSTILE_TEST_SITE_KEY}" \
               --env "TURNSTILE_SECRET=${TURNSTILE_TEST_SECRET}" \
               --env "IP_HASH_SALT=${PREVIEW_IP_HASH_SALT}" \
-              --env "GITHUB_DISPATCH_TOKEN=${PREVIEW_INTAKE_DISPATCH_TOKEN}" \
+              --env "INTAKE_RUNNER=${INTAKE_RUNNER}" \
+              --env "INTAKE_DAILY_EVALUATION_CAP=${INTAKE_DAILY_EVALUATION_CAP}" \
               "${extra[@]}" \
               --yes | tee "$RUNNER_TEMP/deploy.log"
           }

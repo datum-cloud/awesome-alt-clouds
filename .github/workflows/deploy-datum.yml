@@ -51,6 +51,11 @@ env:
   HTTP_PORT: 3000
   DATUMCTL_VERSION: 0.23.0
   COMPUTE_PLUGIN_VERSION: v0.12.10
+  # Which runner evaluates and approves intake rows: `actions` (the GitHub workflows) or
+  # `server` (the admin console runs them inside the request). Exactly one is live; the
+  # server publishes this value to the `settings` table and the Python jobs exit without
+  # work when it is `server`. Flipped to `server` by the cutover PR.
+  INTAKE_RUNNER: actions
 
 jobs:
   deploy:
@@ -100,6 +105,8 @@ jobs:
           ADMIN_GITHUB_LOGINS: ${{ vars.ADMIN_GITHUB_LOGINS }}
           GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
           EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP }}
         run: |
           missing=""
           for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN_RW TURSO_ORG TURNSTILE_SITE_KEY \
@@ -108,6 +115,14 @@ jobs:
             # (runtime names; the repository secret/variable names are in the env block above)
             [ -n "${!name}" ] || missing="${missing} ${name}"
           done
+          case "$INTAKE_RUNNER" in
+            server) [ -n "$ANTHROPIC_API_KEY" ] || missing="${missing} ANTHROPIC_API_KEY" ;;
+            actions) ;;
+            *) echo "::error::INTAKE_RUNNER must be server or actions"; exit 1 ;;
+          esac
+          case "${INTAKE_DAILY_EVALUATION_CAP:-200}" in
+            '' | *[!0-9]* | 0) echo "::error::INTAKE_DAILY_EVALUATION_CAP must be a positive whole number"; exit 1 ;;
+          esac
           if [ -n "$missing" ]; then
             echo "::error::empty runtime settings:${missing} (GITHUB_OAUTH_CLIENT_ID/_SECRET and GITHUB_DISPATCH_TOKEN come from the ADMIN_OAUTH_CLIENT_ID/_SECRET and INTAKE_DISPATCH_TOKEN repository settings). See docs/superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md"
             exit 1
@@ -249,12 +264,19 @@ jobs:
           ADMIN_GITHUB_LOGINS: ${{ vars.ADMIN_GITHUB_LOGINS }}
           GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
           EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP }}
         run: |
           set -o pipefail
           for secret in "$TURSO_AUTH_TOKEN_RW" "$TURNSTILE_SECRET" "$IP_HASH_SALT" \
-            "$GITHUB_OAUTH_CLIENT_SECRET" "$SESSION_SECRET" "$GITHUB_DISPATCH_TOKEN"; do
-            echo "::add-mask::${secret}"
+            "$GITHUB_OAUTH_CLIENT_SECRET" "$SESSION_SECRET" "$GITHUB_DISPATCH_TOKEN" \
+            "$ANTHROPIC_API_KEY"; do
+            [ -z "$secret" ] || echo "::add-mask::${secret}"
           done
+          # The model key reaches the workload only when the server runs intake.
+          intake=(--env "INTAKE_RUNNER=${INTAKE_RUNNER}"
+            --env "INTAKE_DAILY_EVALUATION_CAP=${INTAKE_DAILY_EVALUATION_CAP:-200}")
+          [ "$INTAKE_RUNNER" != server ] || intake+=(--env "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}")
           # The server defaults to HOST=:: (Datum networks are IPv6 only) and
           # PORT=3000. Access control (basic auth) belongs on the load balancer,
           # not in this workload. --min is per location, so two locations with
@@ -283,6 +305,7 @@ jobs:
             --env "ADMIN_GITHUB_LOGINS=${ADMIN_GITHUB_LOGINS}" \
             --env "GITHUB_DISPATCH_TOKEN=${GITHUB_DISPATCH_TOKEN}" \
             --env "EXTENSION_ORIGINS=${EXTENSION_ORIGINS}" \
+            "${intake[@]}" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
           url="$(bin/deploy-url "$RUNNER_TEMP/deploy.log")"
           echo "url=${url}" >> "$GITHUB_OUTPUT"
