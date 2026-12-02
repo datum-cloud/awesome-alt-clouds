@@ -3,7 +3,8 @@ export const prerender = false;
 
 import Base from "../../../layouts/Base.astro";
 import { asset } from "../../../lib/assets";
-import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
+import { safeHttpUrl } from "../../../lib/data/profiles";
+import { REPORT_CLASS, renderReportHtml } from "../../../lib/report-html";
 import { parseCriteria } from "../../../lib/intake/criteria";
 import { getGraduationByToken } from "../../../lib/intake/repo";
 import { absoluteUrl } from "../../../lib/site-urls";
@@ -38,7 +39,7 @@ const view = g && {
   score: g.score === null || g.score === undefined ? null : Number(g.score),
   criteria: parseCriteria(g.criteria),
   rejectReason: g.reject_reason ? String(g.reject_reason) : null,
-  reportHtml: g.report_md ? renderProfileMarkdown(String(g.report_md)) : null,
+  reportHtml: g.report_md ? renderReportHtml(String(g.report_md)) : null,
 };
 const pending = status === "queued" || status === "evaluating" || status === "approving";
 const canonical = `${absoluteUrl("graduate")}/`;
@@ -105,7 +106,7 @@ const canonical = `${absoluteUrl("graduate")}/`;
                   <span class="font-medium">Reason:</span> {view.rejectReason}
                 </p>
               )}
-              {view.reportHtml && <div class="prose-content mt-3 text-sm" set:html={view.reportHtml} />}
+              {view.reportHtml && <div class={`${REPORT_CLASS} mt-3`} set:html={view.reportHtml} />}
             </div>
           </>
         )

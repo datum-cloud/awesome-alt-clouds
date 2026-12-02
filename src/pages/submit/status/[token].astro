@@ -3,7 +3,8 @@ export const prerender = false;
 
 import Base from "../../../layouts/Base.astro";
 import { asset } from "../../../lib/assets";
-import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
+import { safeHttpUrl } from "../../../lib/data/profiles";
+import { REPORT_CLASS, renderReportHtml } from "../../../lib/report-html";
 import { parseCriteria } from "../../../lib/intake/criteria";
 import { getBatchByToken } from "../../../lib/intake/repo";
 import { absoluteUrl } from "../../../lib/site-urls";
@@ -40,7 +41,7 @@ const rows = (found?.submissions ?? []).map((s) => ({
   score: s.score === null || s.score === undefined ? null : Number(s.score),
   criteria: parseCriteria(s.criteria),
   reject_reason: s.reject_reason ? String(s.reject_reason) : null,
-  reportHtml: s.report_md ? renderProfileMarkdown(String(s.report_md)) : null,
+  reportHtml: s.report_md ? renderReportHtml(String(s.report_md)) : null,
 }));
 const pending = rows.some((r) => r.status === "queued" || r.status === "evaluating");
 const canonical = `${absoluteUrl("submit")}/`;
@@ -110,7 +111,7 @@ const canonical = `${absoluteUrl("submit")}/`;
                       <span class="font-medium">Reason:</span> {r.reject_reason}
                     </p>
                   )}
-                  {r.reportHtml && <div class="prose-content mt-3 text-sm" set:html={r.reportHtml} />}
+                  {r.reportHtml && <div class={`${REPORT_CLASS} mt-3`} set:html={r.reportHtml} />}
                 </li>
               ))}
             </ul>

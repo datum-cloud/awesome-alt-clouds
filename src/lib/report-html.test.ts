@@ -31,19 +31,22 @@ describe("renderReportHtml (the evaluation report in the admin console)", () => 
   it("drops the pull-request wording of the old pipeline", () => {
     expect(html).not.toContain("Will be included in PR");
     expect(html).not.toContain("Ready to Merge");
-    expect(html).toContain("Qualifies for the list");
+    expect(html).toContain("Meets the inclusion criteria");
+    expect(html).not.toContain("Qualifies");
   });
 
   it("puts the score on its own line", () => {
     expect(html).toMatch(/<br\s*\/?>\s*<strong>Score:<\/strong>/);
   });
 
-  it("both detail pages render the report with it, inside the table-taming wrapper", () => {
+  it("every page that shows a report renders it with this, inside the table-taming wrapper", () => {
     expect(REPORT_CLASS).toContain("table-fixed");
     expect(REPORT_CLASS).toContain("[overflow-wrap:anywhere]");
     for (const f of [
       "src/pages/awesome/submissions/[id].astro",
       "src/pages/awesome/graduations/[id].astro",
+      "src/pages/submit/status/[token].astro",
+      "src/pages/graduate/status/[token].astro",
     ]) {
       const src = readFileSync(f, "utf8");
       expect(src).toContain("renderReportHtml(");

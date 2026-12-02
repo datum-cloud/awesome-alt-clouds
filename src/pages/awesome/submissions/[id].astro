@@ -1,7 +1,7 @@
 ---
 export const prerender = false;
 
-import { REPORT_CLASS, renderReportHtml } from "../../../lib/admin/report-html";
+import { REPORT_CLASS, renderReportHtml } from "../../../lib/report-html";
 import { safeHttpUrl } from "../../../lib/data/profiles";
 import AdminShell from "../../../components/admin/AdminShell.astro";
 import RedispatchButton from "../../../components/admin/RedispatchButton.astro";
@@ -102,7 +102,7 @@ const button =
     reportHtml && (
       <section class="mb-6">
         <h2 class="mb-2 text-lg font-extrabold">Evaluation report</h2>
-        <div class={REPORT_CLASS} set:html={reportHtml} />
+        <div class={`${REPORT_CLASS} border-2 border-midnight bg-white p-4`} set:html={reportHtml} />
       </section>
     )
   }
