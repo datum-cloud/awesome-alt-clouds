@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertAdminAuthMode, assertAdminSiteOrigin } from "../db-guard";
 import { classifyPath, handleAdminRequest, requireAdmin } from "./guard";
@@ -118,12 +119,15 @@ describe("requireAdmin (oidc mode)", () => {
 
 describe("requireAdmin (preview mode)", () => {
   const basic = (u: string, p = "pw") => `Basic ${Buffer.from(`${u}:${p}`).toString("base64")}`;
+  const sha256 = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
   beforeEach(() => {
     vi.stubEnv("ADMIN_AUTH_MODE", "preview");
     vi.stubEnv("DATA_ENV", "preview");
     vi.stubEnv("SESSION_SECRET", "");
+    vi.stubEnv("ADMIN_PREVIEW_CREDENTIALS_SHA256", sha256("alice:pw"));
   });
   it("preview mode uses basic-auth user as actor", () => {
+    vi.stubEnv("ADMIN_PREVIEW_CREDENTIALS_SHA256", sha256("alice:a:b"));
     const r = requireAdmin({
       request: req("/awesome/", { headers: { authorization: basic("alice", "a:b") } }),
     });
@@ -141,6 +145,28 @@ describe("requireAdmin (preview mode)", () => {
     for (const headers of cases) {
       const r = requireAdmin({ request: req("/awesome/", { headers }) }) as Response;
       expect(r.status).toBe(401);
+    }
+  });
+  it("checks the password itself, so a made-up Basic user never gets in", () => {
+    for (const authorization of [basic("nobody", "wrong"), basic("alice", "wrong"), basic("bob")]) {
+      const r = requireAdmin({
+        request: req("/awesome/", { headers: { authorization } }),
+      }) as Response;
+      expect(r.status).toBe(401);
+    }
+  });
+  it("a 401 asks the browser for the Basic credentials", () => {
+    const r = requireAdmin({ request: req("/awesome/") }) as Response;
+    expect(r.status).toBe(401);
+    expect(r.headers.get("www-authenticate")).toMatch(/^Basic realm="[^"]+"/);
+  });
+  it("without the credentials hash (or with a malformed one) the console fails closed", () => {
+    for (const v of ["", "not-hex", sha256("alice:pw").slice(1)]) {
+      vi.stubEnv("ADMIN_PREVIEW_CREDENTIALS_SHA256", v);
+      const r = requireAdmin({
+        request: req("/awesome/", { headers: { authorization: basic("alice") } }),
+      }) as Response;
+      expect(r.status).toBe(503);
     }
   });
   it("still checks Origin on POST", () => {

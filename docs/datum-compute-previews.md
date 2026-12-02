@@ -28,7 +28,8 @@ datumctl delete secret alt-cloud-pv-<slug>-basic-auth -n default --project datum
 datumctl delete securitypolicy alt-cloud-pv-<slug> -n default --project datum-cloud
 ```
 
-Deleting a branch removes its preview (autoclean). To preview:
+Deleting a branch or closing its pull request removes its preview (autoclean);
+a failed deploy does not. To preview:
 
 1. Actions -> **Preview Datum Compute** -> Run workflow. Pick the branch in
    "Use workflow from" (or type it in `branch`). Leave `project` empty.
@@ -37,12 +38,15 @@ Deleting a branch removes its preview (autoclean). To preview:
 3. Push more commits and run it again: the same workload, URL and database are
    updated (the branch's new migrations are applied; the data is kept). Tick
    `reset_db` to throw the preview's data away and copy production again.
-   Set `intake_runner: server` to let the admin console evaluate and approve
-   inside the request (the **Evaluate** button) instead of the GitHub workflows.
-   A preview has its own database and `settings` row, so it can run `server`
-   while production still runs `actions`; exactly one runner is live per database.
+   Previews default to `intake_runner: server`: the admin console evaluates and
+   approves inside the request (the **Evaluate** button and the scheduler) instead
+   of the GitHub workflows. Pick `actions` to test the workflow path (it needs the
+   `PREVIEW_INTAKE_DISPATCH_TOKEN` secret). A preview has its own database and
+   `settings` row, so it can run `server` while production still runs `actions`;
+   exactly one runner is live per database.
 4. When done, run **Preview Datum Compute cleanup** with `action: destroy` and
-   the branch, or just delete the branch (autoclean). Both also destroy the
+   the branch, or just delete the branch or close its pull request (autoclean).
+   All of them also destroy the
    preview database. `action: list` shows every
    running preview.
 
@@ -75,8 +79,10 @@ Preview Datum Compute (branch, project, location)
        basic-auth Secret + SecurityPolicy in the same step
     9. Check the workload runs the new image
    10. Verify: no credentials -> 401, with credentials -> 200
-       (if 8-10 fail or the run is cancelled, destroy the workload: fail closed;
-       the database is kept for the next run)
+       (if 8-10 fail or the run is cancelled, `preview.sh failsafe` applies
+       basic auth again if the workload does not answer 401 without
+       credentials; the workload and the database are always kept. Missing secrets fail in
+       "Check inputs", before step 8, and never touch the running preview)
 ```
 
 | Item              | Name                                      |
@@ -112,7 +118,7 @@ command in `preview.sh` refuses `alt-cloud` (production) and any name outside
   The site reads it with a per-deploy 30-day token; `DATA_ENV=preview` makes both
   the site and the Python scripts refuse any host but `alt-clouds-pv-*`.
 - **Destroyed** with the preview (cleanup `destroy`, or autoclean when the branch
-  is deleted). A failed destroy is a warning, not a failed run; check
+  is deleted or its pull request closed). A failed destroy is a warning, not a failed run; check
   `turso db list` now and then for leftovers.
 - A preview that lives longer than 30 days without a redeploy loses database
   access when its token expires; run the workflow again.
@@ -157,15 +163,17 @@ short time between the rollout and the policy reaching the edge.
   sends `data-changed`, so README/WATCHLIST never mirror a preview.
 - **Why the deploy runs twice.** Previews hold **copies of production intake data**
   (submissions, status-page tokens, submitter notes, audit rows). Preview-mode admin
-  trusts any well-formed `Authorization: Basic` header (it relies on the load balancer
-  having validated it), and the Basic Auth policy can only be created after the
-  first deploy. So pass 1 deploys **without** `ADMIN_AUTH_MODE` (admin answers 503),
+  takes its actor from the `Authorization: Basic` header and checks the password
+  itself against `ADMIN_PREVIEW_CREDENTIALS_SHA256` (the SHA-256 of
+  `PREVIEW_BASIC_AUTH`; the password never reaches the workload), so it stays closed
+  even without the load balancer's Basic Auth. That policy can only be created after
+  the first deploy. So pass 1 deploys **without** `ADMIN_AUTH_MODE` (admin answers 503),
   `preview.sh auth` applies the Basic Auth, and pass 2 redeploys the `-o` tag of the
   same image (a new tag, because Datum does not replace an instance whose image tag is
-  unchanged) with `ADMIN_AUTH_MODE=preview` and `ADMIN_SITE_ORIGIN` (the preview's own
+  unchanged) with `ADMIN_AUTH_MODE=preview`, `ADMIN_PREVIEW_CREDENTIALS_SHA256` and `ADMIN_SITE_ORIGIN` (the preview's own
   origin, learned from pass 1). A final probe against the running instance checks the
-  Origin rule (own origin -> 303, foreign origin -> 403) and fails the run, destroying
-  the preview, if it does not hold.
+  Origin rule (own origin -> 303, foreign origin -> 403) and fails the run if it does
+  not hold (the preview is kept).
 
 ## One-time setup
 
@@ -186,9 +194,9 @@ short time between the rollout and the policy reaching the edge.
    (`openssl rand -base64 48`) and **`PREVIEW_INTAKE_DISPATCH_TOKEN`** (a fine-grained
    token with `contents: write` on this repository only, separate from production's
    `INTAKE_DISPATCH_TOKEN`), and optionally the repository variable
-   **`EXTENSION_ORIGINS`**. The deploy job stops if the first two are missing.
-   With `intake_runner: server` the repository secret **`ANTHROPIC_API_KEY`** is
-   required instead of the dispatch token (which becomes optional), and the
+   **`EXTENSION_ORIGINS`**. The salt is always required; the dispatch token only
+   with `intake_runner: actions`. With `intake_runner: server` (the default) the
+   repository secret **`ANTHROPIC_API_KEY`** is required instead, and the
    optional repository variable **`INTAKE_DAILY_EVALUATION_CAP`** (default 200)
    caps evaluations per UTC day.
 6. The GHCR package `awesome-alt-clouds-compute` is already public with this
@@ -197,16 +205,25 @@ short time between the rollout and the policy reaching the edge.
    code. Don't preview a branch whose content must stay private.
 7. Merge the three workflows and `.github/scripts/preview.sh` to `main` first.
    GitHub only offers (and accepts) a `workflow_dispatch` run for a workflow
-   that exists on the default branch, and the `delete` event of autoclean also
-   runs the default branch's workflow. After that, a preview can be started for
+   that exists on the default branch, and autoclean's `delete` and
+   `pull_request_target` events also run the default branch's workflow. After that, a preview can be started for
    any branch.
 8. Run a preview on a test branch, open the URL, then delete the branch and check
    that autoclean removed it and its database (`turso db list`).
 
 ## Security
 
-- **Fail closed.** If auth cannot be confirmed (`401` without credentials and
-  `200` with them), the run destroys the workload.
+- **A failed run never removes the preview.** A failed or cancelled deploy runs
+  `preview.sh failsafe`: if the preview does not answer `401` without credentials,
+  Basic Auth is applied again; if it still does not, the preview stays up (same
+  URL) and the step reports an error. Such a preview's **site is public**
+  (unmerged code, a copy of production data on public pages); its admin console
+  still asks for the Basic password (or JumpCloud), so fix or remove it by hand. A preview is removed only by autoclean (branch
+  deleted, pull request closed) or the cleanup workflow.
+- **Autoclean on `pull_request_target`.** That event runs with the repository's
+  secrets, so autoclean checks out the default branch only, never the pull
+  request's code, and acts only on pull requests whose head is in this repository
+  (a fork's branch name could match one of ours).
 - **Shared project credentials.** The service account can change any workload in
   `datum-cloud`; the workflows protect the others only with name checks. A
   separate preview project with its own service account removes that risk (set

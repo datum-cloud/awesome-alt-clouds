@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { assertAdminSiteOrigin } from "../db-guard";
 import { absoluteUrl } from "../site-urls";
 import { emailDomains, emailInDomains } from "./oidc";
-import { SESSION_COOKIE, getCookie, readSession, sessionSecret } from "./session";
+import { SESSION_COOKIE, getCookie, readSession, safeEqual, sessionSecret } from "./session";
 
 export type AdminContext = { request: Request };
 /** `login` is the audit actor: the JumpCloud email, or `preview:<user>` on previews. */
@@ -86,8 +87,25 @@ function deny(status: number, message: string): Response {
   });
 }
 
-/** `preview:<user>` from `Authorization: Basic`, or null. No other header is trusted. */
-function previewActor(request: Request): Admin | null {
+/** Sent with a preview 401 so the browser asks for the Basic credentials. */
+const PREVIEW_CHALLENGE = 'Basic realm="alt-cloud preview admin", charset="UTF-8"';
+
+/**
+ * The SHA-256 (hex) of the preview's `user:password`, from
+ * ADMIN_PREVIEW_CREDENTIALS_SHA256, or null when unset or malformed. The console
+ * checks the password itself, so it stays closed even if the Basic Auth in front
+ * of the preview is removed (that proxy forwards the header it checked).
+ */
+function previewCredentialsHash(): string | null {
+  const v = (process.env.ADMIN_PREVIEW_CREDENTIALS_SHA256 ?? "").trim().toLowerCase();
+  return /^[0-9a-f]{64}$/.test(v) ? v : null;
+}
+
+/**
+ * `preview:<user>` from `Authorization: Basic` whose `user:password` hashes to
+ * `expected`, or null. No other header is trusted.
+ */
+function previewActor(request: Request, expected: string): Admin | null {
   const header = request.headers.get("authorization") ?? "";
   const m = /^Basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(header);
   if (!m) return null;
@@ -100,6 +118,7 @@ function previewActor(request: Request): Admin | null {
   const user = decoded.split(":", 1)[0];
   // eslint-disable-next-line no-control-regex
   if (!user || user.length > 100 || /[\u0000-\u001f\u007f]/.test(user)) return null;
+  if (!safeEqual(createHash("sha256").update(decoded, "utf8").digest("hex"), expected)) return null;
   return { login: `preview:${user}` };
 }
 
@@ -121,8 +140,14 @@ export function requireAdmin(context: AdminContext): Admin | Response {
 
   let admin: Admin;
   if (mode === "preview") {
-    const actor = previewActor(request);
-    if (!actor) return deny(401, "Unauthorized");
+    const expected = previewCredentialsHash();
+    if (!expected) return deny(503, "Admin auth is not available");
+    const actor = previewActor(request, expected);
+    if (!actor) {
+      const res = deny(401, "Unauthorized");
+      res.headers.set("WWW-Authenticate", PREVIEW_CHALLENGE);
+      return res;
+    }
     admin = actor;
   } else {
     if (!sessionSecret()) return deny(503, "Admin auth is not available");

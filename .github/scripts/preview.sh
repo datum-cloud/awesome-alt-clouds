@@ -187,6 +187,28 @@ cmd_self_test() {
   ! (PREVIEW_DB_NAME="${DB_PREFIX}x; rm" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed an invalid name"
   ! (PREVIEW_DB_TOKEN_EXPIRY="1h; x" PREVIEW_DB_NAME="${DB_PREFIX}ok" cmd_db_token) > /dev/null 2>&1 ||
     die "a malformed token expiry was accepted"
+  # Every command that changes or destroys Datum resources must refuse production
+  # (and anything outside the preview prefix) BEFORE it calls datumctl. datumctl and
+  # turso are stubbed to exit 97 here, so a regression fails the test instead of
+  # reaching the real project.
+  local cmd target code
+  for cmd in cmd_cleanup cmd_failsafe cmd_auth; do
+    for target in awesome-alt-clouds-uk alt-cloud-website-proxy other-app; do
+      code=0
+      (
+        datumctl() { exit 97; }
+        turso() { exit 97; }
+        PREVIEW_WORKLOAD="$target" PREVIEW_BASIC_AUTH="u:p" "$cmd"
+      ) > /dev/null 2>&1 || code=$?
+      [ "$code" != 0 ] && [ "$code" != 97 ] || die "${cmd} did not refuse ${target} before calling datumctl (exit ${code})"
+    done
+  done
+  code=0
+  (
+    turso() { exit 97; }
+    PREVIEW_DB_NAME="alt-cloud" cmd_db_destroy
+  ) > /dev/null 2>&1 || code=$?
+  [ "$code" != 0 ] && [ "$code" != 97 ] || die "cmd_db_destroy did not refuse the production database (exit ${code})"
   log "preview name checks passed"
 }
 
@@ -230,7 +252,7 @@ resource_exists() {
 # exists only after the first deploy.
 cmd_auth() {
   local workload creds manifest status=0
-  workload="$(current_workload)"
+  workload="$(current_workload)" || exit 1
   creds="$(credentials)"
   manifest="$(mktemp)"
   chmod 600 "$manifest"
@@ -302,9 +324,59 @@ delete_if_present() {
 
 # compute destroy leaves the basic-auth Secret and the SecurityPolicy, so
 # delete them explicitly. Safe to run more than once.
+# True when ${1}/ answers 401 without credentials (the basic-auth policy is in
+# front of it), polling for up to a minute.
+asks_for_credentials() {
+  local url="$1" code="000" i
+  for i in $(seq 1 12); do
+    code="$(curl -s -o /dev/null -m 15 -w '%{http_code}' "${url}/" || true)"
+    log "attempt ${i}: GET / without credentials -> ${code:-000}"
+    [ "$code" = 401 ] && return 0
+    sleep 5
+  done
+  return 1
+}
+# After a failed or cancelled deploy. A preview is removed only when its branch is
+# deleted or its pull request closed (preview-autoclean.yml), or by hand
+# (preview-cleanup.yml): a failed run NEVER destroys it. If it does not answer 401
+# without credentials, basic auth is applied again; if it still does not, it is
+# left running and the run reports it: the site is then public, though the admin
+# console still checks the Basic password itself (ADMIN_PREVIEW_CREDENTIALS_SHA256)
+# or uses JumpCloud.
+cmd_failsafe() {
+  local workload host="" status=0
+  workload="$(current_workload)" || exit 1
+  if ! resource_exists workload "$workload"; then
+    log "workload ${workload} does not exist; nothing to protect"
+    return 0
+  fi
+  host="$(datumctl get httpproxy "$workload" -n default --project "$DATUM_PROJECT" -o json 2> /dev/null |
+    jq -r '.status.hostnames[0] // empty' 2> /dev/null || true)"
+  if [ -n "$host" ] && asks_for_credentials "https://${host}"; then
+    log "::warning::the deploy did not finish, but https://${host} still asks for credentials: kept as it is"
+    return 0
+  fi
+  log "::warning::${workload} did not answer 401 without credentials; applying basic auth again"
+  set +e
+  (
+    set -e
+    cmd_auth
+  )
+  status=$?
+  set -e
+  if [ "$status" = 0 ] && [ -z "$host" ]; then
+    host="$(datumctl get httpproxy "$workload" -n default --project "$DATUM_PROJECT" -o json 2> /dev/null |
+      jq -r '.status.hostnames[0] // empty' 2> /dev/null || true)"
+  fi
+  if [ "$status" = 0 ] && [ -n "$host" ] && asks_for_credentials "https://${host}"; then
+    log "::warning::basic auth applied again; https://${host} asks for credentials: kept"
+    return 0
+  fi
+  log "::error::${workload} could not be confirmed behind basic auth and was left running: check https://${host:-<unknown>}/ by hand"
+}
 cmd_cleanup() {
   local workload
-  workload="$(current_workload)"
+  workload="$(current_workload)" || exit 1
   if resource_exists workload "$workload"; then
     datumctl compute destroy "$workload" --project "$DATUM_PROJECT" --yes
     log "destroyed workload ${workload}"
@@ -335,6 +407,14 @@ cmd_install_turso() {
   "$dir/turso" --version >&2
 }
 
+# install-turso adds its directory to GITHUB_PATH, which only takes effect in the
+# NEXT workflow step; prefer that binary directly so install-turso and a db-*
+# command can share one step.
+turso() {
+  local bin="${RUNNER_TEMP:-/tmp}/turso-bin/turso"
+  if [ -x "$bin" ]; then "$bin" "$@"; else command turso "$@"; fi
+}
+
 turso_ready() {
   [ -n "${TURSO_API_TOKEN:-}" ] || die "TURSO_API_TOKEN is not set"
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
@@ -355,14 +435,16 @@ current_db() {
     printf '%s\n' "$db"
     return
   fi
-  db_for_workload "$(current_workload)"
+  local workload
+  workload="$(current_workload)" || exit 1
+  db_for_workload "$workload"
 }
 
 # Creates the preview database as a copy of production, unless it exists.
 # PREVIEW_RESET_DB=true destroys it first, for a fresh copy.
 cmd_db_ensure() {
   local db
-  db="$(current_db)"
+  db="$(current_db)" || exit 1
   turso_ready
   if [ "${PREVIEW_RESET_DB:-false}" = "true" ]; then
     turso db destroy "$db" --yes > /dev/null 2>&1 && log "destroyed database ${db} (reset_db)" ||
@@ -380,7 +462,7 @@ cmd_db_ensure() {
 # Prints the preview database's libsql:// URL (not a secret).
 cmd_db_url() {
   local db url
-  db="$(current_db)"
+  db="$(current_db)" || exit 1
   turso_ready
   url="$(turso db show "$db" --url)" || die "could not read the URL of ${db}"
   case "$url" in
@@ -395,7 +477,7 @@ cmd_db_url() {
 # 1h) overrides it with a Turso duration, for short-lived job tokens.
 cmd_db_token() {
   local db token days="${PREVIEW_DB_TOKEN_DAYS:-30}" expiry="${PREVIEW_DB_TOKEN_EXPIRY:-}"
-  db="$(current_db)"
+  db="$(current_db)" || exit 1
   case "$days" in
     '' | *[!0-9]*) die "PREVIEW_DB_TOKEN_DAYS must be a number of days" ;;
   esac
@@ -417,7 +499,7 @@ cmd_db_token() {
 # that never had a preview: a failure is a warning, never a failed cleanup.
 cmd_db_destroy() {
   local db
-  db="$(current_db)"
+  db="$(current_db)" || exit 1
   turso_ready
   if turso db destroy "$db" --yes > /dev/null 2>&1; then
     log "destroyed database ${db}"
@@ -470,13 +552,14 @@ main() {
     auth) cmd_auth ;;
     verify) cmd_verify ;;
     cleanup) cmd_cleanup ;;
+    failsafe) cmd_failsafe ;;
     list) cmd_list ;;
     install-turso) cmd_install_turso ;;
     db-ensure) cmd_db_ensure ;;
     db-url) cmd_db_url ;;
     db-token) cmd_db_token ;;
     db-destroy) cmd_db_destroy ;;
-    *) die "usage: preview.sh self-test|names|credentials-check|auth|verify|cleanup|list|install-turso|db-ensure|db-url|db-token|db-destroy" ;;
+    *) die "usage: preview.sh self-test|names|credentials-check|auth|verify|failsafe|cleanup|list|install-turso|db-ensure|db-url|db-token|db-destroy" ;;
   esac
 }
 

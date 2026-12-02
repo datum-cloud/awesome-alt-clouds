@@ -5,15 +5,16 @@ name: Preview Datum Compute
 # database alt-clouds-pv-<slug> (a copy of production made on the first deploy,
 # migrated with the branch's db/migrations on every run). Re-running for the
 # same branch updates that workload and keeps its URL and its data; reset_db
-# gives a fresh copy. If auth cannot be confirmed, the workload is destroyed.
+# gives a fresh copy. A failed run never removes the preview (it applies basic auth
+# again and reports a preview it cannot confirm behind it).
 # The preview also runs the intake pipeline against its own database: the submit
 # form, graduation API and the /awesome admin console (Basic Authentication in
 # front, ADMIN_AUTH_MODE=preview, no JumpCloud login). The ALTCHA bot check signs its
 # challenges with a key generated per deploy. Dispatched Actions jobs run the default branch's
 # workflows (see the cutover runbook), so merge phase 2 to main before testing
 # the full flow here. A preview never receives the production database token.
-# Remove a preview (and its database) with preview-cleanup.yml (or delete the
-# branch: preview-autoclean.yml).
+# Remove a preview (and its database) with preview-cleanup.yml, or delete the
+# branch or close its pull request (preview-autoclean.yml).
 # Ported from datum.net. See docs/datum-compute-previews.md.
 #
 # Manual only (workflow_dispatch). There is deliberately NO push trigger: a push runs the
@@ -42,10 +43,10 @@ on:
         type: boolean
         default: false
       intake_runner:
-        description: Who evaluates and approves intake rows on this preview (server = the admin console, in the request)
+        description: Who evaluates and approves intake rows on this preview (server = the admin console, in the request; actions needs the PREVIEW_INTAKE_DISPATCH_TOKEN secret)
         type: choice
-        options: [actions, server]
-        default: actions
+        options: [server, actions]
+        default: server
 
 permissions:
   contents: read
@@ -266,11 +267,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # Fails before anything is deployed if the credential is missing.
+      # Fails before anything is deployed if a credential or secret is missing, so a
+      # configuration mistake never reaches the running preview (the failsafe step
+      # below only runs once the deploy step has started).
       - name: Check inputs
         env:
           PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
+          PREVIEW_IP_HASH_SALT: ${{ secrets.PREVIEW_IP_HASH_SALT }}
+          PREVIEW_INTAKE_DISPATCH_TOKEN: ${{ secrets.PREVIEW_INTAKE_DISPATCH_TOKEN }}
+          INTAKE_RUNNER: ${{ inputs.intake_runner || 'server' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          [ -n "$PREVIEW_IP_HASH_SALT" ] || { echo "::error::the PREVIEW_IP_HASH_SALT secret is not set"; exit 1; }
+          case "$INTAKE_RUNNER" in
+            server) [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::the ANTHROPIC_API_KEY secret is not set (needed with intake_runner=server)"; exit 1; } ;;
+            actions) [ -n "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || { echo "::error::the PREVIEW_INTAKE_DISPATCH_TOKEN secret is not set (needed with intake_runner=actions)"; exit 1; } ;;
+            *) echo "::error::intake_runner must be server or actions"; exit 1 ;;
+          esac
           bash .github/scripts/preview.sh self-test
           bash .github/scripts/preview.sh credentials-check
           bash .github/scripts/preview.sh install-turso
@@ -323,18 +336,13 @@ jobs:
           # Previews run either runner independently of production (own database, own
           # `settings` row). In server mode the model key is required and the dispatch
           # token is optional (previews never dispatch data-changed).
-          INTAKE_RUNNER: ${{ inputs.intake_runner || 'actions' }}
+          INTAKE_RUNNER: ${{ inputs.intake_runner || 'server' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP || '200' }}
         run: |
           # Without this, a failed deploy is hidden by tee.
           set -o pipefail
-          [ -n "$PREVIEW_IP_HASH_SALT" ] || { echo "::error::the PREVIEW_IP_HASH_SALT secret is not set"; exit 1; }
-          case "$INTAKE_RUNNER" in
-            server) [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::the ANTHROPIC_API_KEY secret is not set (needed with intake_runner=server)"; exit 1; } ;;
-            actions) [ -n "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || { echo "::error::the PREVIEW_INTAKE_DISPATCH_TOKEN secret is not set"; exit 1; } ;;
-            *) echo "::error::intake_runner must be server or actions"; exit 1 ;;
-          esac
+          # Secrets and the runner were checked in "Check inputs".
           echo "::add-mask::${PREVIEW_IP_HASH_SALT}"
           [ -z "$PREVIEW_INTAKE_DISPATCH_TOKEN" ] || echo "::add-mask::${PREVIEW_INTAKE_DISPATCH_TOKEN}"
           [ -z "$ANTHROPIC_API_KEY" ] || echo "::add-mask::${ANTHROPIC_API_KEY}"
@@ -353,9 +361,10 @@ jobs:
           # TWO PASSES, both needed for a safe admin console:
           #  1. Deploy WITHOUT ADMIN_AUTH_MODE. Without it (and without SESSION_SECRET) the
           #     admin console fails closed (503). The load balancer's Basic Auth is applied
-          #     only after the first deploy (the Gateway does not exist before), and preview
-          #     mode trusts ANY well-formed Basic header, so it must never be on before then.
-          #  2. After `preview.sh auth`, redeploy with ADMIN_AUTH_MODE=preview and
+          #     only after the first deploy (the Gateway does not exist before).
+          #  2. After `preview.sh auth`, redeploy with ADMIN_AUTH_MODE=preview,
+          #     ADMIN_PREVIEW_CREDENTIALS_SHA256 (the console checks the Basic password
+          #     itself, so it stays closed even if the policy in front is removed) and
           #     ADMIN_SITE_ORIGIN (the preview's own origin, learned from pass 1: the URL is
           #     generated). Pass 2 uses the `-o` tag of the same image, because Datum does
           #     not roll an instance whose image tag is unchanged, so an env-only change
@@ -394,7 +403,11 @@ jobs:
           # The origin only (scheme + host), as ADMIN_SITE_ORIGIN requires.
           origin="$(printf '%s' "$url" | sed -E 's|^(https://[^/]+).*|\1|')"
           case "$origin" in https://*) ;; *) echo "::error::unexpected preview URL: ${url}"; exit 1 ;; esac
-          deploy_workload "${IMAGE}-o" --env "ADMIN_AUTH_MODE=preview" --env "ADMIN_SITE_ORIGIN=${origin}"
+          # The admin login only arrives in pass 2, with the preview's own origin.
+          # Only the hash of user:password reaches the workload, never the password.
+          creds_sha256="$(printf '%s' "$PREVIEW_BASIC_AUTH" | sha256sum | cut -d' ' -f1)"
+          deploy_workload "${IMAGE}-o" --env "ADMIN_AUTH_MODE=preview" --env "ADMIN_SITE_ORIGIN=${origin}" \
+            --env "ADMIN_PREVIEW_CREDENTIALS_SHA256=${creds_sha256}"
           bash .github/scripts/preview.sh auth
           echo "url=${url}" >> "$GITHUB_OUTPUT"
           echo "origin=${origin}" >> "$GITHUB_OUTPUT"
@@ -451,10 +464,15 @@ jobs:
           PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
         run: bash .github/scripts/preview.sh verify
 
-      # Fail closed: a preview whose auth was not confirmed must not stay up.
-      - name: Destroy the preview
+      # A failed run never removes the preview: it is removed only when its branch is
+      # deleted or its pull request closed (preview-autoclean.yml), or by hand. If it
+      # does not ask for credentials, basic auth is applied again; if it still does
+      # not, it stays up and this step reports it.
+      - name: Apply basic auth again
         if: (failure() || cancelled()) && steps.deploy.outcome != 'skipped'
-        run: bash .github/scripts/preview.sh cleanup
+        env:
+          PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
+        run: bash .github/scripts/preview.sh failsafe
 
       - name: Summary
         if: always()
@@ -462,6 +480,7 @@ jobs:
           IMAGE: ${{ needs.build.outputs.image }}
           URL: ${{ steps.deploy.outputs.url }}
           OUTCOME: ${{ job.status }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
         run: |
           {
             echo "### Datum Compute preview"
@@ -472,7 +491,9 @@ jobs:
             echo "- Image: \`${IMAGE:-none}\`"
             if [ "$OUTCOME" = success ]; then
               echo "- URL: ${URL:-none} (Basic Authentication)"
+            elif [ "$DEPLOY_OUTCOME" = skipped ] || [ -z "$DEPLOY_OUTCOME" ]; then
+              echo "- Not deployed (${OUTCOME}): the running preview, if any, was not touched"
             else
-              echo "- URL: none, the preview was removed (${OUTCOME})"
+              echo "- URL: ${URL:-see the deploy step} (deploy ${OUTCOME}; the preview was kept)"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
