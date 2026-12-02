@@ -111,13 +111,19 @@ jobs:
           missing=""
           for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN_RW TURSO_ORG TURNSTILE_SITE_KEY \
             TURNSTILE_SECRET IP_HASH_SALT GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
-            SESSION_SECRET ADMIN_GITHUB_LOGINS GITHUB_DISPATCH_TOKEN EXTENSION_ORIGINS; do
+            SESSION_SECRET ADMIN_GITHUB_LOGINS EXTENSION_ORIGINS; do
             # (runtime names; the repository secret/variable names are in the env block above)
             [ -n "${!name}" ] || missing="${missing} ${name}"
           done
           case "$INTAKE_RUNNER" in
-            server) [ -n "$ANTHROPIC_API_KEY" ] || missing="${missing} ANTHROPIC_API_KEY" ;;
-            actions) ;;
+            server)
+              [ -n "$ANTHROPIC_API_KEY" ] || missing="${missing} ANTHROPIC_API_KEY"
+              # Optional here: without it README.md/WATCHLIST.md wait for the nightly sync.
+              [ -n "$GITHUB_DISPATCH_TOKEN" ] ||
+                echo "::warning::INTAKE_DISPATCH_TOKEN is empty: README.md and WATCHLIST.md update only on the nightly sync-readme run"
+              ;;
+            # Actions mode dispatches every evaluate/approve job: the token is required.
+            actions) [ -n "$GITHUB_DISPATCH_TOKEN" ] || missing="${missing} GITHUB_DISPATCH_TOKEN" ;;
             *) echo "::error::INTAKE_RUNNER must be server or actions"; exit 1 ;;
           esac
           case "${INTAKE_DAILY_EVALUATION_CAP:-200}" in
@@ -277,6 +283,8 @@ jobs:
           intake=(--env "INTAKE_RUNNER=${INTAKE_RUNNER}"
             --env "INTAKE_DAILY_EVALUATION_CAP=${INTAKE_DAILY_EVALUATION_CAP:-200}")
           [ "$INTAKE_RUNNER" != server ] || intake+=(--env "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}")
+          # Optional in server mode (the check step requires it in actions mode).
+          [ -z "$GITHUB_DISPATCH_TOKEN" ] || intake+=(--env "GITHUB_DISPATCH_TOKEN=${GITHUB_DISPATCH_TOKEN}")
           # The server defaults to HOST=:: (Datum networks are IPv6 only) and
           # PORT=3000. Access control (basic auth) belongs on the load balancer,
           # not in this workload. --min is per location, so two locations with
@@ -303,7 +311,6 @@ jobs:
             --env "GITHUB_OAUTH_CLIENT_SECRET=${GITHUB_OAUTH_CLIENT_SECRET}" \
             --env "SESSION_SECRET=${SESSION_SECRET}" \
             --env "ADMIN_GITHUB_LOGINS=${ADMIN_GITHUB_LOGINS}" \
-            --env "GITHUB_DISPATCH_TOKEN=${GITHUB_DISPATCH_TOKEN}" \
             --env "EXTENSION_ORIGINS=${EXTENSION_ORIGINS}" \
             "${intake[@]}" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
