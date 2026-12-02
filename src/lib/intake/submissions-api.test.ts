@@ -7,12 +7,17 @@ vi.mock("./dispatch", () => ({
   dispatch: (...a: unknown[]) => dispatchMock(...a),
 }));
 
+vi.mock("./altcha", () => ({
+  verifyAltcha: (p: string) => altchaMock(p),
+}));
+
 import { POST } from "../../pages/api/submissions";
 
 let t: TestDb;
-const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "IP_HASH_SALT", "TURNSTILE_SECRET"] as const;
+const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "IP_HASH_SALT", "ALTCHA_HMAC_KEY"] as const;
 const saved: Record<string, string | undefined> = {};
-let turnstileOk = true;
+let altchaOk = true;
+const altchaMock = vi.fn<(payload: string) => Promise<boolean>>(async () => altchaOk);
 
 beforeEach(async () => {
   for (const k of KEYS) saved[k] = process.env[k];
@@ -20,13 +25,9 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.IP_HASH_SALT = "salt";
-  process.env.TURNSTILE_SECRET = "sekret";
-  turnstileOk = true;
+  altchaOk = true;
   dispatchMock.mockClear();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ success: turnstileOk })))
-  );
+  altchaMock.mockClear();
   resetDb();
 });
 afterEach(() => {
@@ -54,7 +55,7 @@ describe("POST /api/submissions", () => {
     const res = await call({
       urls: ["https://a.example.com", "https://b.example.com/x", "https://a.example.com"],
       notes: "hi",
-      turnstileToken: "tok",
+      altcha: "tok",
     });
     expect(res.status).toBe(201);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -73,9 +74,9 @@ describe("POST /api/submissions", () => {
     });
   });
 
-  it("oversized body -> 413 no-store, nothing stored, turnstile not called", async () => {
-    const fetchMock = vi.mocked(fetch);
-    const big = { urls: ["https://a.example.com"], turnstileToken: "t", notes: "x".repeat(70_000) };
+  it("oversized body -> 413 no-store, nothing stored, ALTCHA not called", async () => {
+    const fetchMock = altchaMock;
+    const big = { urls: ["https://a.example.com"], altcha: "t", notes: "x".repeat(70_000) };
     const res = await call(big);
     expect(res.status).toBe(413);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -101,7 +102,7 @@ describe("POST /api/submissions", () => {
   });
 
   it("honeypot filled -> 201 but nothing stored", async () => {
-    const res = await call({ urls: ["https://a.example.com"], turnstileToken: "t", website: "x" });
+    const res = await call({ urls: ["https://a.example.com"], altcha: "t", website: "x" });
     expect(res.status).toBe(201);
     expect((await res.json()).token).toBeTruthy();
     expect(await count("submissions")).toBe(0);
@@ -111,30 +112,30 @@ describe("POST /api/submissions", () => {
 
   it("11 urls -> 400", async () => {
     const urls = Array.from({ length: 11 }, (_, i) => `https://s${i}.example.com`);
-    const res = await call({ urls, turnstileToken: "t" });
+    const res = await call({ urls, altcha: "t" });
     expect(res.status).toBe(400);
     expect((await res.json()).field).toBe("urls");
   });
 
   it("unsafe url -> 400, nothing stored", async () => {
-    const res = await call({ urls: ["http://169.254.169.254"], turnstileToken: "t" });
+    const res = await call({ urls: ["http://169.254.169.254"], altcha: "t" });
     expect(res.status).toBe(400);
     expect(await count("submissions")).toBe(0);
   });
 
   it("bad json / missing fields -> 400", async () => {
     expect((await call(null, "1.1.1.1", "{nope")).status).toBe(400);
-    expect((await call({ turnstileToken: "t" })).status).toBe(400);
+    expect((await call({ altcha: "t" })).status).toBe(400);
     expect((await call({ urls: ["https://a.example.com"] })).status).toBe(400);
-    const long = { urls: ["https://a.example.com"], turnstileToken: "t", notes: "x".repeat(2001) };
+    const long = { urls: ["https://a.example.com"], altcha: "t", notes: "x".repeat(2001) };
     expect((await call(long)).status).toBe(400);
   });
 
-  it("failed turnstile -> 400, nothing stored", async () => {
-    turnstileOk = false;
-    const res = await call({ urls: ["https://a.example.com"], turnstileToken: "t" });
+  it("failed ALTCHA -> 400, nothing stored", async () => {
+    altchaOk = false;
+    const res = await call({ urls: ["https://a.example.com"], altcha: "t" });
     expect(res.status).toBe(400);
-    expect((await res.json()).field).toBe("turnstileToken");
+    expect((await res.json()).field).toBe("altcha");
     expect(await count("submissions")).toBe(0);
   });
 
@@ -142,7 +143,7 @@ describe("POST /api/submissions", () => {
     await t.client.execute(
       "INSERT INTO clouds (slug, name, url, description, score, unverified, category, date_added) VALUES ('fly-io','Fly.io','https://fly.io/','Run apps.',3,0,'Workload Cloud','2024-01-01')"
     );
-    const res = await call({ urls: ["https://www.fly.io/docs"], turnstileToken: "t" });
+    const res = await call({ urls: ["https://www.fly.io/docs"], altcha: "t" });
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body).toMatchObject({
@@ -155,26 +156,26 @@ describe("POST /api/submissions", () => {
 
   it("6th batch from one ip in an hour -> 429; other ip unaffected", async () => {
     for (let i = 0; i < 5; i++) {
-      const r = await call({ urls: [`https://n${i}.example.com`], turnstileToken: "t" }, "5.5.5.5");
+      const r = await call({ urls: [`https://n${i}.example.com`], altcha: "t" }, "5.5.5.5");
       expect(r.status).toBe(201);
     }
-    const blocked = await call({ urls: ["https://z.example.com"], turnstileToken: "t" }, "5.5.5.5");
+    const blocked = await call({ urls: ["https://z.example.com"], altcha: "t" }, "5.5.5.5");
     expect(blocked.status).toBe(429);
     expect(blocked.headers.get("cache-control")).toBe("private, no-store");
-    const other = await call({ urls: ["https://z.example.com"], turnstileToken: "t" }, "6.6.6.6");
+    const other = await call({ urls: ["https://z.example.com"], altcha: "t" }, "6.6.6.6");
     expect(other.status).toBe(201);
   });
 
   it("a failed dispatch does not fail the request", async () => {
     dispatchMock.mockResolvedValueOnce(false);
-    const res = await call({ urls: ["https://a.example.com"], turnstileToken: "t" });
+    const res = await call({ urls: ["https://a.example.com"], altcha: "t" });
     expect(res.status).toBe(201);
   });
 
   it("missing IP_HASH_SALT -> generic 500 without config detail", async () => {
     delete process.env.IP_HASH_SALT;
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await call({ urls: ["https://a.example.com"], turnstileToken: "t" });
+    const res = await call({ urls: ["https://a.example.com"], altcha: "t" });
     spy.mockRestore();
     expect(res.status).toBe(500);
     expect(await res.text()).not.toMatch(/salt/i);

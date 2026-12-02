@@ -7,6 +7,10 @@ vi.mock("./dispatch", () => ({
   dispatch: (...a: unknown[]) => dispatchMock(...a),
 }));
 
+vi.mock("./altcha", () => ({
+  verifyAltcha: (p: string) => altchaMock(p),
+}));
+
 import { OPTIONS, POST } from "../../pages/api/graduation-requests";
 
 const EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
@@ -15,11 +19,12 @@ const KEYS = [
   "TURSO_DATABASE_URL",
   "DATA_ENV",
   "IP_HASH_SALT",
-  "TURNSTILE_SECRET",
+  "ALTCHA_HMAC_KEY",
   "EXTENSION_ORIGINS",
 ] as const;
 const saved: Record<string, string | undefined> = {};
-let turnstileOk = true;
+let altchaOk = true;
+const altchaMock = vi.fn<(payload: string) => Promise<boolean>>(async () => altchaOk);
 
 beforeEach(async () => {
   for (const k of KEYS) saved[k] = process.env[k];
@@ -27,15 +32,11 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.IP_HASH_SALT = "salt";
-  process.env.TURNSTILE_SECRET = "sekret";
   process.env.EXTENSION_ORIGINS = ` ${EXT} , *, , chrome-extension://zzzz `;
-  turnstileOk = true;
+  altchaOk = true;
   dispatchMock.mockReset();
   dispatchMock.mockResolvedValue(true);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ success: turnstileOk })))
-  );
+  altchaMock.mockClear();
   resetDb();
   for (const [slug, name, unverified] of [
     ["turbo", "Turbo", 1],
@@ -74,10 +75,10 @@ function call(body: unknown, opts: CallOpts = {}) {
   });
   return POST({ request, clientAddress: "9.9.9.9" } as unknown as Parameters<typeof POST>[0]);
 }
-const base = { slug: "turbo", turnstileToken: "tok" };
+const base = { slug: "turbo", altcha: "tok" };
 const count = async (table = "graduation_requests") =>
   Number((await t.client.execute(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
-const turnstileCalls = () => vi.mocked(fetch).mock.calls.length;
+const ALTCHACalls = () => altchaMock.mock.calls.length;
 
 describe("POST /api/graduation-requests", () => {
   it("happy path stores a queued form request, dispatches, returns 201 with token", async () => {
@@ -115,12 +116,12 @@ describe("POST /api/graduation-requests", () => {
     expect(dispatchMock).not.toHaveBeenCalled();
   });
 
-  it("extension origin skips turnstile and gets CORS header (exact origin, Vary)", async () => {
+  it("extension origin skips ALTCHA and gets CORS header (exact origin, Vary)", async () => {
     const res = await call({ slug: "turbo" }, { origin: EXT });
     expect(res.status).toBe(201);
     expect(res.headers.get("access-control-allow-origin")).toBe(EXT);
     expect(res.headers.get("vary")).toMatch(/Origin/i);
-    expect(turnstileCalls()).toBe(0);
+    expect(ALTCHACalls()).toBe(0);
     expect((await t.client.execute("SELECT source FROM graduation_requests")).rows[0].source).toBe(
       "extension"
     );
@@ -130,10 +131,10 @@ describe("POST /api/graduation-requests", () => {
     expect(bad.headers.get("access-control-allow-origin")).toBe(EXT);
   });
 
-  it("non-extension origin gets no CORS grant and needs turnstile", async () => {
+  it("non-extension origin gets no CORS grant and needs ALTCHA", async () => {
     const res = await call({ slug: "turbo" }, { origin: "https://evil.example" });
     expect(res.status).toBe(400);
-    expect((await res.json()).field).toBe("turnstileToken");
+    expect((await res.json()).field).toBe("altcha");
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
     expect(res.headers.get("vary")).toMatch(/Origin/i);
     const ok = await call(base, { origin: "https://evil.example" });
@@ -157,7 +158,7 @@ describe("POST /api/graduation-requests", () => {
     expect(off.status).toBe(400);
   });
 
-  it("the extension bypass skips turnstile only: rate limit, status check, cap, validation apply", async () => {
+  it("the extension bypass skips ALTCHA only: rate limit, status check, cap, validation apply", async () => {
     const opts = { origin: EXT, ip: "7.7.7.7" };
     expect((await call({ slug: "fly-io" }, opts)).status).toBe(404);
     expect((await call({ slug: "turbo", evidence: "http://localhost/x" }, opts)).status).toBe(400);
@@ -218,7 +219,7 @@ describe("POST /api/graduation-requests", () => {
     expect(other.status).toBe(404);
   });
 
-  it("extension (Turnstile-skipped) requests share a global hourly cap of 30 -> 429", async () => {
+  it("extension (ALTCHA-skipped) requests share a global hourly cap of 30 -> 429", async () => {
     for (let i = 0; i < 30; i++) {
       const r = await call({ slug: "fly-io" }, { ip: `30.0.${i}.1`, origin: EXT });
       expect(r.status).toBe(404);
@@ -226,11 +227,11 @@ describe("POST /api/graduation-requests", () => {
     const capped = await call({ slug: "fly-io" }, { ip: "31.0.0.1", origin: EXT });
     expect(capped.status).toBe(429);
     expect(capped.headers.get("access-control-allow-origin")).toBe(EXT);
-    // form requests (Turnstile) are not counted against the extension bucket
+    // form requests (ALTCHA) are not counted against the extension bucket
     expect((await call({ ...base, slug: "fly-io" }, { ip: "32.0.0.1" })).status).toBe(404);
   });
 
-  it("oversized body -> 413 no-store, nothing stored, turnstile not called", async () => {
+  it("oversized body -> 413 no-store, nothing stored, ALTCHA not called", async () => {
     const res = await call({ ...base, reason: "x".repeat(70_000) });
     expect(res.status).toBe(413);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -250,25 +251,25 @@ describe("POST /api/graduation-requests", () => {
       typeof POST
     >[0]);
     expect(res2.status).toBe(413);
-    expect(turnstileCalls()).toBe(0);
+    expect(ALTCHACalls()).toBe(0);
     expect(await count()).toBe(0);
   });
 
   it("bad json / shape / slug -> 400", async () => {
     expect((await call(null, { raw: "{nope" })).status).toBe(400);
     expect((await call(null, { raw: "[]" })).status).toBe(400);
-    expect((await call({ turnstileToken: "t" })).status).toBe(400);
-    expect((await call({ slug: 5, turnstileToken: "t" })).status).toBe(400);
-    expect((await call({ slug: "../etc", turnstileToken: "t" })).status).toBe(400);
-    expect((await call({ slug: "x".repeat(200), turnstileToken: "t" })).status).toBe(400);
-    expect((await call({ slug: "turbo" })).status).toBe(400); // no turnstile token
+    expect((await call({ altcha: "t" })).status).toBe(400);
+    expect((await call({ slug: 5, altcha: "t" })).status).toBe(400);
+    expect((await call({ slug: "../etc", altcha: "t" })).status).toBe(400);
+    expect((await call({ slug: "x".repeat(200), altcha: "t" })).status).toBe(400);
+    expect((await call({ slug: "turbo" })).status).toBe(400); // no ALTCHA token
   });
 
-  it("failed turnstile -> 400 and nothing stored", async () => {
-    turnstileOk = false;
+  it("failed ALTCHA -> 400 and nothing stored", async () => {
+    altchaOk = false;
     const res = await call(base);
     expect(res.status).toBe(400);
-    expect((await res.json()).field).toBe("turnstileToken");
+    expect((await res.json()).field).toBe("altcha");
     expect(await count()).toBe(0);
   });
 

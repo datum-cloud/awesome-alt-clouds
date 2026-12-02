@@ -19,7 +19,7 @@ Conventions: `$ORG` is your Turso organization (`vars.TURSO_ORG`), `$REPO` is `d
 Recommended order (do not reorder):
 
 ```
-1  Secrets, OAuth app, Turnstile site, dispatch token        (nothing user-visible changes yet;
+1  Secrets, OAuth app, ALTCHA key, dispatch token        (nothing user-visible changes yet;
                                                               do NOT merge to main before step 2.2 is verified)
 2.1 Backup  ->  2.2 Migrate PROD (0002 + 0003) and VERIFY with a SELECT   (the safety gate)
 2.3 Import open issues (dry-run first; NO --notify-issues yet)
@@ -34,9 +34,9 @@ Optional belt and braces while you work through steps 1-2: `gh workflow disable 
 
 Optional preview rehearsal before touching production: section 3.6 on a preview of the release branch exercises the site, the forms, the admin console and the two-pass deploy against a throw-away database. It cannot exercise evaluation/approval end to end before the merge, because dispatched jobs run `main`'s workflows (R10).
 
-## 1. Secrets, variables, OAuth app, Turnstile (Plan Step 1)
+## 1. Secrets, variables, OAuth app, ALTCHA key (Plan Step 1)
 
-**Touches:** GitHub repository settings, a new GitHub OAuth app, a new Cloudflare Turnstile widget, a new fine-grained token. **No production behaviour changes until Step 3 deploys.**
+**Touches:** GitHub repository settings, a new GitHub OAuth app, a new ALTCHA signing key, a new fine-grained token. **No production behaviour changes until Step 3 deploys.**
 
 ### 1.1 What to create
 
@@ -46,8 +46,7 @@ GitHub forbids secret/variable names that start with `GITHUB_`, so the repositor
 | ------------------------------- | -------------------- | ------------------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `TURSO_AUTH_TOKEN_RW`           | secret (exists)      | `TURSO_AUTH_TOKEN` (prod workload)   | `deploy-datum.yml`, all Actions jobs   | Already used by the sweep/approve jobs. **Now also given to the production workload** (see 1.3).                 |
 | `TURSO_DATABASE_URL`, `TURSO_ORG` | secret / variable (exist) | same                              | deploy + jobs                          | Unchanged.                                                                                                        |
-| `TURNSTILE_SITE_KEY`            | **variable**         | `TURNSTILE_SITE_KEY`                 | `deploy-datum.yml`                     | Cloudflare dashboard (1.4). Public value.                                                                         |
-| `TURNSTILE_SECRET`              | **secret**           | `TURNSTILE_SECRET`                   | `deploy-datum.yml`                     | Same widget, "secret key".                                                                                        |
+| `ALTCHA_HMAC_KEY`               | **secret**           | `ALTCHA_HMAC_KEY`                    | `deploy-datum.yml`                     | `openssl rand -hex 32`. Signs the self-hosted ALTCHA bot check (1.4); no third-party account. |
 | `IP_HASH_SALT`                  | **secret**           | `IP_HASH_SALT`                       | `deploy-datum.yml`                     | `openssl rand -base64 48`. Changing it later resets every rate-limit/abuse hash.                                  |
 | `SESSION_SECRET`                | **secret**           | `SESSION_SECRET`                     | `deploy-datum.yml`                     | `openssl rand -base64 48` (the server requires >= 32 bytes). Rotating it signs every admin out.                   |
 | `ADMIN_OAUTH_CLIENT_ID`         | **variable**         | `GITHUB_OAUTH_CLIENT_ID`             | `deploy-datum.yml`                     | GitHub OAuth app (1.2). Public value.                                                                             |
@@ -64,7 +63,7 @@ Preview-only (environment **`datum-compute-preview`**, see `docs/datum-compute-p
 | `PREVIEW_IP_HASH_SALT`          | environment secret   | `openssl rand -base64 48` (separate from production).                                         |
 | `PREVIEW_INTAKE_DISPATCH_TOKEN` | environment secret   | A **second** fine-grained token, same scope as 1.5 (GitHub cannot scope `repository_dispatch` finer). Separate so you can rotate/revoke it alone. |
 
-Previews do **not** get `SESSION_SECRET` or OAuth settings (they use Basic Auth: `ADMIN_AUTH_MODE=preview`) and use Cloudflare's always-pass Turnstile **test** keys (`1x00000000000000000000AA` / `1x0000000000000000000000000000000AA`), hard-coded in `preview-datum.yml`. A preview never receives a production secret or the production Turso token.
+Previews do **not** get `SESSION_SECRET` or OAuth settings (they use Basic Auth: `ADMIN_AUTH_MODE=preview`) and generate a fresh ALTCHA signing key on every deploy (`preview-datum.yml`). A preview never receives a production secret or the production Turso token.
 
 ### 1.2 GitHub OAuth app (admin sign-in)
 
@@ -81,16 +80,15 @@ Until now the production workload held the **read-only** token (`TURSO_AUTH_TOKE
 
 What that implies:
 
-- Anyone who can run code in the workload or read its environment can **modify or delete production data**. The write paths are guarded (Turnstile, rate limits, size caps, the OAuth allowlist, strict state-machine CAS), but the token itself is full read-write on the database.
+- Anyone who can run code in the workload or read its environment can **modify or delete production data**. The write paths are guarded (ALTCHA, rate limits, size caps, the OAuth allowlist, strict state-machine CAS), but the token itself is full read-write on the database.
 - Turso tokens are per database: this token cannot touch other databases. The previews keep their own per-preview databases and never get it.
 - Keep a recent backup/branch point of `alt-cloud` before the first deploy (`turso db create alt-clouds-backup-$(date +%Y%m%d) --from-db alt-cloud`) and know how to rotate: `turso db tokens invalidate alt-cloud` then create a new token and update `TURSO_AUTH_TOKEN_RW`.
 - The old `TURSO_AUTH_TOKEN_RO` secret is no longer used by `deploy-datum.yml`. Leave it until the new deploy is verified, then delete it.
 - If the existing `TURSO_AUTH_TOKEN_RW` was created with an expiry, check it (`turso db tokens` does not list them; check your records) and recreate without a near expiry: `turso db tokens create alt-cloud`.
 
-### 1.4 Cloudflare Turnstile widget (production)
+### 1.4 ALTCHA signing key (production)
 
-1. Cloudflare dashboard -> Turnstile -> **Add site**. Domains: `www.alt-cloud.org` (and the `*.datumproxy.net` host if you want to test production-keyed pages there). Widget mode: Managed.
-2. Copy the **site key** (variable `TURNSTILE_SITE_KEY`) and **secret key** (secret `TURNSTILE_SECRET`). Rollback: delete the widget.
+The public forms' bot check is ALTCHA, a self-hosted proof of work (`src/lib/intake/altcha.ts`, `GET /api/altcha`); there is no third-party account. Create the key with `openssl rand -hex 32 | tr -d '\n' | gh secret set ALTCHA_HMAC_KEY`. Rotating it only invalidates the challenges open at that moment (10 minutes). Rollback: delete the secret.
 
 ### 1.5 Dispatch token (the site server's `GITHUB_DISPATCH_TOKEN`)
 
@@ -116,13 +114,12 @@ The server calls `POST /repos/datum-cloud/awesome-alt-clouds/dispatches` (best e
 REPO=datum-cloud/awesome-alt-clouds
 
 # variables (public values)
-gh variable set TURNSTILE_SITE_KEY      --repo $REPO --body '<site key>'
 gh variable set ADMIN_OAUTH_CLIENT_ID   --repo $REPO --body '<oauth client id>'
 gh variable set ADMIN_GITHUB_LOGINS     --repo $REPO --body 'login1,login2'
 gh variable set EXTENSION_ORIGINS       --repo $REPO --body 'chrome-extension://<32-char-id>'
 
 # secrets (gh prompts, nothing lands in shell history)
-gh secret set TURNSTILE_SECRET            --repo $REPO
+openssl rand -hex 32 | tr -d '\n' | gh secret set ALTCHA_HMAC_KEY --repo $REPO
 gh secret set ADMIN_OAUTH_CLIENT_SECRET   --repo $REPO
 gh secret set INTAKE_DISPATCH_TOKEN       --repo $REPO
 openssl rand -base64 48 | gh secret set IP_HASH_SALT   --repo $REPO
@@ -135,7 +132,7 @@ gh secret set PREVIEW_INTAKE_DISPATCH_TOKEN --repo $REPO --env datum-compute-pre
 
 `deploy-datum.yml` fails fast, before building, naming every empty required value. `ADMIN_GITHUB_LOGINS` and `EXTENSION_ORIGINS` contain commas: if you list several, confirm after the deploy (3.4) that the workload received all of them, because `datumctl compute deploy --env` parsing of commas is not verified.
 
-**Rollback for Step 1:** delete the secrets/variables, the OAuth app, the Turnstile widget and the tokens. No production behaviour has changed yet.
+**Rollback for Step 1:** delete the secrets/variables, the OAuth app and the tokens. No production behaviour has changed yet.
 
 ## 2. Migrate production and import open issues (Plan Step 2)
 
@@ -263,20 +260,21 @@ After this the old issue workflows are gone from `main`: a closed issue is final
 Each of these was flagged as unverifiable from the code. Do them once, record the result.
 
 - [ ] **`POST /api/submissions` reaches Astro on the Bun server.** `compute/server.js` now routes `POST /api/*` to Astro (it used to answer 405 for every non-GET). `curl -si -X POST https://www.alt-cloud.org/api/submissions -H 'Content-Type: application/json' -d '{}'` must return **400** (`Provide at least one URL`), not 405.
-- [ ] **Envoy appends the client address; the rate-limit key is not client-controlled.** The server uses the **rightmost** `X-Forwarded-For` entry. Verify on a **preview** (Turnstile test keys accept any token, section 3.6), because production needs real Turnstile tokens: send 6 requests with a different spoofed header each time and expect the 6th to return **429**:
+- [ ] **Envoy appends the client address; the rate-limit key is not client-controlled.** The server uses the **rightmost** `X-Forwarded-For` entry. Verify on a **preview**. The ALTCHA check runs before the rate limit, so use the graduation endpoint with the extension `Origin` (which skips only that check; `EXTENSION_ORIGINS` must be set) and the slug of any Emerging & Unverified cloud: send 6 requests with a different spoofed header each time and expect the 6th to return **429**:
 
   ```bash
   for i in 1 2 3 4 5 6; do
     curl -s -o /dev/null -w "%{http_code}\n" -u "$PREVIEW_BASIC_AUTH" \
       -H "X-Forwarded-For: 10.0.0.$i" -H 'Content-Type: application/json' \
-      -d '{"urls":["https://example.com/'$i'"],"turnstileToken":"XXXX.DUMMY.TOKEN.XXXX"}' \
-      "$PREVIEW_URL/api/submissions"
-  done        # expect 201 x5 then 429 (if the header were trusted you would see 201 x6)
+      -H 'Origin: chrome-extension://<extension id from EXTENSION_ORIGINS>' \
+      -d '{"slug":"<an unverified slug>"}' \
+      "$PREVIEW_URL/api/graduation-requests"
+  done        # expect 201 x3, 409 x2 (3 open requests per cloud), then 429 (a trusted header would never give 429)
   ```
 
-  If you see six 201s the platform does not append the address as the rightmost entry: stop and fix `clientIp()` before relying on the limit. (Do this on a preview database; the rows it creates are junk.)
+  If the 6th is not 429 the platform does not append the address as the rightmost entry: stop and fix `clientIp()` before relying on the limit. (Do this on a preview database; the rows it creates are junk.)
 
-- [ ] **Astro `checkOrigin` on a cross-origin `text/plain` POST.** The API parses JSON regardless of `Content-Type`, so a cross-site "simple request" could reach it unless Astro's origin check blocks it. `curl -si -X POST https://www.alt-cloud.org/api/submissions -H 'Origin: https://evil.example' -H 'Content-Type: text/plain' -d '{}'`: expect **403** (blocked by `checkOrigin`). If it reaches the handler (400), the submit/evidence endpoints are open to cross-site form posts (Turnstile still applies; admin mutations have their own Origin check): decide whether to add an explicit check.
+- [ ] **Astro `checkOrigin` on a cross-origin `text/plain` POST.** The API parses JSON regardless of `Content-Type`, so a cross-site "simple request" could reach it unless Astro's origin check blocks it. `curl -si -X POST https://www.alt-cloud.org/api/submissions -H 'Origin: https://evil.example' -H 'Content-Type: text/plain' -d '{}'`: expect **403** (blocked by `checkOrigin`). If it reaches the handler (400), the submit/evidence endpoints are open to cross-site form posts (ALTCHA still applies; admin mutations have their own Origin check): decide whether to add an explicit check.
 - [ ] **Load balancer strips a client-supplied `Authorization` on previews.** `ADMIN_AUTH_MODE=preview` trusts the Basic Auth the load balancer enforces. `curl -si -H 'Authorization: Basic Zm9vOmJhcg==' "$PREVIEW_URL/awesome"` must be **401** from the LB (never reach the app). Also confirm that production (`ADMIN_AUTH_MODE` unset) never honours it: `curl -si -H 'Authorization: Basic Zm9vOmJhcg==' https://www.alt-cloud.org/awesome` redirects to the GitHub login (302), not the queue.
 - [ ] **Live CORS preflight for the extension.** `curl -si -X OPTIONS https://www.alt-cloud.org/api/graduation-requests -H 'Origin: chrome-extension://<id>' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type'` returns 204/200 with `Access-Control-Allow-Origin: chrome-extension://<id>` (exactly that origin, not `*`) and `Vary: Origin`. The same request with `Origin: https://evil.example` must return **no** `Access-Control-Allow-Origin`.
 - [ ] **ACAO behaviour elsewhere.** `/api/submissions` and `/api/watchlist/*/evidence` currently also get `Access-Control-Allow-Origin: *` from `compute/http.js` (the generic rule); `/awesome/*` and `/api/awesome/*` must have **no** ACAO header. `curl -sI https://www.alt-cloud.org/awesome | grep -i access-control` prints nothing. `/awesome` must also send `Cache-Control: private, no-store`.
@@ -295,13 +293,13 @@ datumctl get workload awesome-alt-clouds-uk -n default --project datum-cloud -o 
   | jq -r '[.. | objects | select(has("name") and has("value")) | .name] | unique'   # names only, never print values
 ```
 
-Expect: `ADMIN_GITHUB_LOGINS DATA_ENV EXTENSION_ORIGINS GITHUB_DISPATCH_TOKEN GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET IP_HASH_SALT SESSION_SECRET TURNSTILE_SECRET TURNSTILE_SITE_KEY TURSO_AUTH_TOKEN TURSO_DATABASE_URL TURSO_ORG` (and no `ADMIN_AUTH_MODE`/`ADMIN_SITE_ORIGIN`). If the JSON shape differs, inspect it by hand but do not paste values anywhere.
+Expect: `ADMIN_GITHUB_LOGINS DATA_ENV EXTENSION_ORIGINS GITHUB_DISPATCH_TOKEN GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET ALTCHA_HMAC_KEY IP_HASH_SALT SESSION_SECRET TURSO_AUTH_TOKEN TURSO_DATABASE_URL TURSO_ORG` (and no `ADMIN_AUTH_MODE`/`ADMIN_SITE_ORIGIN`). If the JSON shape differs, inspect it by hand but do not paste values anywhere.
 
 ### 3.5 Roll back a bad deploy
 
 `gh workflow run deploy-datum.yml --repo $REPO --ref <last good v* tag>` (the workflow only runs from `main` or a `v*` tag; from any other ref it is skipped). Data is unaffected, and migrations never need a down-migration (they are additive; old code ignores new tables/columns).
 
-**Know what an old-server rollback means after cutover:** the issue workflows (evaluate-submission/split/approve by comment) are gone from `main`, and once 2.4 ran the open issues are closed. An old-server rollback therefore has **no working intake** after 3.0: the old code expects issues that no longer drive anything. Do not roll back to the pre-phase-2 server to "restore" intake. Instead: (a) even before 2.4, after the 3.0 merge the issue workflows are already gone from `main`, so an old-server rollback has no issue evaluation either: it only restores the old read-only site, not intake (the open issues stay open and unprocessed; nothing was announced to submitters yet); (b) after 2.4, fix forward on the new code (redeploy the last good phase-2 ref), and if the site must be quiet meanwhile, disable the form by setting `TURNSTILE_SECRET` to a deliberately **invalid** value in a redeploy (submissions then fail verification; an empty value is refused by the deploy fail-fast check) or temporarily `gh workflow disable` the evaluate workflows; (c) never reopen the migrated issues by hand: the rows live in the database with their status links. If the new flow wrote rows you want gone, see the cleanup SQL above.
+**Know what an old-server rollback means after cutover:** the issue workflows (evaluate-submission/split/approve by comment) are gone from `main`, and once 2.4 ran the open issues are closed. An old-server rollback therefore has **no working intake** after 3.0: the old code expects issues that no longer drive anything. Do not roll back to the pre-phase-2 server to "restore" intake. Instead: (a) even before 2.4, after the 3.0 merge the issue workflows are already gone from `main`, so an old-server rollback has no issue evaluation either: it only restores the old read-only site, not intake (the open issues stay open and unprocessed; nothing was announced to submitters yet); (b) after 2.4, fix forward on the new code (redeploy the last good phase-2 ref), and if the site must be quiet meanwhile, note that ALTCHA has no "invalid key" switch (the server both signs and checks the challenges, so a new key still works); to stop new submissions roll back to the last good ref or, in actions mode, temporarily `gh workflow disable` the evaluate workflows; (c) never reopen the migrated issues by hand: the rows live in the database with their status links. If the new flow wrote rows you want gone, see the cleanup SQL above.
 
 ### 3.6 Preview rehearsal (do this first if you can)
 
@@ -353,7 +351,7 @@ Then remove the bridge paragraph from `CLAUDE.md`, drop `ISSUE_*` mentions from 
 
 | Step                       | What changed                             | Roll back                                                                          |
 | -------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
-| 1 secrets/OAuth/Turnstile/tokens | repo settings, third-party apps    | delete them; nothing live depended on them yet                                     |
+| 1 secrets/OAuth/ALTCHA/tokens | repo settings, third-party apps    | delete them; nothing live depended on them yet                                     |
 | 2.2 migrations             | additive schema (0002, 0003)             | restore the 2.1 backup database (old code ignores the new objects, so usually no rollback needed) |
 | 2.3 import                 | `source='issue-import'` batches/rows     | SQL delete (section 2.3); reopen issues if `--notify-issues` was used              |
 | 3.1 deploy                 | workload code + env + RW token           | redeploy last good phase-2 ref (an old-server rollback has no working intake after 3.0; see 3.5) |
@@ -366,7 +364,7 @@ From the per-task reviews (the ledger is gitignored scratch). **Worth fixing bef
 
 ### Worth fixing before merge
 
-- **T7 #1: `EXTENSION_ORIGINS` accepts any scheme** (`src/lib/intake/extension.ts`). A misconfigured `https://...` entry silently disables Turnstile for that origin. Restrict to `chrome-extension://`/`moz-extension://` plus an id pattern. (Mitigated only at deploy time by the check in `deploy-datum.yml`; the server itself does not enforce it.)
+- **T7 #1: `EXTENSION_ORIGINS` accepts any scheme** (`src/lib/intake/extension.ts`). A misconfigured `https://...` entry silently disables the ALTCHA check for that origin. Restrict to `chrome-extension://`/`moz-extension://` plus an id pattern. (Mitigated only at deploy time by the check in `deploy-datum.yml`; the server itself does not enforce it.)
 - **T7 #5: tag wipe on graduation approval.** When `normalize_classification` drops every suggested tag (`suggested.tags = []`) approval sets the cloud's tags to `()`. Keep the existing tags when the suggestion has none.
 - **T7 #6: stale-read overwrite in `approve_graduation`.** It reads the cloud outside the batch and then UPDATEs name/url/description/date_added from that stale read, which can lose a concurrent edit. Use a narrow `UPDATE` of score/unverified/category/tags `WHERE unverified = 1`.
 
@@ -390,7 +388,7 @@ From the per-task reviews (the ledger is gitignored scratch). **Worth fixing bef
 - A 409 duplicate returns another visitor's stored pending URL (path/query) as `cloud.url`; should return the bare domain.
 - Duplicate check not atomic; in-batch dedupe by exact URL only (`a.com` vs `www.a.com/x`); `failed` excluded from non-terminal; per-URL full scan.
 - Rate limit keys the full IPv6 address (a /64 rotates); fixed window boundary allows up to 10; `rate_limits` is never pruned; failed captchas do not count; a 409 costs one hit.
-- `verifyTurnstile` ignores hostname/action; siteverify runs before the rate limit (unlimited outbound siteverify on invalid tokens, T7 #11).
+- The ALTCHA check runs before the rate limit; it is local (no outbound call), and a payload is accepted once (replays are refused).
 - `server.js` adds `Access-Control-Allow-Origin: *` on API responses; `isApiPost` tests the raw path (`/api/../submit/`).
 - Test fixture lacks IDN/trailing-dot/userinfo/IPv6 (WHATWG punycode vs Python `urlparse` parity unproven); status-page links lack `noreferrer`; Content-Length precheck/exact-cap/lying-length paths untested.
 

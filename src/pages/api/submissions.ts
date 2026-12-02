@@ -3,7 +3,8 @@ import { getPublishableProfiles } from "../../lib/data/profiles";
 import { findListedDuplicate } from "../../lib/intake/duplicates";
 import { dispatch } from "../../lib/intake/dispatch";
 import { TooLarge, readCappedText } from "../../lib/intake/body";
-import { checkPublicUrl, clientIp, rateLimit, verifyTurnstile } from "../../lib/intake/guard";
+import { verifyAltcha } from "../../lib/intake/altcha";
+import { checkPublicUrl, clientIp, rateLimit } from "../../lib/intake/guard";
 import { createBatch } from "../../lib/intake/repo";
 import { hashIp, newToken } from "../../lib/intake/tokens";
 import { absoluteUrl } from "../../lib/site-urls";
@@ -53,8 +54,8 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (notes !== null && (typeof notes !== "string" || notes.length > MAX_NOTES)) {
     return bad(`Notes must be at most ${MAX_NOTES} characters`, "notes");
   }
-  const token = typeof body.turnstileToken === "string" ? body.turnstileToken : "";
-  if (!token) return bad("Complete the verification", "turnstileToken");
+  const token = typeof body.altcha === "string" ? body.altcha : "";
+  if (!token) return bad("Complete the verification", "altcha");
 
   const urls: string[] = [];
   for (const raw of urlsIn as string[]) {
@@ -65,8 +66,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
   try {
     const ip = clientIp(request, clientAddress);
-    if (!(await verifyTurnstile(token, ip)))
-      return bad("Verification failed, try again", "turnstileToken");
+    if (!(await verifyAltcha(token))) return bad("Verification failed, try again", "altcha");
 
     const ipHash = hashIp(ip); // throws when IP_HASH_SALT is unset -> generic 500 below
     if (!(await rateLimit(`submit:${ipHash}`, BATCHES_PER_HOUR, 60))) {

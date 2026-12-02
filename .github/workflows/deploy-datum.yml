@@ -10,7 +10,7 @@ name: Deploy Datum Compute
 # submissions, graduation requests, watchlist evidence, rate-limit rows, admin
 # approvals and profile status. Anyone who can run code inside the workload, or
 # read its environment, can now modify production data; rotate the token if
-# that is ever in doubt. Every write path is behind Turnstile, a rate limit or
+# that is ever in doubt. Every write path is behind ALTCHA, a rate limit or
 # the GitHub OAuth admin allowlist (see CLAUDE.md, "Runtime environment").
 # The workflow itself still never writes to the database.
 #
@@ -96,8 +96,7 @@ jobs:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN_RW: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
           TURSO_ORG: ${{ vars.TURSO_ORG }}
-          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
-          TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
+          ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
           GITHUB_OAUTH_CLIENT_ID: ${{ vars.ADMIN_OAUTH_CLIENT_ID }}
           GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.ADMIN_OAUTH_CLIENT_SECRET }}
@@ -109,8 +108,8 @@ jobs:
           INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP }}
         run: |
           missing=""
-          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN_RW TURSO_ORG TURNSTILE_SITE_KEY \
-            TURNSTILE_SECRET IP_HASH_SALT GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
+          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN_RW TURSO_ORG ALTCHA_HMAC_KEY \
+            IP_HASH_SALT GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
             SESSION_SECRET ADMIN_GITHUB_LOGINS EXTENSION_ORIGINS; do
             # (runtime names; the repository secret/variable names are in the env block above)
             [ -n "${!name}" ] || missing="${missing} ${name}"
@@ -139,7 +138,7 @@ jobs:
             *) echo "::error::TURSO_DATABASE_URL must point at alt-cloud-${TURSO_ORG}.<host>"; exit 1 ;;
           esac
           # Extension origins must be browser-extension origins (chrome-extension://<id>),
-          # never a web origin: a web origin here would skip Turnstile for it.
+          # never a web origin: a web origin here would skip the ALTCHA check for it.
           IFS=',' read -ra origins <<< "$EXTENSION_ORIGINS"
           for o in "${origins[@]}"; do
             o="${o//[[:space:]]/}"
@@ -261,8 +260,7 @@ jobs:
           # READ-WRITE on purpose (see the header): the server writes intake data.
           TURSO_AUTH_TOKEN_RW: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
           TURSO_ORG: ${{ vars.TURSO_ORG }}
-          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
-          TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
+          ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
           GITHUB_OAUTH_CLIENT_ID: ${{ vars.ADMIN_OAUTH_CLIENT_ID }}
           GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.ADMIN_OAUTH_CLIENT_SECRET }}
@@ -274,7 +272,7 @@ jobs:
           INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP }}
         run: |
           set -o pipefail
-          for secret in "$TURSO_AUTH_TOKEN_RW" "$TURNSTILE_SECRET" "$IP_HASH_SALT" \
+          for secret in "$TURSO_AUTH_TOKEN_RW" "$ALTCHA_HMAC_KEY" "$IP_HASH_SALT" \
             "$GITHUB_OAUTH_CLIENT_SECRET" "$SESSION_SECRET" "$GITHUB_DISPATCH_TOKEN" \
             "$ANTHROPIC_API_KEY"; do
             [ -z "$secret" ] || echo "::add-mask::${secret}"
@@ -304,8 +302,7 @@ jobs:
             --env "TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN_RW}" \
             --env "DATA_ENV=production" \
             --env "TURSO_ORG=${TURSO_ORG}" \
-            --env "TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY}" \
-            --env "TURNSTILE_SECRET=${TURNSTILE_SECRET}" \
+            --env "ALTCHA_HMAC_KEY=${ALTCHA_HMAC_KEY}" \
             --env "IP_HASH_SALT=${IP_HASH_SALT}" \
             --env "GITHUB_OAUTH_CLIENT_ID=${GITHUB_OAUTH_CLIENT_ID}" \
             --env "GITHUB_OAUTH_CLIENT_SECRET=${GITHUB_OAUTH_CLIENT_SECRET}" \

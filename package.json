@@ -25,6 +25,8 @@
     "@astrojs/rss": "^4.0.19",
     "@libsql/client": "^0.18.0",
     "@tailwindcss/vite": "^4.3.5",
+    "altcha": "3.5.0",
+    "altcha-lib": "2.8.0",
     "astro": "^7.4.13",
     "marked": "^18.3.0",
     "node-html-parser": "^9.0.7",

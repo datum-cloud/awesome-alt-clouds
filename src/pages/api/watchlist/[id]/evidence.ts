@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { TooLarge, readCappedText } from "../../../../lib/intake/body";
-import { clientIp, rateLimit, verifyTurnstile } from "../../../../lib/intake/guard";
+import { verifyAltcha } from "../../../../lib/intake/altcha";
+import { clientIp, rateLimit } from "../../../../lib/intake/guard";
 import { OpenEvidenceLimitReached, addEvidence } from "../../../../lib/intake/repo";
 import { hashIp } from "../../../../lib/intake/tokens";
 import { getDb } from "../../../../lib/db";
@@ -24,7 +25,7 @@ function json(status: number, body: unknown): Response {
 }
 const bad = (error: string, field?: string) => json(400, field ? { error, field } : { error });
 
-/** POST { note, evidenceUrl?, turnstileToken, website? }: same-origin only (no CORS headers). */
+/** POST { note, evidenceUrl?, altcha, website? }: same-origin only (no CORS headers). */
 export const POST: APIRoute = async ({ request, params, clientAddress }) => {
   let body: Record<string, unknown>;
   try {
@@ -56,10 +57,9 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
 
   try {
     const ip = clientIp(request, clientAddress);
-    const token = typeof body.turnstileToken === "string" ? body.turnstileToken : "";
-    if (!token) return bad("Complete the verification", "turnstileToken");
-    if (!(await verifyTurnstile(token, ip)))
-      return bad("Verification failed, try again", "turnstileToken");
+    const token = typeof body.altcha === "string" ? body.altcha : "";
+    if (!token) return bad("Complete the verification", "altcha");
+    if (!(await verifyAltcha(token))) return bad("Verification failed, try again", "altcha");
 
     const ipHash = hashIp(ip); // throws when IP_HASH_SALT is unset -> generic 500 below
     if (!(await rateLimit(`evidence:${ipHash}`, EVIDENCE_PER_HOUR, 60))) {

@@ -1,7 +1,7 @@
 /**
  * Browser-extension access to the public API. `EXTENSION_ORIGINS` (comma list of
  * `chrome-extension://<id>`) is read at call time. A request whose `Origin` matches an entry
- * exactly (a) may skip Turnstile and (b) gets that one origin back in
+ * exactly (a) may skip the ALTCHA check and (b) gets that one origin back in
  * `Access-Control-Allow-Origin`. An `Origin` header can be forged by a non-browser client, so
  * the match is never an authentication: every other guard (rate limit, validation, caps) still
  * applies. There is no wildcard: `*`, `null` and empty entries never match.
