@@ -169,7 +169,7 @@ jobs:
           docker logout ghcr.io
 
   # Creates (or reuses) alt-clouds-pv-<slug> and applies the branch's
-  # migrations to it. TURSO_API_TOKEN (platform token: it can create and destroy
+  # migrations to it. PREVIEW_TURSO_API_TOKEN (platform token: it can create and destroy
   # any database in the organization) is used only in steps that run the pinned
   # Turso CLI from the workflow ref, all before the branch's code is checked out;
   # the migration step gets a one-day token for this database only.
@@ -200,14 +200,14 @@ jobs:
 
       - name: Create or reset the preview database
         env:
-          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_API_TOKEN: ${{ secrets.PREVIEW_TURSO_API_TOKEN }}
           PREVIEW_RESET_DB: ${{ inputs.reset_db && 'true' || 'false' }}
         run: bash "$RUNNER_TEMP/preview.sh" db-ensure
 
       - id: migrate-token
         name: Mint a one-day migration token
         env:
-          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_API_TOKEN: ${{ secrets.PREVIEW_TURSO_API_TOKEN }}
           PREVIEW_DB_TOKEN_DAYS: "1"
         run: |
           token="$(bash "$RUNNER_TEMP/preview.sh" db-token)"
@@ -306,7 +306,7 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}
           PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
-          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_API_TOKEN: ${{ secrets.PREVIEW_TURSO_API_TOKEN }}
           # Intake runtime. Preview-only secrets (distinct from production): a separate
           # IP-hash salt, and a dispatch token that preview code could use to start jobs;
           # create it as narrowly as the cutover runbook says. No SESSION_SECRET or OAuth

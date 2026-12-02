@@ -170,7 +170,7 @@ short time between the rollout and the policy reaching the edge.
    Add required reviewers if previews should be approved.
 2. Add the environment secret **`PREVIEW_BASIC_AUTH`** = `user:password`. There
    is no default: without it the deploy job stops before anything is deployed.
-3. Add the environment secret **`TURSO_API_TOKEN`** (a Turso platform API token
+3. Add the environment secret **`PREVIEW_TURSO_API_TOKEN`** (a Turso platform API token
    that can create and destroy databases in the organization) and the
    repository variable **`TURSO_ORG`**. The preview databases must be creatable
    with `--from-db alt-clouds` (same organization, and the same group as
@@ -207,7 +207,7 @@ short time between the rollout and the policy reaching the edge.
 - `workflow_dispatch` runs the workflow from the selected ref, so a branch can
   change the workflow itself. Only people with write access can run it, and the
   deploy credentials sit behind the environment.
-- **Turso platform token.** `TURSO_API_TOKEN` can destroy any database in the
+- **Turso platform token.** `PREVIEW_TURSO_API_TOKEN` can destroy any database in the
   organization, including production. It is only given to steps that run the
   pinned Turso CLI from the workflow ref through `preview.sh` (which refuses
   `alt-clouds`), never to a step that runs the branch's code; the branch's
