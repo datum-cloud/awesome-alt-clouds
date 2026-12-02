@@ -4,6 +4,7 @@ export const prerender = false;
 import AdminShell from "../../../components/admin/AdminShell.astro";
 import { asset } from "../../../lib/assets";
 import { STATUSES, isStatus, listSubmissions, parseId } from "../../../lib/admin/queries";
+import { showEvaluate } from "../../../lib/admin/evaluate";
 import { quickApprovable } from "../../../lib/admin/submissions";
 
 const statusParam = Astro.url.searchParams.get("status");
@@ -70,6 +71,16 @@ const href = (p: number, s: string | null) => {
                 </td>
                 <td class="whitespace-nowrap p-2">{r.statusChangedAt ?? "-"}</td>
                 <td class="p-2">
+                  {showEvaluate(r) && (
+                    <button
+                      type="button"
+                      class="border-2 border-midnight bg-mint px-2.5 py-1 font-bold disabled:opacity-50"
+                      data-action="evaluate"
+                      data-api={asset(`api/awesome/submissions/${r.id}`)}
+                    >
+                      Evaluate
+                    </button>
+                  )}
                   {quickApprovable(r) && (
                     <button
                       type="button"
@@ -113,7 +124,8 @@ const href = (p: number, s: string | null) => {
       const action = b.getAttribute("data-action");
       const out = b.parentElement.querySelector("[data-out]");
       b.disabled = true;
-      out.textContent = action === "approve" ? "Working… (up to a minute)" : "Working…";
+      out.textContent =
+        action === "approve" || action === "evaluate" ? "Working… (up to a minute)" : "Working…";
       fetch(b.getAttribute("data-api"), {
         method: "POST",
         credentials: "same-origin",
@@ -137,7 +149,12 @@ const href = (p: number, s: string | null) => {
               b.remove();
               return;
             }
-            out.textContent = r.body.hidden ? "Unpublished. Reloading…" : "Published. Reloading…";
+            out.textContent =
+              action === "evaluate"
+                ? "Now " + String(r.body.status) + ". Reloading…"
+                : r.body.hidden
+                  ? "Unpublished. Reloading…"
+                  : "Published. Reloading…";
             setTimeout(function () {
               location.reload();
             }, 600);

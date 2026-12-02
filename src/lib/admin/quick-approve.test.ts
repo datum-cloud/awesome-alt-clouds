@@ -28,3 +28,11 @@ describe("quickApprovable (the Approve button on the submissions list)", () => {
     expect(src).toMatch(/action:\s*"approve",\s*overrides:\s*\{\}/);
   });
 });
+
+describe("Evaluate on the submissions list", () => {
+  it("is offered by the same rule as the detail page (showEvaluate) and posts the evaluate action", () => {
+    const src = readFileSync("src/pages/awesome/submissions/index.astro", "utf8");
+    expect(src).toContain("showEvaluate(r)");
+    expect(src).toContain('data-action="evaluate"');
+  });
+});
