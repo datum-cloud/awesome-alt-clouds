@@ -51,3 +51,31 @@ describe("renderReportHtml (the evaluation report in the admin console)", () => 
     }
   });
 });
+
+describe("old reports", () => {
+  // Every emoji shortcode the pipeline has ever written (git history of scripts/ and the
+  // evaluator), so reports stored before this change render too.
+  it.each([
+    ["white_check_mark", "✅"],
+    ["x", "❌"],
+    ["grey_question", "❔"],
+    ["warning", "⚠️"],
+    ["mag", "🔍"],
+    ["rocket", "🚀"],
+    ["green_circle", "🟢"],
+    ["yellow_circle", "🟡"],
+    ["orange_circle", "🟠"],
+    ["red_circle", "🔴"],
+  ])(":%s: renders as an emoji", (code, emoji) => {
+    const html = renderReportHtml(`Result :${code}: done`);
+    expect(html).toContain(emoji);
+    expect(html).not.toContain(`:${code}:`);
+  });
+
+  it("leaves anything else that looks like a shortcode alone (IPv6, unknown codes)", () => {
+    const html = renderReportHtml("Resolves to 64:ff9b::1 and ::ffff:10.0.0.1 :unknown_code:");
+    expect(html).toContain("64:ff9b::1");
+    expect(html).toContain("::ffff:10.0.0.1");
+    expect(html).toContain(":unknown_code:");
+  });
+});
