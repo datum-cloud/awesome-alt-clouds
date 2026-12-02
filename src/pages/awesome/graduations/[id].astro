@@ -1,13 +1,14 @@
 ---
 export const prerender = false;
 
+import { REPORT_CLASS, renderReportHtml } from "../../../lib/admin/report-html";
+import { safeHttpUrl } from "../../../lib/data/profiles";
 import AdminShell from "../../../components/admin/AdminShell.astro";
 import RedispatchButton from "../../../components/admin/RedispatchButton.astro";
 import { asset } from "../../../lib/assets";
 import { showEvaluate, showRecover } from "../../../lib/admin/evaluate";
 import { getGraduationDetail, parseId } from "../../../lib/admin/queries";
 import { parseCriteria } from "../../../lib/intake/criteria";
-import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
 import { CATEGORIES } from "../../../lib/taxonomy";
 
 const id = parseId(Astro.params.id);
@@ -25,7 +26,7 @@ const canApprove = canDecide && (g.score === 2 || g.score === 3) && g.cloudUnver
 const canReevaluate = g.status === "evaluated" || g.status === "failed";
 const canEvaluate = showEvaluate({ status: g.status, statusChangedAt: g.statusChangedAt });
 const canRecover = showRecover({ status: g.status, statusChangedAt: g.statusChangedAt });
-const reportHtml = g.reportMd ? renderProfileMarkdown(g.reportMd) : null;
+const reportHtml = g.reportMd ? renderReportHtml(g.reportMd) : null;
 const initialCategory = g.targetCategory ?? g.cloudCategory ?? "";
 const suggestedTags = Array.isArray(g.suggested.tags) ? g.suggested.tags.map(String).join(", ") : "";
 const button =
@@ -113,7 +114,7 @@ const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm
     reportHtml && (
       <section class="mb-6">
         <h2 class="mb-2 text-lg font-extrabold">Evaluation report</h2>
-        <div class="prose-content border-2 border-midnight bg-white p-4 text-sm" set:html={reportHtml} />
+        <div class={REPORT_CLASS} set:html={reportHtml} />
       </section>
     )
   }

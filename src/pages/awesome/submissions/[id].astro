@@ -1,13 +1,14 @@
 ---
 export const prerender = false;
 
+import { REPORT_CLASS, renderReportHtml } from "../../../lib/admin/report-html";
+import { safeHttpUrl } from "../../../lib/data/profiles";
 import AdminShell from "../../../components/admin/AdminShell.astro";
 import RedispatchButton from "../../../components/admin/RedispatchButton.astro";
 import { asset } from "../../../lib/assets";
 import { showEvaluate, showRecover } from "../../../lib/admin/evaluate";
 import { getSubmissionDetail, parseId } from "../../../lib/admin/queries";
 import { parseCriteria } from "../../../lib/intake/criteria";
-import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
 import { CATEGORIES } from "../../../lib/taxonomy";
 
 const id = parseId(Astro.params.id);
@@ -36,7 +37,7 @@ const canReevaluate = s.status === "evaluated" || s.status === "failed";
 const canEvaluate = showEvaluate({ status: s.status, statusChangedAt: s.statusChangedAt });
 const canRecover = showRecover({ status: s.status, statusChangedAt: s.statusChangedAt });
 const canToggleVisibility = s.status === "approved" && s.cloudHidden !== null;
-const reportHtml = s.reportMd ? renderProfileMarkdown(s.reportMd) : null;
+const reportHtml = s.reportMd ? renderReportHtml(s.reportMd) : null;
 const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm";
 const button =
   "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
@@ -101,7 +102,7 @@ const button =
     reportHtml && (
       <section class="mb-6">
         <h2 class="mb-2 text-lg font-extrabold">Evaluation report</h2>
-        <div class="prose-content border-2 border-midnight bg-white p-4 text-sm" set:html={reportHtml} />
+        <div class={REPORT_CLASS} set:html={reportHtml} />
       </section>
     )
   }
