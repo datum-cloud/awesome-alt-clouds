@@ -122,6 +122,16 @@ describe("preview cache headers (DATA_ENV=preview)", () => {
 });
 
 describe("dbEnvProblem (server startup guard)", () => {
+  it("refuses an unknown INTAKE_RUNNER and accepts server, actions or unset", () => {
+    const local = { TURSO_DATABASE_URL: "file:local.db" };
+    const check = (extra) =>
+      dbEnvProblem({ ...local, ...extra }, assertDbMatchesEnv, assertAdminAuthMode);
+    expect(check({})).toBeNull();
+    expect(check({ INTAKE_RUNNER: "server" })).toBeNull();
+    expect(check({ INTAKE_RUNNER: " Actions " })).toBeNull();
+    expect(check({ INTAKE_RUNNER: "both" })).toMatch(/INTAKE_RUNNER/);
+  });
+
   it("passes a matching database and a local one", () => {
     expect(
       dbEnvProblem(

@@ -194,6 +194,11 @@ export function dbEnvProblem(env, assert, assertAdmin) {
   try {
     assert(env.TURSO_DATABASE_URL ?? "", env.DATA_ENV, env.TURSO_ORG);
     assertAdmin(env.ADMIN_AUTH_MODE, env.DATA_ENV, env.ADMIN_SITE_ORIGIN);
+    // Exactly one intake runner is live: anything but server/actions refuses to start.
+    const runner = (env.INTAKE_RUNNER ?? "").trim().toLowerCase();
+    if (runner !== "" && runner !== "actions" && runner !== "server") {
+      throw new Error(`INTAKE_RUNNER must be 'server' or 'actions', got '${runner}'`);
+    }
     return null;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);

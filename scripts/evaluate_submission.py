@@ -39,6 +39,7 @@ from check_duplicates import (  # noqa: E402
     normalize_domain,
 )
 from lib.db import connect  # noqa: E402
+from lib.intake_mode import server_mode_active  # noqa: E402
 from lib.intake_repo import get_batch_submissions, get_submission, transition  # noqa: E402
 from lib.taxonomy import CATEGORIES as _TAXONOMY_CATEGORIES  # noqa: E402
 from lib.fetcher import (  # noqa: E402  re-exported for backward compatibility
@@ -917,6 +918,9 @@ def main(argv=None):
 
     try:
         db = connect()
+        if server_mode_active(db):
+            print('INTAKE_RUNNER=server: the server runs intake, nothing to do')
+            return 0
         if args.batch is not None:
             ids = [r.id for r in get_batch_submissions(db, args.batch)]
             if not ids:

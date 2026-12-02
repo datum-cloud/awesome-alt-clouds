@@ -31,6 +31,7 @@ from evaluate_submission import (  # noqa: E402
 from lib.classification import normalize_classification  # noqa: E402
 from lib.clouds_repo import CloudRow, get_cloud  # noqa: E402
 from lib.db import Db, connect  # noqa: E402
+from lib.intake_mode import server_mode_active  # noqa: E402
 from lib.intake_repo import get_graduation, transition  # noqa: E402
 from lib.taxonomy import CATEGORIES  # noqa: E402
 
@@ -163,6 +164,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         db = connect()
+        if server_mode_active(db):
+            print("INTAKE_RUNNER=server: the server runs intake, nothing to do")
+            return 0
         outcome = evaluate_row(db, args.id)
     except Exception as exc:  # unknown id, unreachable database: never block the pipeline
         print(f"Warning: graduation request {args.id}: {exc}", file=sys.stderr)

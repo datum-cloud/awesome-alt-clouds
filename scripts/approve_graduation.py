@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from evaluate_graduation import cloud_by_id  # noqa: E402
 from lib.clouds_repo import graduate_cloud_stmts  # noqa: E402
 from lib.db import Db, connect  # noqa: E402
+from lib.intake_mode import server_mode_active  # noqa: E402
 from lib.db_target import resolve_target  # noqa: E402
 from lib.dispatch import dispatch  # noqa: E402
 from lib.entry_format import invalid_tags  # noqa: E402
@@ -161,6 +162,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         db = connect()
+        if server_mode_active(db):
+            print("INTAKE_RUNNER=server: the server runs intake, nothing to do")
+            return 0
         outcome = approve_one(db, args.id)
     except Exception as exc:  # unreachable database, etc.
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
