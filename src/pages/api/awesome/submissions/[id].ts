@@ -9,6 +9,7 @@ import {
   watchlist,
   type Result,
 } from "../../../../lib/admin/submissions";
+import { setCloudHidden } from "../../../../lib/admin/visibility";
 import { TooLarge, readCappedText } from "../../../../lib/intake/body";
 
 export const prerender = false;
@@ -27,7 +28,7 @@ function json(status: number, body: unknown): Response {
 const respond = (r: Result) => json(r.status, r.body);
 
 /**
- * POST { action: "approve" | "reject" | "watchlist" | "reevaluate" | "evaluate", overrides?, reason?, ... }.
+ * POST { action: "approve" | "reject" | "watchlist" | "reevaluate" | "evaluate" | "recover" | "unpublish" | "publish", overrides?, reason?, ... }.
  * POST routes must live under /api/awesome/* (compute/server.js only passes POST for /api/*).
  */
 export const POST: APIRoute = async ({ request, params }) => {
@@ -51,7 +52,16 @@ export const POST: APIRoute = async ({ request, params }) => {
   const action = body.action;
   if (
     typeof action !== "string" ||
-    !["approve", "reject", "watchlist", "reevaluate", "evaluate", "recover"].includes(action)
+    ![
+      "approve",
+      "reject",
+      "watchlist",
+      "reevaluate",
+      "evaluate",
+      "recover",
+      "unpublish",
+      "publish",
+    ].includes(action)
   ) {
     return json(400, { error: "Unknown action", field: "action" });
   }
@@ -73,6 +83,9 @@ export const POST: APIRoute = async ({ request, params }) => {
         );
       case "evaluate":
         return respond(await evaluateNow("submissions", id, admin.login));
+      case "unpublish":
+      case "publish":
+        return respond(await setCloudHidden(id, action === "unpublish", admin.login));
       case "recover":
         return respond(await recoverApproving("submissions", id, admin.login));
       default:

@@ -30,9 +30,10 @@ const button =
     }
   </nav>
   <p class="mb-3 text-sm">
-    Profile pages are published only when reviewed (previews also show drafts). Each server
-    instance refreshes within about a minute, but public pages are cached by browsers and shared
-    caches (up to about 65 minutes), so an unpublished profile can stay visible that long.
+    Profile pages are public only when reviewed. Click a name to preview the page (drafts
+    included) before marking it reviewed. Each server instance refreshes within about a minute,
+    but public pages are cached by browsers and shared caches (up to about 65 minutes), so an
+    unpublished profile can stay visible that long.
   </p>
   {
     items.length === 0 ? (
@@ -41,7 +42,8 @@ const button =
       <ul id="profiles" data-api={asset("api/awesome/profiles/")} class="grid gap-2">
         {items.map((p) => (
           <li class="flex flex-wrap items-center gap-3 border-2 border-midnight bg-white p-3 text-sm">
-            <a class="font-semibold underline underline-offset-4" href={asset(`${p.slug}/`)}>{p.name}</a>
+            <a class="font-semibold underline underline-offset-4" href={asset(`awesome/profiles/${p.slug}/`)}>{p.name}</a>
+            {p.status === "reviewed" && <a class="underline underline-offset-4" href={asset(`${p.slug}/`)}>public page</a>}
             <span class="text-midnight/70">{p.slug}</span>
             <span class="text-midnight/70">updated {p.updatedAt}</span>
             <button type="button" class={`${button} ml-auto`} data-slug={p.slug} data-to={next}>

@@ -111,7 +111,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     // One generic 404 for "no such slug" and "not Emerging & Unverified".
     const db = await getDb();
     const { rows } = await db.execute({
-      sql: "SELECT id FROM clouds WHERE slug = ? AND unverified = 1",
+      sql: "SELECT id FROM clouds WHERE slug = ? AND unverified = 1 AND hidden = 0",
       args: [slug],
     });
     if (!rows.length) return reply(404, { error: "Not found" });

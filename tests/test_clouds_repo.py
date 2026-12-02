@@ -238,3 +238,21 @@ def test_validate_new_cloud_strict_text_rejects_readme_unsafe_values(tmp_path):
     validate_new_cloud(db, row)  # default: legacy data stays importable
     with pytest.raises(ValueError):
         validate_new_cloud(db, row, strict_text=True)
+
+
+def test_list_clouds_leaves_out_hidden_clouds_unless_asked(db):
+    insert_cloud(db, _row())
+    hidden_id = insert_cloud(db, _row(name="Beta Cloud", url="https://beta.example/"))
+    db.execute("UPDATE clouds SET hidden = 1 WHERE id = ?", [hidden_id])
+    # README.md / WATCHLIST.md and the audits never see an unpublished cloud...
+    assert [c.name for c in list_clouds(db)] == ["Acme Cloud"]
+    # ...but the duplicate check still does.
+    assert sorted(c.name for c in list_clouds(db, include_hidden=True)) == [
+        "Acme Cloud",
+        "Beta Cloud",
+    ]
+
+
+def test_check_duplicates_sees_hidden_clouds():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "scripts", "check_duplicates.py")).read()
+    assert "list_clouds(connect(), include_hidden=True)" in src

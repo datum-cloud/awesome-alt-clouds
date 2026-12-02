@@ -39,7 +39,9 @@ export async function findListedDuplicate(url: string): Promise<CloudWithSlug | 
   const domain = normalizeDomain(url);
   if (!domain) return undefined;
   const db = await getDb();
-  const listed = (await loadClouds(db)).find((c) => normalizeDomain(c.url) === domain);
+  const listed = (await loadClouds(db, { includeHidden: true })).find(
+    (c) => normalizeDomain(c.url) === domain
+  );
   if (listed) return listed;
   const { rows } = await db.execute(
     "SELECT url FROM submissions WHERE status IN ('queued','evaluating','evaluated','approving')"

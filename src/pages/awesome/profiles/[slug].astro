@@ -1,0 +1,85 @@
+---
+// Admin-only preview of a cloud profile exactly as the public page renders it, including drafts
+// and unpublished clouds (which /<slug>/ answers 404 for). Auth, no-store and noindex come from
+// the /awesome/* middleware.
+export const prerender = false;
+
+import CloudDetail from "../../../layouts/CloudDetail.astro";
+import { asset } from "../../../lib/assets";
+import { loadClouds } from "../../../lib/data/clouds";
+import { getDb } from "../../../lib/db";
+import { getProfile, mergeCloudWithProfile } from "../../../lib/profile";
+
+const slug = Astro.params.slug ?? "";
+const [clouds, profile] = await Promise.all([
+  getDb().then((db) => loadClouds(db, { includeHidden: true })),
+  getProfile(slug),
+]);
+const cloud = clouds.find((c) => c.slug === slug);
+if (!cloud || !profile) return new Response(null, { status: 404 });
+
+const merged = mergeCloudWithProfile(cloud, profile);
+const status = profile.data.status ?? "draft";
+const next = status === "draft" ? "reviewed" : "draft";
+const listed = (await loadClouds(await getDb())).some((c) => c.slug === slug);
+---
+
+<CloudDetail cloud={merged} updates={profile.data.updates}>
+  <aside
+    id="admin-preview"
+    data-api={asset(`api/awesome/profiles/${slug}`)}
+    data-to={next}
+    class="mb-6 flex flex-wrap items-center gap-3 border-2 border-midnight bg-mint/40 p-3 text-sm"
+  >
+    <strong>Admin preview</strong>
+    <span>
+      Profile is <b>{status}</b>{
+        status === "draft" ? " (not on the public site)" : ""
+      }{!listed && "; the cloud itself is unpublished"}.
+    </span>
+    <button
+      type="button"
+      class="border-2 border-midnight bg-white px-3 py-1 font-semibold hover:bg-mint disabled:opacity-50"
+    >
+      Mark {next}
+    </button>
+    <a class="underline" href={asset("awesome/profiles/?status=" + status)}>Back to profiles</a>
+    <span class="w-full text-xs font-semibold" role="status" aria-live="polite" data-out></span>
+  </aside>
+  <Fragment set:html={profile.bodyHtml} />
+</CloudDetail>
+
+<script is:inline>
+  (function () {
+    const bar = document.getElementById("admin-preview");
+    if (!bar) return;
+    const b = bar.querySelector("button");
+    const out = bar.querySelector("[data-out]");
+    b.addEventListener("click", function () {
+      const to = bar.getAttribute("data-to");
+      b.disabled = true;
+      out.textContent = "Working…";
+      fetch(bar.getAttribute("data-api"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: to }),
+      })
+        .then(function (res) {
+          if (res.ok) {
+            out.textContent = "Done. Reloading…";
+            setTimeout(function () {
+              location.reload();
+            }, 600);
+            return;
+          }
+          out.textContent = "Failed (" + res.status + "), try again.";
+          b.disabled = false;
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          b.disabled = false;
+        });
+    });
+  })();
+</script>

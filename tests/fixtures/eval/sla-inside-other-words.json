@@ -1,0 +1,26 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Words Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams.  We translate docs for islands of teams on Slack.</body></html>",
+  "pages": {},
+  "heads": [],
+  "expected": {
+    "criteria": [
+      {
+        "name": "Transparent Public Pricing",
+        "passed": false,
+        "evidence": "No pricing page found"
+      },
+      {
+        "name": "Usage-based Self-Service",
+        "passed": false,
+        "evidence": "No self-service signup found"
+      },
+      {
+        "name": "Production Indicators",
+        "passed": false,
+        "evidence": "No SLA or status page found"
+      }
+    ],
+    "company_name": "Words Co"
+  }
+}

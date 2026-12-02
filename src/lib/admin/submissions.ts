@@ -187,6 +187,11 @@ export function validateOverrides(
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** Whether the submissions list may offer a one-click Approve (the suggested values, no edits). */
+export function quickApprovable(r: { status: string; score: number | null }): boolean {
+  return r.status === "evaluated" && (r.score === 2 || r.score === 3);
+}
+
 export async function approve(
   row: SubmissionRow,
   actor: string,
