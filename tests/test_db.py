@@ -65,7 +65,12 @@ def test_batch_commits_all(tmp_path):
 
 def test_apply_migrations_idempotent(tmp_path):
     db = connect(f"file:{tmp_path}/t.db")
-    assert apply_migrations(db, MIGRATIONS) == ["0001_init", "0002_intake", "0003_graduation_eval"]
+    assert apply_migrations(db, MIGRATIONS) == [
+        "0001_init",
+        "0002_intake",
+        "0003_graduation_eval",
+        "0004_settings",
+    ]
     assert apply_migrations(db, MIGRATIONS) == []
     tables = {r["name"] for r in db.execute("select name from sqlite_master where type = 'table'")}
     assert {
@@ -81,6 +86,7 @@ def test_apply_migrations_idempotent(tmp_path):
         {"version": "0001_init"},
         {"version": "0002_intake"},
         {"version": "0003_graduation_eval"},
+        {"version": "0004_settings"},
     ]
 
 
@@ -117,16 +123,17 @@ def test_failed_migration_is_not_recorded(tmp_path):
     "data_env,url,ok",
     [
         ("production", "libsql://alt-clouds-pv-x-datum.turso.io", False),
-        ("preview", "libsql://alt-clouds-datum.turso.io", False),
+        ("preview", "libsql://alt-cloud-datum.turso.io", False),
         ("production", "file:x.db", False),
         ("preview", "libsql://alt-clouds-pv-x-datum.turso.io", True),
-        ("production", "libsql://alt-clouds-datum.turso.io", True),
-        ("production", "libsql://alt-clouds-other.turso.io", False),
-        ("production", "http://alt-clouds-datum.turso.io", False),
-        ("production", "ws://alt-clouds-datum.turso.io", False),
-        ("production", "https://alt-clouds-datum.turso.io", True),
-        ("production", "LIBSQL://ALT-CLOUDS-DATUM.TURSO.IO", True),
-        ("production", "libsql://alt-clouds-datum.evil.example", False),
+        ("production", "libsql://alt-cloud-datum.turso.io", True),
+        ("production", "libsql://alt-cloud-other.turso.io", False),
+        ("production", "libsql://alt-clouds-datum.turso.io", False),  # the old name
+        ("production", "http://alt-cloud-datum.turso.io", False),
+        ("production", "ws://alt-cloud-datum.turso.io", False),
+        ("production", "https://alt-cloud-datum.turso.io", True),
+        ("production", "LIBSQL://ALT-CLOUD-DATUM.TURSO.IO", True),
+        ("production", "libsql://alt-cloud-datum.evil.example", False),
         ("preview", "libsql://alt-clouds-pv-x-datum.turso.io.evil.example", False),
         ("preview", "http://alt-clouds-pv-x-datum.turso.io", False),
         ("preview", "https://alt-clouds-pv-x-datum.turso.io", True),
@@ -146,22 +153,22 @@ def test_assert_db_matches_env(data_env, url, ok):
 
 
 def test_org_is_case_insensitive():
-    db_mod.assert_db_matches_env("libsql://alt-clouds-datum.turso.io", "production", "Datum")
+    db_mod.assert_db_matches_env("libsql://alt-cloud-datum.turso.io", "production", "Datum")
 
 
 def test_production_requires_org():
     with pytest.raises(DbError):
-        db_mod.assert_db_matches_env("libsql://alt-clouds-datum.turso.io", "production", None)
+        db_mod.assert_db_matches_env("libsql://alt-cloud-datum.turso.io", "production", None)
 
 
 @pytest.mark.parametrize(
     "data_env,url,ok",
     [
         ("production", "libsql://alt-clouds-pv-x-datum.turso.io", False),
-        ("preview", "libsql://alt-clouds-datum.turso.io", False),
+        ("preview", "libsql://alt-cloud-datum.turso.io", False),
         ("production", "file:x.db", False),
         ("preview", "libsql://alt-clouds-pv-x-datum.turso.io", True),
-        ("production", "libsql://alt-clouds-datum.turso.io", True),
+        ("production", "libsql://alt-cloud-datum.turso.io", True),
     ],
 )
 def test_connect_refuses_env_db_mismatch(monkeypatch, data_env, url, ok):

@@ -4,6 +4,8 @@
  * `approve-submission` {id}, `evaluate-graduation` {id}, `approve-graduation` {id} and
  * `data-changed` {} (production only; triggers sync-readme.yml). `target`/`db` are added here.
  */
+import { intakeRunnerMode } from "./mode";
+
 export type EventType =
   | "evaluate-submission"
   | "approve-submission"
@@ -52,6 +54,9 @@ export async function dispatch(
   payload: Record<string, unknown>
 ): Promise<boolean> {
   try {
+    // Server mode: the admin buttons do the work inside the server, so no Actions job is
+    // started (and exactly one runner stays live). README sync is unaffected.
+    if (eventType !== "data-changed" && intakeRunnerMode() === "server") return false;
     const target = dispatchTarget();
     // Callers never choose the target or db.
     const rest = { ...payload };

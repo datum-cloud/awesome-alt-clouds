@@ -501,7 +501,7 @@ def test_main_require_dates_flag(monkeypatch, tmp_path, capsys):
 def test_main_dry_run_ignores_data_env(monkeypatch, capsys):
     monkeypatch.setenv("DATA_ENV", "production")
     monkeypatch.setenv("TURSO_ORG", "datum")
-    monkeypatch.setenv("TURSO_DATABASE_URL", "libsql://alt-clouds-datum.turso.io")
+    monkeypatch.setenv("TURSO_DATABASE_URL", "libsql://alt-cloud-datum.turso.io")
     monkeypatch.setenv("TURSO_AUTH_TOKEN", "x")
 
     def no_network(*a, **kw):

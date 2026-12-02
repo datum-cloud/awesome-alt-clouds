@@ -1,0 +1,8 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Probe Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. <a href=\"/about\">About</a></body></html>",
+  "pages": {
+    "https://acme.example/signup": "<html><head></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. </body></html>"
+  },
+  "heads": []
+}

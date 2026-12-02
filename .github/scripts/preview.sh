@@ -16,7 +16,7 @@ PROTECTED="awesome-alt-clouds-uk"
 # production database on the first deploy and destroyed with the preview.
 DB_PREFIX="alt-clouds-pv-"
 # Databases that previews must never create, change, or destroy.
-PROTECTED_DB="alt-clouds"
+PROTECTED_DB="alt-cloud"
 # Turso CLI release used by the preview workflows (pinned, checksum verified).
 TURSO_CLI_VERSION="1.0.17"
 TURSO_CLI_SHA256="6a75fa97e8de8edb05a476e41d5a9f86b3d023b69fec1266264313423ab0137e"
@@ -174,7 +174,7 @@ cmd_self_test() {
   ! assert_safe "other-app" 2> /dev/null || die "guard allowed a name outside the prefix"
   [ "$(db_for_workload "${PREFIX}${a}")" = "${DB_PREFIX}${a}" ] || die "database name does not follow the slug"
   [ "$(db_for_workload "$long")" = "${DB_PREFIX}${long#"$PREFIX"}" ] || die "long database name is wrong"
-  ! assert_safe_db "alt-clouds" 2> /dev/null || die "guard allowed the production database"
+  ! assert_safe_db "alt-cloud" 2> /dev/null || die "guard allowed the production database"
   ! assert_safe_db "alt-clouds-pv" 2> /dev/null || die "guard allowed a database outside the prefix"
   ! assert_safe_db "other-db" 2> /dev/null || die "guard allowed a database outside the prefix"
   ! assert_safe_db "alt-clouds-pv-Bad_Name" 2> /dev/null || die "guard allowed an invalid database name"
@@ -182,7 +182,7 @@ cmd_self_test() {
     die "guard allowed a database host longer than a DNS label"
   [ "$(PREVIEW_DB_NAME="${DB_PREFIX}dispatch-1" current_db)" = "${DB_PREFIX}dispatch-1" ] ||
     die "PREVIEW_DB_NAME was not honoured"
-  ! (PREVIEW_DB_NAME="alt-clouds" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed the production database"
+  ! (PREVIEW_DB_NAME="alt-cloud" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed the production database"
   ! (PREVIEW_DB_NAME="other-db" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed a database outside the prefix"
   ! (PREVIEW_DB_NAME="${DB_PREFIX}x; rm" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed an invalid name"
   ! (PREVIEW_DB_TOKEN_EXPIRY="1h; x" PREVIEW_DB_NAME="${DB_PREFIX}ok" cmd_db_token) > /dev/null 2>&1 ||

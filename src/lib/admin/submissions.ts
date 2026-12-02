@@ -5,14 +5,17 @@
  * results to HTTP.
  */
 import { getDb } from "../db";
+import { approveSubmission } from "../intake/approve/approve-job";
 import { dispatch } from "../intake/dispatch";
+import { intakeRunnerMode } from "../intake/mode";
 import { transition } from "../intake/repo";
+import { dailyCapRefusal, evaluateNow } from "./evaluate";
 import { cleanReadmeText, cleanReadmeUrl } from "../readme-text";
 import { CATEGORIES, isValidTag, tagFamily } from "../taxonomy";
 
 export type Result =
   | { status: 200; body: Record<string, unknown> }
-  | { status: 400 | 404 | 409; body: { error: string; field?: string } };
+  | { status: 400 | 404 | 409 | 429 | 504; body: { error: string; field?: string } };
 
 const ok = (body: Record<string, unknown>): Result => ({
   status: 200,
@@ -189,6 +192,7 @@ export async function approve(
   actor: string,
   rawOverrides: unknown
 ): Promise<Result> {
+  if (intakeRunnerMode() === "server") return approveSubmission(row, actor, rawOverrides);
   if (row.status !== "evaluated") return conflict(`Submission is '${row.status}', not 'evaluated'`);
   const checked = validateOverrides(rawOverrides, row);
   if (!checked.ok) return bad(checked.error, checked.field);
@@ -331,12 +335,18 @@ export async function reevaluate(row: SubmissionRow, actor: string): Promise<Res
       `Submission is '${row.status}'; only evaluated or failed rows can be re-evaluated`
     );
   }
+  if (intakeRunnerMode() === "server") {
+    // Refuse before the row leaves `evaluated`: a requeued row cannot be approved.
+    const refusal = await dailyCapRefusal();
+    if (refusal) return refusal;
+  }
   const won = await transition("submissions", row.id, row.status, "queued", {
     actor,
     action: "submission.reevaluate",
     fields: { last_error: null },
   });
   if (!won) return conflict("Submission was already changed by someone else");
+  if (intakeRunnerMode() === "server") return evaluateNow("submissions", row.id, actor);
   const dispatched = await dispatch("evaluate-submission", { submission_id: row.id });
   return ok({ status: "queued", dispatched });
 }

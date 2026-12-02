@@ -179,3 +179,19 @@ def test_status_probe_public_url_still_works():
         result = ev.check_production_indicators(BeautifulSoup("<html></html>", "html.parser"), "https://evil.example/")
     assert result['passed'] is True
     assert 'Status page found' in result['evidence']
+
+
+def test_ip_classification_matches_the_shared_fixture():
+    """Same cases as src/lib/intake/evaluate/safe-fetch.test.ts (isPublicIp)."""
+    import ipaddress
+    import json
+
+    path = os.path.join(os.path.dirname(__file__), "fixtures", "intake", "ip_addresses.json")
+    with open(path) as f:
+        cases = json.load(f)["ips"]
+    wrong = [
+        c["ip"]
+        for c in cases
+        if fetcher._ip_is_public(ipaddress.ip_address(c["ip"])) is not c["public"]
+    ]
+    assert wrong == []

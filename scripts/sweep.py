@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from lib.db import Db, connect  # noqa: E402
+from lib.intake_mode import server_mode_active  # noqa: E402
 from lib.db_target import resolve_target  # noqa: E402
 from lib.dispatch import dispatch  # noqa: E402
 from lib.intake_repo import stale_rows, transition  # noqa: E402
@@ -98,7 +99,11 @@ def main() -> int:
                             os.environ.get("DATA_ENV"))
             return 0
         target = resolve_target({"target": "production"})
-        counts = sweep(connect(), dispatch_fn=lambda ev, p: dispatch(ev, p, target))
+        db = connect()
+        if server_mode_active(db):
+            logging.info("INTAKE_RUNNER=server: the server runs intake, nothing to do")
+            return 0
+        counts = sweep(db, dispatch_fn=lambda ev, p: dispatch(ev, p, target))
         logging.info("sweep: %s", counts)
     except Exception as exc:
         logging.warning("sweep failed (fail-open): %s", exc)

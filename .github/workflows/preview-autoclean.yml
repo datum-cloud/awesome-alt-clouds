@@ -78,7 +78,7 @@ jobs:
       # workload. Never fails the run (a branch may never have had a database).
       - name: Destroy the preview database
         env:
-          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_API_TOKEN: ${{ secrets.PREVIEW_TURSO_API_TOKEN }}
           TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
           bash .github/scripts/preview.sh install-turso

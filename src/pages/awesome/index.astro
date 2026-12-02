@@ -3,13 +3,18 @@ export const prerender = false;
 
 import AdminShell from "../../components/admin/AdminShell.astro";
 import { asset } from "../../lib/assets";
+import { DEFAULT_BATCH_LIMIT } from "../../lib/admin/evaluate";
 import { STATUSES, statusCounts } from "../../lib/admin/queries";
+import { intakeRunnerMode } from "../../lib/intake/mode";
 
 const [counts, gradCounts] = await Promise.all([
   statusCounts(),
   statusCounts("graduation_requests"),
 ]);
 const attention = ["evaluated", "approving", "failed"];
+const serverMode = intakeRunnerMode() === "server";
+const button =
+  "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
 ---
 
 <AdminShell title="Queue" active="queue">
@@ -31,6 +36,16 @@ const attention = ["evaluated", "approving", "failed"];
       ))
     }
   </ul>
+  {
+    serverMode && counts.queued > 0 && (
+      <p class="mt-4 text-sm">
+        <button type="button" class={button} data-evaluate-all="submissions">
+          Evaluate all queued (up to {DEFAULT_BATCH_LIMIT})
+        </button>
+        <span class="ml-3 font-semibold" role="status" aria-live="polite" data-evaluate-out="submissions" />
+      </p>
+    )
+  }
   <p class="mt-6 text-sm">
     <a class="underline underline-offset-4" href={asset("awesome/submissions/")}>All submissions</a>
   </p>
@@ -53,7 +68,56 @@ const attention = ["evaluated", "approving", "failed"];
       ))
     }
   </ul>
+  {
+    serverMode && gradCounts.queued > 0 && (
+      <p class="mt-4 text-sm">
+        <button type="button" class={button} data-evaluate-all="graduation_requests">
+          Evaluate all queued (up to {DEFAULT_BATCH_LIMIT})
+        </button>
+        <span class="ml-3 font-semibold" role="status" aria-live="polite" data-evaluate-out="graduation_requests" />
+      </p>
+    )
+  }
   <p class="mt-6 text-sm">
     <a class="underline underline-offset-4" href={asset("awesome/graduations/")}>All graduation requests</a>
   </p>
 </AdminShell>
+
+<script is:inline define:vars={{ api: asset("api/awesome/evaluate") }}>
+  document.querySelectorAll("button[data-evaluate-all]").forEach(function (b) {
+    const table = b.getAttribute("data-evaluate-all");
+    const out = document.querySelector('[data-evaluate-out="' + table + '"]');
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      out.textContent = "Evaluating… (this can take up to a minute)";
+      fetch(api, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ table: table }),
+      })
+        .then(function (res) {
+          return res.json().then(
+            function (j) { return { ok: res.ok, status: res.status, body: j }; },
+            function () { return { ok: false, status: res.status, body: {} }; }
+          );
+        })
+        .then(function (r) {
+          if (r.ok) {
+            const list = (r.body.results || []).map(function (x) {
+              return "#" + x.id + " " + (x.status || x.error || "?");
+            });
+            out.textContent = (list.length ? list.join(", ") : "Nothing queued") + ". Reloading…";
+            setTimeout(function () { location.reload(); }, 1500);
+            return;
+          }
+          out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed");
+          b.disabled = false;
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          b.disabled = false;
+        });
+    });
+  });
+</script>

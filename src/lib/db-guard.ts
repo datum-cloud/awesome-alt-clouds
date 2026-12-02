@@ -17,7 +17,7 @@ function parseUrl(url: string): { scheme: string; host: string } {
  * Refuse to connect to a database that does not belong to `dataEnv`.
  *
  * Turso hosts look like `<db>-<org>.turso.io`. Production must hit
- * `alt-clouds-<org>.`, a preview must hit `alt-clouds-pv-`, and `file:` or bare
+ * `alt-cloud-<org>.` (the production database is `alt-cloud`), a preview must hit `alt-clouds-pv-`, and `file:` or bare
  * paths are only allowed when `dataEnv` is unset, empty or `local`.
  * For production and preview the scheme must be `libsql://` or `https://`
  * (never plain `http://`) and the host must end with `.turso.io`.
@@ -45,7 +45,7 @@ export function assertDbMatchesEnv(
   let expected: string;
   if (env === "production") {
     if (!org) throw new Error("DATA_ENV=production requires TURSO_ORG");
-    expected = `alt-clouds-${org.trim().toLowerCase()}.`;
+    expected = `alt-cloud-${org.trim().toLowerCase()}.`;
   } else {
     expected = "alt-clouds-pv-";
   }

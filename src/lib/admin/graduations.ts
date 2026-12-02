@@ -6,9 +6,12 @@
  */
 import { getDb } from "../db";
 import { dispatch } from "../intake/dispatch";
+import { intakeRunnerMode } from "../intake/mode";
 import { transition } from "../intake/repo";
 import { cleanFreeText } from "../readme-text";
 import { CATEGORIES } from "../taxonomy";
+import { approveGraduation } from "../intake/approve/approve-graduation";
+import { dailyCapRefusal, evaluateNow } from "./evaluate";
 import type { Result } from "./submissions";
 
 const ok = (body: Record<string, unknown>): Result => ({
@@ -63,6 +66,7 @@ export async function approve(
   actor: string,
   rawCategory: unknown
 ): Promise<Result> {
+  if (intakeRunnerMode() === "server") return approveGraduation(row, actor, rawCategory);
   let category: string | null;
   if (rawCategory === undefined || rawCategory === null) {
     category = row.targetCategory ?? row.cloudCategory;
@@ -122,12 +126,18 @@ export async function reevaluate(row: GraduationRow, actor: string): Promise<Res
       `Request is '${row.status}'; only evaluated or failed requests can be re-evaluated`
     );
   }
+  if (intakeRunnerMode() === "server") {
+    // Refuse before the row leaves `evaluated`: a requeued row cannot be approved.
+    const refusal = await dailyCapRefusal();
+    if (refusal) return refusal;
+  }
   const won = await transition("graduation_requests", row.id, row.status, "queued", {
     actor,
     action: "graduation.reevaluate",
     fields: { last_error: null },
   });
   if (!won) return conflict("Request was already changed by someone else");
+  if (intakeRunnerMode() === "server") return evaluateNow("graduation_requests", row.id, actor);
   const dispatched = await dispatch("evaluate-graduation", { id: row.id });
   return ok({ status: "queued", dispatched });
 }

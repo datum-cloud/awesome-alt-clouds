@@ -1,0 +1,26 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Sla Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams.  We offer a 99.9% uptime SLA for every customer.</body></html>",
+  "pages": {},
+  "heads": [],
+  "expected": {
+    "criteria": [
+      {
+        "name": "Transparent Public Pricing",
+        "passed": false,
+        "evidence": "No pricing page found"
+      },
+      {
+        "name": "Usage-based Self-Service",
+        "passed": false,
+        "evidence": "No self-service signup found"
+      },
+      {
+        "name": "Production Indicators",
+        "passed": true,
+        "evidence": "SLA mentioned on website"
+      }
+    ],
+    "company_name": "Sla Co"
+  }
+}

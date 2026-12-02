@@ -29,6 +29,9 @@ MAX_REDIRECTS = 5
 _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
 
+_NAT64 = ipaddress.ip_network('64:ff9b::/96')
+
+
 class UnsafeUrlError(Exception):
     """The URL (or a redirect hop) points at a non-public address or a non-http(s) scheme."""
 
@@ -37,6 +40,9 @@ def _ip_is_public(ip):
     # Unwrap IPv6 forms that embed an IPv4 address, so ::ffff:10.0.0.5 is judged as 10.0.0.5.
     if ip.version == 6:
         embedded = ip.ipv4_mapped or ip.sixtofour
+        if embedded is None and ip in _NAT64:
+            # Datum resolves IPv4-only sites into 64:ff9b::/96: judge the IPv4 it embeds.
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         if embedded is not None:
             ip = embedded
     if ip.is_multicast or ip.is_unspecified or ip.is_loopback or ip.is_link_local:

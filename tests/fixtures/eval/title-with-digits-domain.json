@@ -1,0 +1,26 @@
+{
+  "url": "https://gpu4you-cloud.example/",
+  "html": "<html><head></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. </body></html>",
+  "pages": {},
+  "heads": [],
+  "expected": {
+    "criteria": [
+      {
+        "name": "Transparent Public Pricing",
+        "passed": false,
+        "evidence": "No pricing page found"
+      },
+      {
+        "name": "Usage-based Self-Service",
+        "passed": false,
+        "evidence": "No self-service signup found"
+      },
+      {
+        "name": "Production Indicators",
+        "passed": false,
+        "evidence": "No SLA or status page found"
+      }
+    ],
+    "company_name": "Gpu4You-Cloud"
+  }
+}

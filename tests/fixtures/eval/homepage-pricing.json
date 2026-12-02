@@ -1,0 +1,26 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Cheap Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams.  Servers from $5/month.</body></html>",
+  "pages": {},
+  "heads": [],
+  "expected": {
+    "criteria": [
+      {
+        "name": "Transparent Public Pricing",
+        "passed": true,
+        "evidence": "Pricing information found on homepage"
+      },
+      {
+        "name": "Usage-based Self-Service",
+        "passed": false,
+        "evidence": "No self-service signup found"
+      },
+      {
+        "name": "Production Indicators",
+        "passed": false,
+        "evidence": "No SLA or status page found"
+      }
+    ],
+    "company_name": "Cheap Co"
+  }
+}
