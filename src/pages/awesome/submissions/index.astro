@@ -4,6 +4,7 @@ export const prerender = false;
 import AdminShell from "../../../components/admin/AdminShell.astro";
 import { asset } from "../../../lib/assets";
 import { STATUSES, isStatus, listSubmissions, parseId } from "../../../lib/admin/queries";
+import { quickApprovable } from "../../../lib/admin/submissions";
 
 const statusParam = Astro.url.searchParams.get("status");
 const status = isStatus(statusParam) ? statusParam : null;
@@ -49,6 +50,7 @@ const href = (p: number, s: string | null) => {
               <th class="p-2">Score</th>
               <th class="p-2">Status</th>
               <th class="p-2">Changed</th>
+              <th class="p-2">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -64,6 +66,19 @@ const href = (p: number, s: string | null) => {
                 <td class="p-2">{r.score === null ? "-" : `${r.score}/3`}</td>
                 <td class="p-2">{r.status}</td>
                 <td class="whitespace-nowrap p-2">{r.statusChangedAt ?? "-"}</td>
+                <td class="p-2">
+                  {quickApprovable(r) && (
+                    <button
+                      type="button"
+                      class="border-2 border-midnight bg-mint px-2.5 py-1 font-bold disabled:opacity-50"
+                      data-action="approve"
+                      data-api={asset(`api/awesome/submissions/${r.id}`)}
+                    >
+                      Approve
+                    </button>
+                  )}
+                  <span class="block text-xs" data-out aria-live="polite" />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -76,3 +91,43 @@ const href = (p: number, s: string | null) => {
     {hasMore && <a class="underline" href={href(page + 1, status)}>Older</a>}
   </p>
 </AdminShell>
+
+<script is:inline>
+  // One-click Approve with the suggested values; edits go through the detail page.
+  document.querySelectorAll('button[data-action="approve"][data-api]').forEach(function (b) {
+    b.addEventListener("click", function () {
+      const out = b.parentElement.querySelector("[data-out]");
+      b.disabled = true;
+      out.textContent = "Working… (up to a minute)";
+      fetch(b.getAttribute("data-api"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve", overrides: {} }),
+      })
+        .then(function (res) {
+          return res.json().then(
+            function (j) {
+              return { ok: res.ok, status: res.status, body: j };
+            },
+            function () {
+              return { ok: false, status: res.status, body: {} };
+            }
+          );
+        })
+        .then(function (r) {
+          if (r.ok) {
+            out.textContent = "Now " + String(r.body.status) + (r.body.profile ? " (profile " + String(r.body.profile) + ")" : "");
+            b.remove();
+            return;
+          }
+          out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed") + (r.body.field ? " [" + r.body.field + "]; edit it on the detail page" : "");
+          b.disabled = false;
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          b.disabled = false;
+        });
+    });
+  });
+</script>
