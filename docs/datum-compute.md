@@ -118,7 +118,7 @@ Run it locally after `npm run build && bun compute/bundle.js`:
    changed through the API. Set both in
    https://github.com/orgs/datum-cloud/packages/container/awesome-alt-clouds-compute/settings.
 3. **Turso**: repository secrets `TURSO_DATABASE_URL` (`libsql://alt-clouds-<org>.turso.io`)
-   and `TURSO_AUTH_TOKEN_RW` (`turso db tokens create alt-clouds`, read-write), and the
+   and `TURSO_AUTH_TOKEN_RW` (`turso db tokens create alt-cloud`, read-write), and the
    repository variable `TURSO_ORG`, plus the intake secrets/variables from the cutover
    runbook. The workflow checks all of them before building.
 4. Optional: the `DATUM_PROJECT` repository variable.

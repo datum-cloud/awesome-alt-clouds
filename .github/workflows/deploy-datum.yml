@@ -3,7 +3,7 @@ name: Deploy Datum Compute
 # Builds the Astro site (SSR), bundles the server, packages it as a unikernel
 # image (Dockerfile.datum) and rolls it out to the awesome-alt-clouds-uk workload
 # in the datum-cloud project on Datum Compute, on the unikernel runtime. Pages
-# read the production Turso database (alt-clouds) at request time.
+# read the production Turso database (alt-cloud) at request time.
 #
 # SECURITY CHANGE (db-native intake): the workload now gets the READ-WRITE Turso
 # token (TURSO_AUTH_TOKEN_RW), not the read-only one. The server itself writes

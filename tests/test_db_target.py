@@ -9,11 +9,11 @@ from lib.db_target import Target, emits_data_changed, resolve_target  # noqa: E4
 
 
 def test_resolve_target_production_ignores_db():
-    assert resolve_target({"target": "production"}) == Target("production", "alt-clouds")
+    assert resolve_target({"target": "production"}) == Target("production", "alt-cloud")
     assert resolve_target({"target": "production", "db": "alt-clouds-pv-x"}) == Target(
-        "production", "alt-clouds"
+        "production", "alt-cloud"
     )
-    assert resolve_target({"target": "production", "db": "evil; rm"}).db_name == "alt-clouds"
+    assert resolve_target({"target": "production", "db": "evil; rm"}).db_name == "alt-cloud"
 
 
 def test_resolve_target_preview_valid():
@@ -24,7 +24,7 @@ def test_resolve_target_preview_valid():
 @pytest.mark.parametrize(
     "payload",
     [
-        {"target": "preview", "db": "alt-clouds"},
+        {"target": "preview", "db": "alt-cloud"},
         {"target": "preview"},
         {"target": "preview", "db": ""},
         {"target": "preview", "db": None},
@@ -53,7 +53,7 @@ def test_resolve_target_rejects_non_dict():
 
 
 def test_preview_run_skips_data_changed():
-    assert emits_data_changed(Target("production", "alt-clouds")) is True
+    assert emits_data_changed(Target("production", "alt-cloud")) is True
     assert emits_data_changed(Target("preview", "alt-clouds-pv-x")) is False
 
 
@@ -66,6 +66,6 @@ def test_cli_writes_outputs(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("DB", "alt-clouds-pv-abc")
     assert db_target.main() == 0
     assert out.read_text() == "env=preview\ndb=alt-clouds-pv-abc\n"
-    monkeypatch.setenv("DB", "alt-clouds")
+    monkeypatch.setenv("DB", "alt-cloud")
     assert db_target.main() == 1  # invalid -> non-zero, nothing written
     assert out.read_text() == "env=preview\ndb=alt-clouds-pv-abc\n"

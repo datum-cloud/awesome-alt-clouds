@@ -59,7 +59,7 @@ Preview Datum Compute (branch, project, location)
   database job (environment datum-compute-preview)
     4. Install the pinned Turso CLI (release tarball, SHA-256 checked)
     5. reset_db: destroy alt-clouds-pv-<slug>. Then create it with
-       --from-db alt-clouds unless it exists
+       --from-db alt-cloud unless it exists
     6. Mint a 1-day token for that database, delete the CLI and its settings,
        then check out the branch and run its scripts/db_migrate.py
        (DATA_ENV=preview) with only that token
@@ -91,13 +91,13 @@ branch name. Workload names are capped at 32 characters (datum.net measured that
 resource refuses `awesome-alt-clouds-uk` and any name outside `alt-cloud-pv-`;
 `preview.sh self-test` checks this at the start of every job. The database name
 uses the same `<slug>` (`preview.sh names` prints it as `db`); every Turso
-command in `preview.sh` refuses `alt-clouds` (production) and any name outside
+command in `preview.sh` refuses `alt-cloud` (production) and any name outside
 `alt-clouds-pv-`.
 
 ## Preview databases
 
 - **Created** on the first deploy of a branch as a copy of production
-  (`turso db create alt-clouds-pv-<slug> --from-db alt-clouds`), then migrated
+  (`turso db create alt-clouds-pv-<slug> --from-db alt-cloud`), then migrated
   with the branch's `db/migrations`. Later runs keep the data and only apply new
   migrations.
 - **`reset_db`** (workflow_dispatch input, default false) destroys the database
@@ -173,7 +173,7 @@ short time between the rollout and the policy reaching the edge.
 3. Add the environment secret **`PREVIEW_TURSO_API_TOKEN`** (a Turso platform API token
    that can create and destroy databases in the organization) and the
    repository variable **`TURSO_ORG`**. The preview databases must be creatable
-   with `--from-db alt-clouds` (same organization, and the same group as
+   with `--from-db alt-cloud` (same organization, and the same group as
    production if the organization uses several).
 4. `DATUM_SA_CREDENTIALS` is already a repository secret (used by
    `deploy-datum.yml`); environment jobs can read it. Set it on the environment

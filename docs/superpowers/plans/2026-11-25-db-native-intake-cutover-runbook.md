@@ -83,9 +83,9 @@ What that implies:
 
 - Anyone who can run code in the workload or read its environment can **modify or delete production data**. The write paths are guarded (Turnstile, rate limits, size caps, the OAuth allowlist, strict state-machine CAS), but the token itself is full read-write on the database.
 - Turso tokens are per database: this token cannot touch other databases. The previews keep their own per-preview databases and never get it.
-- Keep a recent backup/branch point of `alt-clouds` before the first deploy (`turso db create alt-clouds-backup-$(date +%Y%m%d) --from-db alt-clouds`) and know how to rotate: `turso db tokens invalidate alt-clouds` then create a new token and update `TURSO_AUTH_TOKEN_RW`.
+- Keep a recent backup/branch point of `alt-cloud` before the first deploy (`turso db create alt-clouds-backup-$(date +%Y%m%d) --from-db alt-cloud`) and know how to rotate: `turso db tokens invalidate alt-cloud` then create a new token and update `TURSO_AUTH_TOKEN_RW`.
 - The old `TURSO_AUTH_TOKEN_RO` secret is no longer used by `deploy-datum.yml`. Leave it until the new deploy is verified, then delete it.
-- If the existing `TURSO_AUTH_TOKEN_RW` was created with an expiry, check it (`turso db tokens` does not list them; check your records) and recreate without a near expiry: `turso db tokens create alt-clouds`.
+- If the existing `TURSO_AUTH_TOKEN_RW` was created with an expiry, check it (`turso db tokens` does not list them; check your records) and recreate without a near expiry: `turso db tokens create alt-cloud`.
 
 ### 1.4 Cloudflare Turnstile widget (production)
 
@@ -144,7 +144,7 @@ gh secret set PREVIEW_INTAKE_DISPATCH_TOKEN --repo $REPO --env datum-compute-pre
 ### 2.1 Take a backup
 
 ```bash
-turso db create alt-clouds-pre-intake-$(date +%Y%m%d) --from-db alt-clouds
+turso db create alt-clouds-pre-intake-$(date +%Y%m%d) --from-db alt-cloud
 ```
 
 ### 2.2 Apply migrations 0002 and 0003 (PROD)
@@ -169,7 +169,7 @@ python3 scripts/db_migrate.py     # expect: up to date
 **Verify before going on (read-only; this is the gate for the merge in 3.0):**
 
 ```bash
-turso db shell alt-clouds "SELECT version FROM schema_migrations ORDER BY version"
+turso db shell alt-cloud "SELECT version FROM schema_migrations ORDER BY version"
 # expect exactly: 0001_init, 0002_intake, 0003_graduation_eval   (0001 is phase 1)
 ```
 
@@ -202,7 +202,7 @@ Rows that phase 1 already imported for an open issue (bot-evaluated URLs, no bat
 **Before the real import (step 2 above), record which phase-1 rows will be adopted** (they have an issue number and no batch yet; the dry run also prints them as "adopted into a new batch"):
 
 ```bash
-turso db shell alt-clouds "SELECT id, issue_number FROM submissions WHERE issue_number IS NOT NULL AND batch_id IS NULL ORDER BY id"
+turso db shell alt-cloud "SELECT id, issue_number FROM submissions WHERE issue_number IS NOT NULL AND batch_id IS NULL ORDER BY id"
 ```
 
 Keep that list (`<ADOPTED_IDS>`, comma separated). **Rollback for 2.3 (only before the merge at 3.0, while nothing has processed the imported rows):** the import only created `submission_batches` rows with `source='issue-import'`, new `submissions` rows inside them, and set `batch_id` on the adopted phase-1 rows. Undo in this order in a Turso shell: first un-adopt (so those rows are not deleted), then delete only the rows the import created and that are still untouched, then the now-empty import batches. Audit rows stay.
@@ -280,7 +280,7 @@ Each of these was flagged as unverifiable from the code. Do them once, record th
 - [ ] **Load balancer strips a client-supplied `Authorization` on previews.** `ADMIN_AUTH_MODE=preview` trusts the Basic Auth the load balancer enforces. `curl -si -H 'Authorization: Basic Zm9vOmJhcg==' "$PREVIEW_URL/awesome"` must be **401** from the LB (never reach the app). Also confirm that production (`ADMIN_AUTH_MODE` unset) never honours it: `curl -si -H 'Authorization: Basic Zm9vOmJhcg==' https://www.alt-cloud.org/awesome` redirects to the GitHub login (302), not the queue.
 - [ ] **Live CORS preflight for the extension.** `curl -si -X OPTIONS https://www.alt-cloud.org/api/graduation-requests -H 'Origin: chrome-extension://<id>' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type'` returns 204/200 with `Access-Control-Allow-Origin: chrome-extension://<id>` (exactly that origin, not `*`) and `Vary: Origin`. The same request with `Origin: https://evil.example` must return **no** `Access-Control-Allow-Origin`.
 - [ ] **ACAO behaviour elsewhere.** `/api/submissions` and `/api/watchlist/*/evidence` currently also get `Access-Control-Allow-Origin: *` from `compute/http.js` (the generic rule); `/awesome/*` and `/api/awesome/*` must have **no** ACAO header. `curl -sI https://www.alt-cloud.org/awesome | grep -i access-control` prints nothing. `/awesome` must also send `Cache-Control: private, no-store`.
-- [ ] **Migration order was respected.** `turso db shell alt-clouds "select version from schema_migrations order by version"` lists `0002_intake` and `0003_graduation_eval` and the new site works (no `no such column: suggested`).
+- [ ] **Migration order was respected.** `turso db shell alt-cloud "select version from schema_migrations order by version"` lists `0002_intake` and `0003_graduation_eval` and the new site works (no `no such column: suggested`).
 - [ ] **`EXTENSION_ORIGINS` really is set on the workload.** The preflight check above proves it from the outside; also `datumctl get workload awesome-alt-clouds-uk -n default --project datum-cloud -o json | jq '[.. | strings] | any(startswith("chrome-extension://"))'` -> `true`. If you listed several origins/logins, confirm all of them arrived (the comma-splitting of `--env` is unverified).
 - [ ] **Profile flip-to-draft cache staleness.** Flipping a reviewed profile to `draft` in `/awesome/profiles` invalidates only the in-process cache. Pages are served `public, max-age=300, stale-while-revalidate=3600`, so a shared cache (CDN/edge) can serve the unpublished page for up to ~65 minutes (the admin screen says the in-process cache refreshes within ~60 s, which is true per instance but not the shared-cache lifetime). Know this before unpublishing something urgent; purge the edge cache if you need it gone now.
 - [ ] **Session logout is stateless.** `POST /api/awesome/logout` only clears the cookie in that browser. A copied cookie stays valid up to **7 days**. To revoke every session at once, rotate `SESSION_SECRET` (all admins sign in again).

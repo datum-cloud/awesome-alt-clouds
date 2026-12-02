@@ -3,7 +3,7 @@ name: Preview Datum Compute cleanup
 # Manual only. Lists the previews in the project, or destroys the preview of one
 # branch with its basic-auth Secret, SecurityPolicy and Turso database
 # (alt-clouds-pv-<slug>). Refuses awesome-alt-clouds-uk, the production database
-# alt-clouds, and any name outside the alt-cloud-pv- / alt-clouds-pv- prefixes.
+# alt-cloud, and any name outside the alt-cloud-pv- / alt-clouds-pv- prefixes.
 # See docs/datum-compute-previews.md.
 on:
   workflow_dispatch:

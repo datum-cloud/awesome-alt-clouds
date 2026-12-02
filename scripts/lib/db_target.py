@@ -3,7 +3,7 @@
 A `repository_dispatch` payload carries `target` ("production" | "preview") and, for
 previews, `db`. `resolve_target` fails closed:
 
-* `target: "production"` -> `alt-clouds`; any `db` is ignored.
+* `target: "production"` -> `alt-cloud`; any `db` is ignored.
 * `target: "preview"`    -> `db` must match `^alt-clouds-pv-[a-z0-9-]{1,40}$`.
 * anything else          -> ValueError.
 
@@ -20,7 +20,7 @@ import sys
 from dataclasses import dataclass
 from typing import Literal
 
-PRODUCTION_DB = "alt-clouds"
+PRODUCTION_DB = "alt-cloud"
 _PREVIEW_DB = re.compile(r"alt-clouds-pv-[a-z0-9-]{1,40}")  # used with fullmatch: no trailing "\n"
 
 

@@ -309,7 +309,7 @@ describe("approve", () => {
 
   it("never lets callers pick the dispatch target", async () => {
     const id = await seed();
-    await call(id, { ...ok, target: "production", db: "alt-clouds" });
+    await call(id, { ...ok, target: "production", db: "alt-cloud" });
     expect(dispatchMock).toHaveBeenCalledWith("approve-submission", { id });
   });
 });

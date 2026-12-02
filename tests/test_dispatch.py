@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from lib import dispatch  # noqa: E402
 from lib.db_target import Target  # noqa: E402
 
-PROD = Target("production", "alt-clouds")
+PROD = Target("production", "alt-cloud")
 PV = Target("preview", "alt-clouds-pv-x")
 
 
@@ -21,7 +21,7 @@ def test_dispatch_posts_with_target_and_strips_caller_target(monkeypatch):
     monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "tok-secret")
     with patch("requests.post", return_value=_resp(204)) as post:
         ok = dispatch.dispatch(
-            "evaluate-submission", {"batch_id": 3, "target": "preview", "db": "alt-clouds"}, PROD
+            "evaluate-submission", {"batch_id": 3, "target": "preview", "db": "alt-cloud"}, PROD
         )
     assert ok is True
     kw = post.call_args.kwargs
@@ -39,7 +39,7 @@ def test_dispatch_posts_with_target_and_strips_caller_target(monkeypatch):
 def test_dispatch_preview_adds_db(monkeypatch):
     monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "t")
     with patch("requests.post", return_value=_resp(204)) as post:
-        dispatch.dispatch("approve-submission", {"id": 1, "db": "alt-clouds"}, PV)
+        dispatch.dispatch("approve-submission", {"id": 1, "db": "alt-cloud"}, PV)
     assert post.call_args.kwargs["json"]["client_payload"] == {
         "id": 1,
         "target": "preview",
