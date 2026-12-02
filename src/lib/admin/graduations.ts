@@ -10,6 +10,7 @@ import { intakeRunnerMode } from "../intake/mode";
 import { transition } from "../intake/repo";
 import { cleanFreeText } from "../readme-text";
 import { CATEGORIES } from "../taxonomy";
+import { approveGraduation } from "../intake/approve/approve-graduation";
 import { evaluateNow } from "./evaluate";
 import type { Result } from "./submissions";
 
@@ -65,6 +66,7 @@ export async function approve(
   actor: string,
   rawCategory: unknown
 ): Promise<Result> {
+  if (intakeRunnerMode() === "server") return approveGraduation(row, actor, rawCategory);
   let category: string | null;
   if (rawCategory === undefined || rawCategory === null) {
     category = row.targetCategory ?? row.cloudCategory;

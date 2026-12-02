@@ -184,7 +184,7 @@ const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm
       const body = { action: action };
       if (action === "approve") body.category = el("category").value;
       if (action === "reject") body.reason = el("reason").value;
-      out.textContent = action === "evaluate" || action === "reevaluate" ? "Working… (an evaluation can take up to a minute)" : "Working…";
+      out.textContent = action === "approve" || action === "evaluate" || action === "reevaluate" ? "Working… (this can take up to a minute)" : "Working…";
       buttons.forEach(function (b) {
         b.disabled = true;
       });
@@ -206,7 +206,7 @@ const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm
         })
         .then(function (r) {
           if (r.ok) {
-            out.textContent = "Done: now " + String(r.body.status) + (r.body.dispatched === false ? " (dispatch failed; the sweep will retry)" : "") + ". Reloading…";
+            out.textContent = "Done: now " + String(r.body.status) + (r.body.status === "approving" && r.body.dispatched === false ? " (dispatch failed; the sweep will retry)" : "") + ". Reloading…";
             setTimeout(function () {
               location.reload();
             }, 800);

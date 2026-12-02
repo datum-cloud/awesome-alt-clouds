@@ -132,6 +132,16 @@ describe("evaluateNow", () => {
     expect((await row(id)).status).toBe("queued");
   });
 
+  it("graduation evaluations count toward the same cap", async () => {
+    process.env.INTAKE_DAILY_EVALUATION_CAP = "1";
+    await t.client.execute({
+      sql: "INSERT INTO audit_log (actor, action, target_type, target_id, payload, created_at) VALUES ('evaluate', 'graduation.evaluate_start', 'graduation', 1, '{}', ?)",
+      args: [minutesAgo(0)],
+    });
+    const id = await sub("queued");
+    expect((await evaluateNow("submissions", id, "octo")).status).toBe(429);
+  });
+
   it("yesterday's evaluations do not count toward the cap", async () => {
     process.env.INTAKE_DAILY_EVALUATION_CAP = "1";
     await t.client.execute(

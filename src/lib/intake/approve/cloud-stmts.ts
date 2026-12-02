@@ -42,6 +42,42 @@ function validateFields(row: Pick<CloudRow, "category" | "tags" | "score">): voi
   if (row.score !== 2 && row.score !== 3) throw new Error(`score must be 2 or 3, got ${row.score}`);
 }
 
+/**
+ * Graduate a cloud: a NARROW update of score, category and the `unverified` flag plus its tags
+ * (never name/url/description/date_added). The UPDATE only matches while the cloud is still
+ * unverified; when it does not (already graduated, deleted) the next insert violates
+ * `cloud_tags.cloud_id NOT NULL` and aborts the WHOLE batch, transition included. Port of
+ * `graduate_cloud_stmts` in scripts/lib/clouds_repo.py, plus the CAS guard on every write.
+ */
+export function graduateCloudStmts(
+  cloudId: number,
+  v: { score: number; category: string; tags: string[] },
+  guard: Guard = ALWAYS
+): Stmt[] {
+  validateFields(v);
+  return [
+    {
+      sql:
+        "UPDATE clouds SET score = ?, unverified = 0, category = ?," +
+        ` updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ? AND unverified = 1 AND ${guard.sql}`,
+      args: [v.score, v.category, cloudId, ...guard.args],
+    },
+    {
+      // changes() is the UPDATE's: 0 while the guard holds means the cloud was not unverified.
+      sql: `INSERT INTO cloud_tags (cloud_id, tag, position) SELECT NULL, 'guard', 0 WHERE changes() = 0 AND ${guard.sql}`,
+      args: [...guard.args],
+    },
+    {
+      sql: `DELETE FROM cloud_tags WHERE cloud_id = ? AND ${guard.sql}`,
+      args: [cloudId, ...guard.args],
+    },
+    ...v.tags.map((tag, position) => ({
+      sql: `INSERT INTO cloud_tags (cloud_id, tag, position) SELECT ?, ?, ? WHERE ${guard.sql}`,
+      args: [cloudId, tag, position, ...guard.args],
+    })),
+  ];
+}
+
 /** Check that `row` can be inserted as a new cloud (README-safe text, free slug and URL). */
 export async function validateNewCloud(row: CloudRow): Promise<string> {
   validateFields(row);

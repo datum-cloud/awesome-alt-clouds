@@ -6,12 +6,14 @@
  * - Our own deadline (default 50 s, `INTAKE_EVALUATE_DEADLINE_SECONDS`) sits below the proxy's
  *   request timeout, so a slow evaluation ends as a visible `failed` row the maintainer can click
  *   again, instead of a proxy 504 that leaves the row stuck in `evaluating`.
- * - A daily cap (`INTAKE_DAILY_EVALUATION_CAP`, default 200) counts `evaluate.start` audit rows
+ * - A daily cap (`INTAKE_DAILY_EVALUATION_CAP`, default 200) counts the evaluation-start audit rows
+ *   of submissions and graduations
  *   since 00:00 UTC, so it holds across instances and restarts.
  * - An `evaluating` row older than 10 minutes belongs to an attempt that died; it is requeued
  *   (CAS + audit) before being evaluated again.
  */
 import { getDb } from "../db";
+import { evaluateGraduationRow } from "../intake/evaluate/evaluate-graduation";
 import { evaluateSubmissionRow } from "../intake/evaluate/evaluate-row";
 import { intakeRunnerMode, type RunnerMode } from "../intake/mode";
 import { transition, type Table } from "../intake/repo";
@@ -29,10 +31,9 @@ const PREFIX: Record<Table, string> = {
   graduation_requests: "graduation",
 };
 
-/** Evaluator per table. Graduations get theirs with the graduation port (plan Task 10). */
-const EVALUATORS: Record<Table, ((id: number) => Promise<Outcome>) | null> = {
+const EVALUATORS: Record<Table, (id: number) => Promise<Outcome>> = {
   submissions: (id) => evaluateSubmissionRow(id),
-  graduation_requests: null,
+  graduation_requests: (id) => evaluateGraduationRow(id),
 };
 
 /** Rows with an evaluation running in THIS process (cross-instance races are settled by CAS). */
@@ -66,7 +67,7 @@ async function evaluationsToday(nowMs: number): Promise<number> {
   const db = await getDb();
   const midnight = `${new Date(nowMs).toISOString().slice(0, 10)}T00:00:00Z`;
   const { rows } = await db.execute({
-    sql: "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'evaluate.start' AND created_at >= ?",
+    sql: "SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('evaluate.start', 'graduation.evaluate_start') AND created_at >= ?",
     args: [midnight],
   });
   return Number(rows[0].n);
@@ -106,7 +107,6 @@ export async function evaluateNow(
     return conflict("Evaluation runs in GitHub Actions here (INTAKE_RUNNER=actions)");
   }
   const evaluator = EVALUATORS[table];
-  if (!evaluator) return conflict("Evaluating this kind of request is not available yet");
 
   const key = `${table}:${id}`;
   if (inFlight.has(key)) return conflict("This row is already being evaluated");
