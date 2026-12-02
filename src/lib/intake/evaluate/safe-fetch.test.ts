@@ -25,9 +25,7 @@ const resolveTo = (...addrs: string[]) => vi.fn(async () => addrs);
 
 describe("safeFetch", () => {
   it("fetches a public host and returns status, final url and body", async () => {
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-      ok("page")
-    );
+    const fetchImpl = vi.fn<typeof fetch>(async () => ok("page"));
     const r = await safeFetch("https://example.com/", {
       lookup: resolveTo("8.8.8.8"),
       fetchImpl,
