@@ -335,6 +335,14 @@ cmd_install_turso() {
   "$dir/turso" --version >&2
 }
 
+# install-turso adds its directory to GITHUB_PATH, which only takes effect in the
+# NEXT workflow step; prefer that binary directly so install-turso and a db-*
+# command can share one step.
+turso() {
+  local bin="${RUNNER_TEMP:-/tmp}/turso-bin/turso"
+  if [ -x "$bin" ]; then "$bin" "$@"; else command turso "$@"; fi
+}
+
 turso_ready() {
   [ -n "${TURSO_API_TOKEN:-}" ] || die "TURSO_API_TOKEN is not set"
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
