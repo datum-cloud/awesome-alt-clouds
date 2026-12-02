@@ -36,7 +36,6 @@ Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resour
 
 * 🟢 [Accelerated Cloud Storage](https://www.acceleratedcloudstorage.com/) - Provides globally distributed, S3-compatible object storage optimized for AI workloads with high performance and 99.999999999% durability.
 * 🟢 [Aethir](https://aethir.com) - Provides secure, cost-effective access to enterprise-grade GPUs worldwide through a distributed cloud compute infrastructure. <!-- tags: gpu -->
-* 🟢 [Ai-Memory](https://ai-memory.lol/) - Cloud service provider.
 * 🟢 [Akamai](https://www.akamai.com/) - A global content delivery and cybersecurity platform that helps secure and accelerate digital experiences at the edge.
 * 🟢 [Akash Network](https://akash.network/) - Providing access to compute at prices up to 85% lower than hyperscale cloud providers.
 * 🟢 [Andromeda](https://andromeda.ai/) - Connects AI teams with high-performance GPU compute across 100+ global providers, offering real-time sourcing, benchmarking, and standardized deployment at scale. <!-- tags: gpu -->
@@ -191,6 +190,7 @@ The provider owns a compute- or storage-heavy workload end to end. No provisioni
 * 🟢 [A2Agent](https://a2agent.me/) - Provides an affordable LLM API gateway supporting multiple models like DeepSeek, GLM, Kimi, and Qwen with enterprise-grade infrastructure, low latency, and OpenAI/Anthropic compatibility. <!-- tags: llm-inference -->
 * 🟡 [Actuated](https://actuated.com/) - Provides fast and secure CI/CD infrastructure using self-hosted GitHub Actions runners with micro-VMs, enabling 2-3x faster builds and native support for Docker, Kubernetes, and Arm architectures. <!-- tags: ci-builds, open-source -->
 * 🟡 [AFFiNE](https://affine.pro/) - Provides an open-source, local-first workspace combining docs, whiteboards, databases, and AI for knowledge management, project planning, and visual collaboration. <!-- tags: app-hosting, open-source -->
+* 🟢 [Ai-Memory](https://ai-memory.lol/) - Provides a persistent memory layer for AI agents and apps, with add, retrieve and forget behind one API and plans from $19/month. <!-- tags: agent-memory -->
 * 🟢 [Airbyte](https://airbyte.com/) - Open-source data integration platform with 600+ connectors and CDK for custom integrations. <!-- tags: streaming-etl, open-source -->
 * 🟢 [Aiven](https://aiven.io/) - Offers managed open-source data infrastructure, including databases and messaging systems, on all major clouds. <!-- tags: open-source -->
 * 🟢 [Algolia](https://www.algolia.com/) - AI-powered search and discovery API with NeuralSearch and semantic understanding for <50ms search speed.
