@@ -207,7 +207,7 @@ def load_clouds() -> list[dict]:
                 'categories': [c.category],
                 'tags': list(c.tags),
             }
-            for c in list_clouds(connect())
+            for c in list_clouds(connect(), include_hidden=True)
         ]
     except Exception as e:  # DbError or anything unexpected: never block a submission
         logging.warning('Could not read clouds from the database; skipping that check: %s', e)

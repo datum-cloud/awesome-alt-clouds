@@ -33,6 +33,8 @@ export interface SubmissionListItem {
   score: number | null;
   status: string;
   statusChangedAt: string | null;
+  /** Whether the linked cloud is unpublished; null when the submission has no cloud. */
+  cloudHidden: boolean | null;
 }
 
 export async function listSubmissions(
@@ -43,9 +45,11 @@ export async function listSubmissions(
   // One extra row tells whether there is a next page.
   const { rows } = await db.execute({
     sql:
-      "SELECT id, url, name, score, status, status_changed_at FROM submissions" +
-      (status ? " WHERE status = ?" : "") +
-      " ORDER BY id DESC LIMIT ? OFFSET ?",
+      "SELECT s.id AS id, s.url AS url, s.name AS name, s.score AS score, s.status AS status," +
+      " s.status_changed_at AS status_changed_at, c.hidden AS hidden" +
+      " FROM submissions s LEFT JOIN clouds c ON c.id = s.cloud_id" +
+      (status ? " WHERE s.status = ?" : "") +
+      " ORDER BY s.id DESC LIMIT ? OFFSET ?",
     args: [...(status ? [status] : []), PAGE_SIZE + 1, (page - 1) * PAGE_SIZE],
   });
   const items = rows.slice(0, PAGE_SIZE).map((r) => ({
@@ -55,6 +59,7 @@ export async function listSubmissions(
     score: r.score == null ? null : Number(r.score),
     status: String(r.status),
     statusChangedAt: r.status_changed_at == null ? null : String(r.status_changed_at),
+    cloudHidden: r.hidden == null ? null : Number(r.hidden) === 1,
   }));
   return { items, hasMore: rows.length > PAGE_SIZE };
 }
@@ -69,6 +74,7 @@ export interface SubmissionDetail extends SubmissionListItem {
   suggested: Record<string, unknown>;
   overrides: Record<string, unknown>;
   cloudId: number | null;
+  cloudSlug: string | null;
   createdAt: string | null;
 }
 
@@ -86,8 +92,12 @@ export async function getSubmissionDetail(id: number): Promise<SubmissionDetail 
   const db = await getDb();
   const { rows } = await db.execute({
     sql:
-      "SELECT id, url, name, score, status, status_changed_at, criteria, category, tags, report_md," +
-      " reject_reason, last_error, suggested, overrides, cloud_id, evaluated_at FROM submissions WHERE id = ?",
+      "SELECT s.id AS id, s.url AS url, s.name AS name, s.score AS score, s.status AS status," +
+      " s.status_changed_at AS status_changed_at, s.criteria AS criteria, s.category AS category," +
+      " s.tags AS tags, s.report_md AS report_md, s.reject_reason AS reject_reason," +
+      " s.last_error AS last_error, s.suggested AS suggested, s.overrides AS overrides," +
+      " s.cloud_id AS cloud_id, s.evaluated_at AS evaluated_at, c.hidden AS hidden, c.slug AS cloud_slug" +
+      " FROM submissions s LEFT JOIN clouds c ON c.id = s.cloud_id WHERE s.id = ?",
     args: [id],
   });
   if (!rows.length) return null;
@@ -109,6 +119,8 @@ export async function getSubmissionDetail(id: number): Promise<SubmissionDetail 
     suggested: obj(json(r.suggested, {})),
     overrides: obj(json(r.overrides, {})),
     cloudId: r.cloud_id == null ? null : Number(r.cloud_id),
+    cloudHidden: r.hidden == null ? null : Number(r.hidden) === 1,
+    cloudSlug: r.cloud_slug == null ? null : String(r.cloud_slug),
     createdAt: r.evaluated_at == null ? null : String(r.evaluated_at),
   };
 }

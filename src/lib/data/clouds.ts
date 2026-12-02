@@ -8,10 +8,17 @@ import { CACHE_TTL_MS, cached } from "./cache";
  * Read every cloud from the database in README order (taxonomy category order,
  * then case-insensitive name). Mirrors `list_clouds` in `scripts/lib/clouds_repo.py`.
  */
-export async function loadClouds(db: Client): Promise<CloudWithSlug[]> {
+export async function loadClouds(
+  db: Client,
+  { includeHidden = false }: { includeHidden?: boolean } = {}
+): Promise<CloudWithSlug[]> {
+  // Hidden (unpublished) clouds stay out of every public view; duplicate checks pass
+  // includeHidden so an unpublished provider is still recognised.
   const [cloudRows, tagRows] = await Promise.all([
     db.execute(
-      "SELECT id, slug, name, url, description, score, unverified, category, date_added FROM clouds ORDER BY lower(name), id"
+      "SELECT id, slug, name, url, description, score, unverified, category, date_added FROM clouds" +
+        (includeHidden ? "" : " WHERE hidden = 0") +
+        " ORDER BY lower(name), id"
     ),
     db.execute("SELECT cloud_id, tag FROM cloud_tags ORDER BY cloud_id, position"),
   ]);

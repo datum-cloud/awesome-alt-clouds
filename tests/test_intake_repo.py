@@ -52,6 +52,7 @@ def test_migration_0002_maps_decision_to_status(tmp_path, monkeypatch):
         "0002_intake",
         "0003_graduation_eval",
         "0004_settings",
+        "0005_cloud_hidden",
     ]
     got = {
         r["decision"]: r["status"] for r in db.execute("SELECT decision, status FROM submissions")

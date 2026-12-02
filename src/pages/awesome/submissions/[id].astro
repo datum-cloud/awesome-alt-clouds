@@ -35,6 +35,7 @@ const canDecide = s.status === "evaluated";
 const canReevaluate = s.status === "evaluated" || s.status === "failed";
 const canEvaluate = showEvaluate({ status: s.status, statusChangedAt: s.statusChangedAt });
 const canRecover = showRecover({ status: s.status, statusChangedAt: s.statusChangedAt });
+const canToggleVisibility = s.status === "approved" && s.cloudHidden !== null;
 const reportHtml = s.reportMd ? renderProfileMarkdown(s.reportMd) : null;
 const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm";
 const button =
@@ -60,7 +61,14 @@ const button =
     </p>
     {s.lastError && <p class="mt-2">Last error: <span class="break-words">{s.lastError}</span></p>}
     {s.rejectReason && <p class="mt-2">Reject reason: <span class="break-words">{s.rejectReason}</span></p>}
-    {s.cloudId !== null && <p class="mt-2">Cloud id: {s.cloudId}</p>}
+    {
+      s.cloudId !== null && (
+        <p class="mt-2">
+          Cloud id: {s.cloudId}
+          {s.cloudHidden !== null && <> · {s.cloudHidden ? "unpublished (hidden from the public site and README)" : "published"}</>}
+        </p>
+      )
+    }
   </section>
   <RedispatchButton table="submissions" id={s.id} status={s.status} statusChangedAt={s.statusChangedAt} />
 
@@ -101,7 +109,7 @@ const button =
   <section id="actions" data-api={asset(`api/awesome/submissions/${s.id}`)} class="mb-6">
     <h2 class="mb-2 text-lg font-extrabold">Decide</h2>
     {
-      !canDecide && !canReevaluate && !canEvaluate && !canRecover && (
+      !canDecide && !canReevaluate && !canEvaluate && !canRecover && !canToggleVisibility && (
         <p class="text-sm">No actions: this submission is {s.status}.</p>
       )
     }
@@ -159,6 +167,7 @@ const button =
       {canEvaluate && <button type="button" class={button} data-action="evaluate">Evaluate</button>}
       {canRecover && <button type="button" class={button} data-action="recover">Return to evaluated (approval did not finish)</button>}
       {canReevaluate && <button type="button" class={button} data-action="reevaluate">Re-evaluate</button>}
+      {canToggleVisibility && <button type="button" class={button} data-action={s.cloudHidden ? "publish" : "unpublish"}>{s.cloudHidden ? "Publish again" : "Unpublish"}</button>}
     </div>
     <p id="result" class="mt-4 text-sm font-semibold" role="status" aria-live="polite"></p>
   </section>
@@ -222,7 +231,7 @@ const button =
         })
         .then(function (r) {
           if (r.ok) {
-            out.textContent = "Done: now " + String(r.body.status) + (r.body.profile ? " (profile " + String(r.body.profile) + ")" : "") + (r.body.status === "approving" && r.body.dispatched === false ? " (dispatch failed; the sweep will retry)" : "") + ". Reloading…";
+            out.textContent = typeof r.body.hidden === "boolean" ? (r.body.hidden ? "Done: unpublished. Reloading…" : "Done: published. Reloading…") : "Done: now " + String(r.body.status) + (r.body.profile ? " (profile " + String(r.body.profile) + ")" : "") + (r.body.status === "approving" && r.body.dispatched === false ? " (dispatch failed; the sweep will retry)" : "") + ". Reloading…";
             setTimeout(function () {
               location.reload();
             }, 800);

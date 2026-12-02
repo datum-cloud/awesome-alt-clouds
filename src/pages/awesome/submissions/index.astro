@@ -64,7 +64,10 @@ const href = (p: number, s: string | null) => {
                   {r.name && <span class="block text-xs text-midnight/70">{r.url}</span>}
                 </td>
                 <td class="p-2">{r.score === null ? "-" : `${r.score}/3`}</td>
-                <td class="p-2">{r.status}</td>
+                <td class="p-2">
+                  {r.status}
+                  {r.cloudHidden && <span class="block text-xs font-bold">unpublished</span>}
+                </td>
                 <td class="whitespace-nowrap p-2">{r.statusChangedAt ?? "-"}</td>
                 <td class="p-2">
                   {quickApprovable(r) && (
@@ -75,6 +78,16 @@ const href = (p: number, s: string | null) => {
                       data-api={asset(`api/awesome/submissions/${r.id}`)}
                     >
                       Approve
+                    </button>
+                  )}
+                  {r.status === "approved" && r.cloudHidden !== null && (
+                    <button
+                      type="button"
+                      class="border-2 border-midnight bg-white px-2.5 py-1 font-bold disabled:opacity-50"
+                      data-action={r.cloudHidden ? "publish" : "unpublish"}
+                      data-api={asset(`api/awesome/submissions/${r.id}`)}
+                    >
+                      {r.cloudHidden ? "Publish" : "Unpublish"}
                     </button>
                   )}
                   <span class="block text-xs" data-out aria-live="polite" />
@@ -93,17 +106,19 @@ const href = (p: number, s: string | null) => {
 </AdminShell>
 
 <script is:inline>
-  // One-click Approve with the suggested values; edits go through the detail page.
-  document.querySelectorAll('button[data-action="approve"][data-api]').forEach(function (b) {
+  // One-click Approve with the suggested values (edits go through the detail page), and
+  // Unpublish / Publish of an approved submission's cloud ("unpublish" | "publish").
+  document.querySelectorAll("button[data-action][data-api]").forEach(function (b) {
     b.addEventListener("click", function () {
+      const action = b.getAttribute("data-action");
       const out = b.parentElement.querySelector("[data-out]");
       b.disabled = true;
-      out.textContent = "Working… (up to a minute)";
+      out.textContent = action === "approve" ? "Working… (up to a minute)" : "Working…";
       fetch(b.getAttribute("data-api"), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "approve", overrides: {} }),
+        body: JSON.stringify(action === "approve" ? { action: "approve", overrides: {} } : { action: action }),
       })
         .then(function (res) {
           return res.json().then(
@@ -117,8 +132,15 @@ const href = (p: number, s: string | null) => {
         })
         .then(function (r) {
           if (r.ok) {
-            out.textContent = "Now " + String(r.body.status) + (r.body.profile ? " (profile " + String(r.body.profile) + ")" : "");
-            b.remove();
+            if (action === "approve") {
+              out.textContent = "Now " + String(r.body.status) + (r.body.profile ? " (profile " + String(r.body.profile) + ")" : "");
+              b.remove();
+              return;
+            }
+            out.textContent = r.body.hidden ? "Unpublished. Reloading…" : "Published. Reloading…";
+            setTimeout(function () {
+              location.reload();
+            }, 600);
             return;
           }
           out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed") + (r.body.field ? " [" + r.body.field + "]; edit it on the detail page" : "");

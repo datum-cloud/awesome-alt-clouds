@@ -75,9 +75,12 @@ def _tags_for(db: Db, cloud_id: int | None = None) -> dict[int, list[str]]:
     return out
 
 
-def list_clouds(db: Db) -> list[CloudRow]:
-    """All clouds ordered by taxonomy category order, then case-insensitive name."""
-    rows = db.execute(f"SELECT {_COLUMNS} FROM clouds ORDER BY lower(name), id")
+def list_clouds(db: Db, *, include_hidden: bool = False) -> list[CloudRow]:
+    """Published clouds (all with include_hidden=True, for duplicate checks), ordered by
+    taxonomy category order, then case-insensitive name. Mirrors loadClouds in
+    src/lib/data/clouds.ts."""
+    where = "" if include_hidden else " WHERE hidden = 0"
+    rows = db.execute(f"SELECT {_COLUMNS} FROM clouds{where} ORDER BY lower(name), id")
     order = {c: i for i, c in enumerate(CATEGORIES)}
     rows.sort(key=lambda r: order.get(r["category"], len(order)))  # stable
     return _hydrate(rows, _tags_for(db))

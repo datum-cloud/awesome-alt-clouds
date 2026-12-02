@@ -107,7 +107,7 @@ export async function evaluateSubmissionRow(
   if (!claimed) return "skipped";
 
   try {
-    const clouds: ListedCloud[] = await loadClouds(db);
+    const clouds: ListedCloud[] = await loadClouds(db, { includeHidden: true });
     const dup = await findDuplicate(url, "", clouds, deps);
     if (dup && (dup.kind === "exact_domain" || dup.kind === "redirect_domain")) {
       assertNotCancelled(deps.signal);

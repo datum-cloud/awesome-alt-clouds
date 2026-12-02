@@ -70,6 +70,7 @@ def test_apply_migrations_idempotent(tmp_path):
         "0002_intake",
         "0003_graduation_eval",
         "0004_settings",
+        "0005_cloud_hidden",
     ]
     assert apply_migrations(db, MIGRATIONS) == []
     tables = {r["name"] for r in db.execute("select name from sqlite_master where type = 'table'")}
@@ -87,6 +88,7 @@ def test_apply_migrations_idempotent(tmp_path):
         {"version": "0002_intake"},
         {"version": "0003_graduation_eval"},
         {"version": "0004_settings"},
+        {"version": "0005_cloud_hidden"},
     ]
 
 
