@@ -1,0 +1,6 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Loading</title></head><body><div id=\"root\"></div></body></html>",
+  "pages": {},
+  "heads": []
+}

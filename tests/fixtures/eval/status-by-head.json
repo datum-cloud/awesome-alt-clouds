@@ -1,0 +1,28 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Head Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. <a href=\"/about\">About</a></body></html>",
+  "pages": {},
+  "heads": [
+    "https://status.acme.example"
+  ],
+  "expected": {
+    "criteria": [
+      {
+        "name": "Transparent Public Pricing",
+        "passed": false,
+        "evidence": "No pricing page found"
+      },
+      {
+        "name": "Usage-based Self-Service",
+        "passed": false,
+        "evidence": "No self-service signup found"
+      },
+      {
+        "name": "Production Indicators",
+        "passed": true,
+        "evidence": "Status page found: https://status.acme.example"
+      }
+    ],
+    "company_name": "Head Co"
+  }
+}

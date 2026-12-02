@@ -60,7 +60,11 @@ async function viaJina(
   }
 }
 
-async function direct(url: string, deps: FetchPageDeps): Promise<FetchedPage | null> {
+/** A direct fetch with retries (Python `fetch_page`); null when every attempt fails. */
+export async function fetchDirectPage(
+  url: string,
+  deps: FetchPageDeps
+): Promise<FetchedPage | null> {
   for (let attempt = 0; attempt < DIRECT_ATTEMPTS; attempt++) {
     try {
       const res = await safeFetch(url, { headers: BROWSER_HEADERS, ...deps });
@@ -105,7 +109,7 @@ export async function fetchPageWithFallback(
     deps
   );
   if (html) return html;
-  return direct(url, deps);
+  return fetchDirectPage(url, deps);
 }
 
 /** A page for a candidate URL (pricing, signup, status): 200 with real content, else null. */

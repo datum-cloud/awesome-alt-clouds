@@ -1,0 +1,28 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Quote Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. <a href=\"/pricing\">Pricing</a></body></html>",
+  "pages": {
+    "https://acme.example/pricing": "<html><head></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams.  Contact us for a quote.</body></html>"
+  },
+  "heads": [],
+  "expected": {
+    "criteria": [
+      {
+        "name": "Transparent Public Pricing",
+        "passed": false,
+        "evidence": "Pricing page exists but no clear pricing found"
+      },
+      {
+        "name": "Usage-based Self-Service",
+        "passed": false,
+        "evidence": "No self-service signup found"
+      },
+      {
+        "name": "Production Indicators",
+        "passed": false,
+        "evidence": "No SLA or status page found"
+      }
+    ],
+    "company_name": "Quote Co"
+  }
+}
