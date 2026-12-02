@@ -25,7 +25,7 @@
 
 ## Review Focus
 
-1. A submitted URL whose host is, or resolves or redirects to, a private/loopback/link-local/metadata address: never fetched, row ends `failed` with a safe message (Task 2, Task 7).
+1. A submitted URL whose host is, or resolves (including through DNS64/NAT64 `64:ff9b::/96`) or redirects to, a private/loopback/link-local/metadata address: never fetched, row ends `failed` with a safe message (Task 2, Task 7).
 2. A model answer or page text containing `[ ] < >`, control characters or instructions: never reaches a README bullet; approve rejects it (Task 7, Task 9).
 3. Two ticks or two instances claiming the same row: exactly one evaluation, one model spend (Task 8).
 4. Server restart mid-evaluation or mid-approve: the row is not stuck forever and is not evaluated twice concurrently (Task 8, Task 9).
@@ -76,9 +76,9 @@
 - Consumes: `checkPublicUrl(raw: string): UrlCheck` from `src/lib/intake/guard.ts`.
 - Produces: `class UnsafeUrlError extends Error`; `safeFetch(url: string, opts?: { method?: "GET" | "HEAD"; timeoutMs?: number; maxBytes?: number; headers?: Record<string, string> }): Promise<{ status: number; url: string; headers: Headers; body: string }>` (defaults 15000 ms, 2 MiB).
 
-- [ ] **Step 1: Fixture and failing tests.** `unsafe_urls.json` lists URLs with `safe: boolean` (loopback, `10.x`, `169.254.169.254`, `[::1]`, `0.0.0.0`, decimal/hex IP forms, `file:`, userinfo, port 8080, a hostname resolving to `127.0.0.1`, a redirect from a public host to `http://169.254.169.254/`). Tests: unsafe -> rejects with `UnsafeUrlError` and no connection is made; 6th redirect hop rejects; body over `maxBytes` is truncated, not buffered whole.
+- [ ] **Step 1: Fixture and failing tests.** `unsafe_urls.json` lists URLs with `safe: boolean` (loopback, `10.x`, `169.254.169.254`, `[::1]`, `0.0.0.0`, decimal/hex IP forms, `file:`, userinfo, port 8080, a hostname resolving to `127.0.0.1`, a redirect from a public host to `http://169.254.169.254/`, and NAT64 addresses: `64:ff9b::` + a public IPv4 (e.g. `64:ff9b::808:808`) is SAFE, `64:ff9b::7f00:1` and `64:ff9b::a00:1` (embedded loopback/private IPv4) are UNSAFE, a bare IPv4 literal host is refused). Tests: unsafe -> rejects with `UnsafeUrlError` and no connection is made; 6th redirect hop rejects; body over `maxBytes` is truncated, not buffered whole.
 - [ ] **Step 2: Run to confirm failure.**
-- [ ] **Step 3: Implement** `safeFetch`: manual redirect loop (max 5), re-check each hop with `checkPublicUrl` plus a DNS lookup of all A/AAAA records that must all be public, ports 80/443 only, stream the body with a byte cap. Apply the DNS-pinning outcome recorded in Task 0.
+- [ ] **Step 3: Implement** `safeFetch`: manual redirect loop (max 5), re-check each hop with `checkPublicUrl` plus a DNS lookup of all A/AAAA records that must all be public (an address in `64:ff9b::/96` is judged by the IPv4 it embeds, never rejected as reserved: on Datum every IPv4-only site resolves through DNS64 into that prefix), ports 80/443 only, stream the body with a byte cap. Apply the DNS-pinning outcome recorded in Task 0.
 - [ ] **Step 4: Run TS and Python tests** (both read `unsafe_urls.json`).
 - [ ] **Step 5: Commit** `feat(intake): SSRF-safe fetch for server-side evaluation`.
 

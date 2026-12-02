@@ -56,6 +56,7 @@ server.** No Actions job and no dispatch token is needed for the intake path.
 
 ## Constraints
 
+- Datum instances are IPv6-only (datum.net blog "How a 503 Became an IPv6 Crash Course"): names of IPv4-only sites work through DNS64/NAT64 (they resolve into `64:ff9b::/96`), literal IPv4 addresses and forced-IPv4 sockets do not, and egress leaves from one shared IPv4 per location. The SSRF check must therefore judge `64:ff9b::/96` addresses by the IPv4 they embed. The article does not cover connecting to a chosen IP with the original Host/SNI, so DNS pinning is still verified in phase 0.
 - The server is one Datum Compute unikernel (Bun, `compute/server.js`, Astro SSR handler
   bundled by `compute/bundle.js`), `--min 1`, and it can restart at any time. No
   durable queue exists except the database.
