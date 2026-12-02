@@ -4,6 +4,7 @@ export const prerender = false;
 import AdminShell from "../../../components/admin/AdminShell.astro";
 import RedispatchButton from "../../../components/admin/RedispatchButton.astro";
 import { asset } from "../../../lib/assets";
+import { showEvaluate } from "../../../lib/admin/evaluate";
 import { getSubmissionDetail, parseId } from "../../../lib/admin/queries";
 import { parseCriteria } from "../../../lib/intake/criteria";
 import { renderProfileMarkdown, safeHttpUrl } from "../../../lib/data/profiles";
@@ -32,6 +33,7 @@ const initial = {
 };
 const canDecide = s.status === "evaluated";
 const canReevaluate = s.status === "evaluated" || s.status === "failed";
+const canEvaluate = showEvaluate({ status: s.status, statusChangedAt: s.statusChangedAt });
 const reportHtml = s.reportMd ? renderProfileMarkdown(s.reportMd) : null;
 const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm";
 const button =
@@ -98,7 +100,7 @@ const button =
   <section id="actions" data-api={asset(`api/awesome/submissions/${s.id}`)} class="mb-6">
     <h2 class="mb-2 text-lg font-extrabold">Decide</h2>
     {
-      !canDecide && !canReevaluate && (
+      !canDecide && !canReevaluate && !canEvaluate && (
         <p class="text-sm">No actions: this submission is {s.status}.</p>
       )
     }
@@ -153,6 +155,7 @@ const button =
     }
     <div class="mt-4 flex flex-wrap gap-3">
       {canDecide && s.score === 1 && <button type="button" class={button} data-action="watchlist">Add to watchlist</button>}
+      {canEvaluate && <button type="button" class={button} data-action="evaluate">Evaluate</button>}
       {canReevaluate && <button type="button" class={button} data-action="reevaluate">Re-evaluate</button>}
     </div>
     <p id="result" class="mt-4 text-sm font-semibold" role="status" aria-live="polite"></p>
@@ -195,7 +198,7 @@ const button =
       const body = { action: action };
       if (action === "approve") body.overrides = overrides();
       if (action === "reject") body.reason = el("reason").value;
-      out.textContent = "Working…";
+      out.textContent = action === "evaluate" || action === "reevaluate" ? "Working… (an evaluation can take up to a minute)" : "Working…";
       buttons.forEach(function (b) {
         b.disabled = true;
       });

@@ -6,13 +6,15 @@
  */
 import { getDb } from "../db";
 import { dispatch } from "../intake/dispatch";
+import { intakeRunnerMode } from "../intake/mode";
 import { transition } from "../intake/repo";
+import { evaluateNow } from "./evaluate";
 import { cleanReadmeText, cleanReadmeUrl } from "../readme-text";
 import { CATEGORIES, isValidTag, tagFamily } from "../taxonomy";
 
 export type Result =
   | { status: 200; body: Record<string, unknown> }
-  | { status: 400 | 404 | 409; body: { error: string; field?: string } };
+  | { status: 400 | 404 | 409 | 429 | 504; body: { error: string; field?: string } };
 
 const ok = (body: Record<string, unknown>): Result => ({
   status: 200,
@@ -337,6 +339,7 @@ export async function reevaluate(row: SubmissionRow, actor: string): Promise<Res
     fields: { last_error: null },
   });
   if (!won) return conflict("Submission was already changed by someone else");
+  if (intakeRunnerMode() === "server") return evaluateNow("submissions", row.id, actor);
   const dispatched = await dispatch("evaluate-submission", { submission_id: row.id });
   return ok({ status: "queued", dispatched });
 }

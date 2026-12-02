@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { requireAdmin } from "../../../../lib/admin/guard";
+import { evaluateNow } from "../../../../lib/admin/evaluate";
 import { approve, loadGraduation, reevaluate, reject } from "../../../../lib/admin/graduations";
 import type { Result } from "../../../../lib/admin/submissions";
 import { TooLarge, readCappedText } from "../../../../lib/intake/body";
@@ -20,7 +21,7 @@ function json(status: number, body: unknown): Response {
 const respond = (r: Result) => json(r.status, r.body);
 
 /**
- * POST { action: "approve" | "reject" | "reevaluate", category?, reason? }.
+ * POST { action: "approve" | "reject" | "reevaluate" | "evaluate", category?, reason? }.
  * POST routes must live under /api/awesome/* (compute/server.js only passes POST for /api/*).
  */
 export const POST: APIRoute = async ({ request, params }) => {
@@ -42,7 +43,10 @@ export const POST: APIRoute = async ({ request, params }) => {
     return json(400, { error: "Invalid JSON" });
   }
   const action = body.action;
-  if (typeof action !== "string" || !["approve", "reject", "reevaluate"].includes(action)) {
+  if (
+    typeof action !== "string" ||
+    !["approve", "reject", "reevaluate", "evaluate"].includes(action)
+  ) {
     return json(400, { error: "Unknown action", field: "action" });
   }
 
@@ -54,6 +58,8 @@ export const POST: APIRoute = async ({ request, params }) => {
         return respond(await approve(row, admin.login, body.category));
       case "reject":
         return respond(await reject(row, admin.login, body.reason));
+      case "evaluate":
+        return respond(await evaluateNow("graduation_requests", id, admin.login));
       default:
         return respond(await reevaluate(row, admin.login));
     }

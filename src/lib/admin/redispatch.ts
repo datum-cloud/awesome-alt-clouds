@@ -8,6 +8,7 @@
  */
 import { getDb } from "../db";
 import { dispatch } from "../intake/dispatch";
+import { intakeRunnerMode } from "../intake/mode";
 import { transition, type Table } from "../intake/repo";
 import type { Result } from "./submissions";
 
@@ -32,6 +33,15 @@ export function canRedispatch(row: Redispatchable, nowMs = Date.now()): boolean 
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 
 export async function redispatch(table: Table, id: number, actor: string): Promise<Result> {
+  if (intakeRunnerMode() === "server") {
+    return {
+      status: 409,
+      body: {
+        error:
+          "Nothing to re-dispatch: the server runs intake (INTAKE_RUNNER=server); use Evaluate",
+      },
+    };
+  }
   const db = await getDb();
   const { rows } = await db.execute({
     sql:

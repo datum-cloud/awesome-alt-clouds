@@ -3,6 +3,7 @@
 // preview (DATA_ENV=preview); the API (/api/awesome/redispatch) itself works in both.
 import { asset } from "../../lib/assets";
 import { canRedispatch } from "../../lib/admin/redispatch";
+import { intakeRunnerMode } from "../../lib/intake/mode";
 
 interface Props {
   table: "submissions" | "graduation_requests";
@@ -11,7 +12,9 @@ interface Props {
   statusChangedAt: string | null;
 }
 const { table, id, status, statusChangedAt } = Astro.props;
+// In server mode there is nothing to dispatch: the Evaluate button replaces this one.
 const show =
+  intakeRunnerMode() === "actions" &&
   (process.env.DATA_ENV ?? "").trim().toLowerCase() === "preview" &&
   canRedispatch({ status, statusChangedAt });
 ---

@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { evaluateNow } from "../../../../lib/admin/evaluate";
 import { requireAdmin } from "../../../../lib/admin/guard";
 import {
   approve,
@@ -26,7 +27,7 @@ function json(status: number, body: unknown): Response {
 const respond = (r: Result) => json(r.status, r.body);
 
 /**
- * POST { action: "approve" | "reject" | "watchlist" | "reevaluate", overrides?, reason?, ... }.
+ * POST { action: "approve" | "reject" | "watchlist" | "reevaluate" | "evaluate", overrides?, reason?, ... }.
  * POST routes must live under /api/awesome/* (compute/server.js only passes POST for /api/*).
  */
 export const POST: APIRoute = async ({ request, params }) => {
@@ -50,7 +51,7 @@ export const POST: APIRoute = async ({ request, params }) => {
   const action = body.action;
   if (
     typeof action !== "string" ||
-    !["approve", "reject", "watchlist", "reevaluate"].includes(action)
+    !["approve", "reject", "watchlist", "reevaluate", "evaluate"].includes(action)
   ) {
     return json(400, { error: "Unknown action", field: "action" });
   }
@@ -70,6 +71,8 @@ export const POST: APIRoute = async ({ request, params }) => {
             criteriaNeed: body.criteriaNeed,
           })
         );
+      case "evaluate":
+        return respond(await evaluateNow("submissions", id, admin.login));
       default:
         return respond(await reevaluate(row, admin.login));
     }

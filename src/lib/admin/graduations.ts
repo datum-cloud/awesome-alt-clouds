@@ -6,9 +6,11 @@
  */
 import { getDb } from "../db";
 import { dispatch } from "../intake/dispatch";
+import { intakeRunnerMode } from "../intake/mode";
 import { transition } from "../intake/repo";
 import { cleanFreeText } from "../readme-text";
 import { CATEGORIES } from "../taxonomy";
+import { evaluateNow } from "./evaluate";
 import type { Result } from "./submissions";
 
 const ok = (body: Record<string, unknown>): Result => ({
@@ -128,6 +130,7 @@ export async function reevaluate(row: GraduationRow, actor: string): Promise<Res
     fields: { last_error: null },
   });
   if (!won) return conflict("Request was already changed by someone else");
+  if (intakeRunnerMode() === "server") return evaluateNow("graduation_requests", row.id, actor);
   const dispatched = await dispatch("evaluate-graduation", { id: row.id });
   return ok({ status: "queued", dispatched });
 }
