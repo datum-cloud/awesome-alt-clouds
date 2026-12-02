@@ -56,7 +56,7 @@ function hasPricingIndicators(html: string): boolean {
 }
 
 /** Python `netloc.replace('www.', '')`. */
-function bareDomain(url: string): string {
+export function bareDomain(url: string): string {
   try {
     return new URL(url).host.replaceAll("www.", "");
   } catch {

@@ -1,0 +1,194 @@
+{
+  "metadata": [
+    {
+      "name": "long-content-clean-json",
+      "url": "https://acme.example/",
+      "content": "Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. ",
+      "answer": "{\"name\": \"Acme\", \"description\": \"Provides GPU cloud.\", \"category\": \"Workload Clouds\", \"tags\": [\"batch-gpu\"]}",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "Analyze this cloud service website and provide metadata for an awesome list entry.\n\nURL: https://acme.example/\n\nPage content:\nAcme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. \n\nBased on the website content, provide:\n1. **Name**: The official service/company name (short, no taglines)\n2. **Description**: A concise description (max 200 characters) of what the service does, written in third person, starting with a verb like \"Provides\", \"Offers\", \"Delivers\", etc.\n3. **Category**: The most appropriate category from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n\nRespond in this exact JSON format only, no other text:\n{\"name\": \"Service Name\", \"description\": \"Description here under 200 chars.\", \"category\": \"Category Name\", \"tags\": [\"tag-slug\"]}"
+        }
+      ],
+      "result": {
+        "name": "Acme",
+        "description": "Provides GPU cloud.",
+        "category": "Workload Clouds",
+        "tags": [
+          "batch-gpu"
+        ]
+      }
+    },
+    {
+      "name": "short-content-fenced-bad-category",
+      "url": "https://acme.example/",
+      "content": "tiny",
+      "answer": "```json\n{\"name\": \"Acme\", \"description\": \"Offers things.\", \"category\": \"Nope\", \"tags\": [\"llm-inference\", \"gpu\"]}\n```",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "I need metadata for a cloud service submission, but I couldn't fetch the website content (likely Cloudflare protected).\n\nURL: https://acme.example/\n\nBased on your knowledge of this service (from the URL/domain), provide:\n1. **Name**: The official service/company name (short, no taglines)\n2. **Description**: A concise description (max 200 characters) of what the service does, written in third person, starting with a verb like \"Provides\", \"Offers\", \"Delivers\", etc.\n3. **Category**: The most appropriate category from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n\nIf you don't recognize this service, make a reasonable guess based on the domain name.\n\nRespond in this exact JSON format only, no other text:\n{\"name\": \"Service Name\", \"description\": \"Description here under 200 chars.\", \"category\": \"Category Name\", \"tags\": [\"tag-slug\"]}"
+        }
+      ],
+      "result": {
+        "name": "Acme",
+        "description": "Offers things.",
+        "category": "Infrastructure Clouds",
+        "tags": [
+          "gpu"
+        ]
+      }
+    },
+    {
+      "name": "long-description-truncated",
+      "url": "https://acme.example/",
+      "content": "Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. ",
+      "answer": "{\"name\": \"Acme\", \"description\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\", \"category\": \"Service Clouds\", \"tags\": []}",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "Analyze this cloud service website and provide metadata for an awesome list entry.\n\nURL: https://acme.example/\n\nPage content:\nAcme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. \n\nBased on the website content, provide:\n1. **Name**: The official service/company name (short, no taglines)\n2. **Description**: A concise description (max 200 characters) of what the service does, written in third person, starting with a verb like \"Provides\", \"Offers\", \"Delivers\", etc.\n3. **Category**: The most appropriate category from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n\nRespond in this exact JSON format only, no other text:\n{\"name\": \"Service Name\", \"description\": \"Description here under 200 chars.\", \"category\": \"Category Name\", \"tags\": [\"tag-slug\"]}"
+        }
+      ],
+      "result": {
+        "name": "Acme",
+        "description": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd...",
+        "category": "Service Clouds",
+        "tags": []
+      }
+    },
+    {
+      "name": "astral-characters-truncated-by-code-point",
+      "url": "https://acme.example/",
+      "content": null,
+      "answer": "{\"name\": \"Acme\", \"description\": \"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\", \"category\": \"Service Clouds\", \"tags\": []}",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "I need metadata for a cloud service submission, but I couldn't fetch the website content (likely Cloudflare protected).\n\nURL: https://acme.example/\n\nBased on your knowledge of this service (from the URL/domain), provide:\n1. **Name**: The official service/company name (short, no taglines)\n2. **Description**: A concise description (max 200 characters) of what the service does, written in third person, starting with a verb like \"Provides\", \"Offers\", \"Delivers\", etc.\n3. **Category**: The most appropriate category from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n\nIf you don't recognize this service, make a reasonable guess based on the domain name.\n\nRespond in this exact JSON format only, no other text:\n{\"name\": \"Service Name\", \"description\": \"Description here under 200 chars.\", \"category\": \"Category Name\", \"tags\": [\"tag-slug\"]}"
+        }
+      ],
+      "result": {
+        "name": "Acme",
+        "description": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀...",
+        "category": "Service Clouds",
+        "tags": []
+      }
+    },
+    {
+      "name": "not-json",
+      "url": "https://acme.example/",
+      "content": "Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. ",
+      "answer": "Sorry, I cannot do that.",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "Analyze this cloud service website and provide metadata for an awesome list entry.\n\nURL: https://acme.example/\n\nPage content:\nAcme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. Acme runs GPUs. \n\nBased on the website content, provide:\n1. **Name**: The official service/company name (short, no taglines)\n2. **Description**: A concise description (max 200 characters) of what the service does, written in third person, starting with a verb like \"Provides\", \"Offers\", \"Delivers\", etc.\n3. **Category**: The most appropriate category from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n\nRespond in this exact JSON format only, no other text:\n{\"name\": \"Service Name\", \"description\": \"Description here under 200 chars.\", \"category\": \"Category Name\", \"tags\": [\"tag-slug\"]}"
+        }
+      ],
+      "result": null
+    }
+  ],
+  "fallback": [
+    {
+      "name": "full-json",
+      "url": "https://www.acme.example/",
+      "answer": "{\"criteria\": [{\"name\": \"Transparent Public Pricing\", \"passed\": true, \"evidence\": \"https://acme.example/pricing\"}, {\"name\": \"Usage-based Self-Service\", \"passed\": true, \"evidence\": \"https://acme.example/signup\"}, {\"name\": \"Production Indicators\", \"passed\": false, \"evidence\": \"Not found\"}], \"name\": \"Acme\", \"description\": \"Provides GPU cloud.\", \"category\": \"Workload Clouds\", \"tags\": [\"batch-gpu\"], \"recommendation\": \"Pricing found.\"}",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "Evaluate this cloud service for an awesome list based on your knowledge.\n\nURL: https://www.acme.example/\nDomain: acme.example\n\nBased on what you know about this service, assess these 3 criteria and provide evidence URLs where possible:\n1. Transparent Public Pricing - public pricing page with actual prices shown\n2. Usage-based Self-Service - can sign up and use without contacting sales\n3. Production Indicators - public SLA or status page exists\n\nAlso provide:\n- name: official service name (short, no taglines)\n- description: what the service does (max 200 chars, start with \"Provides\", \"Offers\", \"Delivers\", etc.)\n- category: best fit from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n- recommendation: one sentence (e.g. \"Pricing and status page found — looks legit\" or \"No SLA evidence found — review carefully\")\n\nIf you cannot confirm a criterion, set passed to false and evidence to \"Not found\".\n\nRespond in this exact JSON format only, no other text:\n{\n  \"criteria\": [\n    {\"name\": \"Transparent Public Pricing\", \"passed\": true, \"evidence\": \"https://example.com/pricing\"},\n    {\"name\": \"Usage-based Self-Service\", \"passed\": true, \"evidence\": \"https://example.com/signup\"},\n    {\"name\": \"Production Indicators\", \"passed\": false, \"evidence\": \"Not found\"}\n  ],\n  \"name\": \"Service Name\",\n  \"description\": \"Description under 200 chars.\",\n  \"category\": \"Category Name\",\n  \"tags\": [\"tag-slug\"],\n  \"recommendation\": \"One sentence recommendation\"\n}"
+        }
+      ],
+      "result": {
+        "criteria": [
+          {
+            "name": "Transparent Public Pricing",
+            "passed": true,
+            "evidence": "https://acme.example/pricing"
+          },
+          {
+            "name": "Usage-based Self-Service",
+            "passed": true,
+            "evidence": "https://acme.example/signup"
+          },
+          {
+            "name": "Production Indicators",
+            "passed": false,
+            "evidence": "Not found"
+          }
+        ],
+        "score": 2,
+        "name": "Acme",
+        "description": "Provides GPU cloud.",
+        "category": "Workload Clouds",
+        "tags": [
+          "batch-gpu"
+        ],
+        "recommendation": "Pricing found.",
+        "fetch_method": "claude"
+      }
+    },
+    {
+      "name": "fenced-nested-invalid-category",
+      "url": "https://acme.example/",
+      "answer": "```json\n{\"criteria\": [{\"name\": \"Transparent Public Pricing\", \"passed\": false, \"evidence\": \"Not found\"}], \"name\": \"Acme\", \"description\": \"Offers cloud.\", \"category\": \"Weird\", \"tags\": [\"llm-inference\"]}\n```",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "Evaluate this cloud service for an awesome list based on your knowledge.\n\nURL: https://acme.example/\nDomain: acme.example\n\nBased on what you know about this service, assess these 3 criteria and provide evidence URLs where possible:\n1. Transparent Public Pricing - public pricing page with actual prices shown\n2. Usage-based Self-Service - can sign up and use without contacting sales\n3. Production Indicators - public SLA or status page exists\n\nAlso provide:\n- name: official service name (short, no taglines)\n- description: what the service does (max 200 chars, start with \"Provides\", \"Offers\", \"Delivers\", etc.)\n- category: best fit from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n- recommendation: one sentence (e.g. \"Pricing and status page found — looks legit\" or \"No SLA evidence found — review carefully\")\n\nIf you cannot confirm a criterion, set passed to false and evidence to \"Not found\".\n\nRespond in this exact JSON format only, no other text:\n{\n  \"criteria\": [\n    {\"name\": \"Transparent Public Pricing\", \"passed\": true, \"evidence\": \"https://example.com/pricing\"},\n    {\"name\": \"Usage-based Self-Service\", \"passed\": true, \"evidence\": \"https://example.com/signup\"},\n    {\"name\": \"Production Indicators\", \"passed\": false, \"evidence\": \"Not found\"}\n  ],\n  \"name\": \"Service Name\",\n  \"description\": \"Description under 200 chars.\",\n  \"category\": \"Category Name\",\n  \"tags\": [\"tag-slug\"],\n  \"recommendation\": \"One sentence recommendation\"\n}"
+        }
+      ],
+      "result": {
+        "criteria": [
+          {
+            "name": "Transparent Public Pricing",
+            "passed": false,
+            "evidence": "Not found"
+          }
+        ],
+        "score": 0,
+        "name": "Acme",
+        "description": "Offers cloud.",
+        "category": "Infrastructure Clouds",
+        "tags": [],
+        "recommendation": "",
+        "fetch_method": "claude"
+      }
+    },
+    {
+      "name": "empty-answer",
+      "url": "https://acme.example/",
+      "answer": "",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "Evaluate this cloud service for an awesome list based on your knowledge.\n\nURL: https://acme.example/\nDomain: acme.example\n\nBased on what you know about this service, assess these 3 criteria and provide evidence URLs where possible:\n1. Transparent Public Pricing - public pricing page with actual prices shown\n2. Usage-based Self-Service - can sign up and use without contacting sales\n3. Production Indicators - public SLA or status page exists\n\nAlso provide:\n- name: official service name (short, no taglines)\n- description: what the service does (max 200 chars, start with \"Provides\", \"Offers\", \"Delivers\", etc.)\n- category: best fit from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n- recommendation: one sentence (e.g. \"Pricing and status page found — looks legit\" or \"No SLA evidence found — review carefully\")\n\nIf you cannot confirm a criterion, set passed to false and evidence to \"Not found\".\n\nRespond in this exact JSON format only, no other text:\n{\n  \"criteria\": [\n    {\"name\": \"Transparent Public Pricing\", \"passed\": true, \"evidence\": \"https://example.com/pricing\"},\n    {\"name\": \"Usage-based Self-Service\", \"passed\": true, \"evidence\": \"https://example.com/signup\"},\n    {\"name\": \"Production Indicators\", \"passed\": false, \"evidence\": \"Not found\"}\n  ],\n  \"name\": \"Service Name\",\n  \"description\": \"Description under 200 chars.\",\n  \"category\": \"Category Name\",\n  \"tags\": [\"tag-slug\"],\n  \"recommendation\": \"One sentence recommendation\"\n}"
+        }
+      ],
+      "result": null
+    },
+    {
+      "name": "missing-name",
+      "url": "https://acme.example/",
+      "answer": "{\"criteria\": [], \"description\": \"x\", \"category\": \"Service Clouds\"}",
+      "calls": [
+        {
+          "model": "claude-haiku-4-5-20251001",
+          "max_tokens": 1024,
+          "prompt": "Evaluate this cloud service for an awesome list based on your knowledge.\n\nURL: https://acme.example/\nDomain: acme.example\n\nBased on what you know about this service, assess these 3 criteria and provide evidence URLs where possible:\n1. Transparent Public Pricing - public pricing page with actual prices shown\n2. Usage-based Self-Service - can sign up and use without contacting sales\n3. Production Indicators - public SLA or status page exists\n\nAlso provide:\n- name: official service name (short, no taglines)\n- description: what the service does (max 200 chars, start with \"Provides\", \"Offers\", \"Delivers\", etc.)\n- category: best fit from this list:\n- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.\n- recommendation: one sentence (e.g. \"Pricing and status page found — looks legit\" or \"No SLA evidence found — review carefully\")\n\nIf you cannot confirm a criterion, set passed to false and evidence to \"Not found\".\n\nRespond in this exact JSON format only, no other text:\n{\n  \"criteria\": [\n    {\"name\": \"Transparent Public Pricing\", \"passed\": true, \"evidence\": \"https://example.com/pricing\"},\n    {\"name\": \"Usage-based Self-Service\", \"passed\": true, \"evidence\": \"https://example.com/signup\"},\n    {\"name\": \"Production Indicators\", \"passed\": false, \"evidence\": \"Not found\"}\n  ],\n  \"name\": \"Service Name\",\n  \"description\": \"Description under 200 chars.\",\n  \"category\": \"Category Name\",\n  \"tags\": [\"tag-slug\"],\n  \"recommendation\": \"One sentence recommendation\"\n}"
+        }
+      ],
+      "result": null
+    }
+  ]
+}
