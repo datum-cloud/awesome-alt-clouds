@@ -121,9 +121,10 @@ async function resolveAll(host: string): Promise<string[]> {
   return rows.map((r) => r.address);
 }
 
-async function assertPublic(
+/** Refuses a non-public URL (or host) before anything is sent to it or to a third party. */
+export async function assertPublicUrl(
   raw: string,
-  lookup: (host: string) => Promise<string[]>
+  lookup: (host: string) => Promise<string[]> = resolveAll
 ): Promise<URL> {
   const check = checkPublicUrl(raw);
   if (!check.ok) throw new UnsafeUrlError(check.reason);
@@ -175,7 +176,7 @@ export async function safeFetch(
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
   let current = rawUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const url = await assertPublic(current, lookup);
+    const url = await assertPublicUrl(current, lookup);
     const res = await doFetch(url.toString(), {
       method: opts.method ?? "GET",
       redirect: "manual",

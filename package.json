@@ -27,6 +27,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.4.13",
     "marked": "^18.3.0",
+    "node-html-parser": "^9.0.7",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3"
   },
