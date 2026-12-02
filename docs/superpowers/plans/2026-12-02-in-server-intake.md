@@ -1,12 +1,12 @@
 # In-server intake Implementation Plan
 
-> **STATUS: STOPPED after Task 0 (2026-12-02).** Phase 0 verdict is fallback-B: timers do not run while a Datum instance is idle, so an in-server runner cannot work. See "Phase 0 results" in the spec. Tasks 1-13 are not to be executed; a plan for approach B replaces this one.
+> **STATUS: REVISED 2026-12-02 (manual evaluate).** Phase 0 showed a Datum instance freezes timers while idle, so there is no runner, timer or cron. Evaluation runs inside the admin's "Evaluate" request (the instance is awake while a request is open); approval stays manual and in-request. Task 0 is replaced by Task 0b (measure the proxy request timeout) and the runner task (8) by the Evaluate action. Spec: "Decision 2" at the end of the design document.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Evaluate submissions and graduation requests automatically inside the Astro/Bun server, apply approvals inside the admin request, and retire the GitHub Actions evaluate/approve path and its dispatch token, with exactly one runner live at any time.
+**Goal:** Let a maintainer evaluate submissions and graduation requests with an "Evaluate" button inside the Astro/Bun server, apply approvals inside the admin request, and retire the GitHub Actions evaluate/approve path and its dispatch token, with exactly one path live at any time.
 
-**Architecture:** A runner started at server boot claims `queued` rows by compare-and-set and evaluates them with a TypeScript port of `scripts/evaluate_submission.py` (SSRF-safe fetch cascade, heuristics, Claude, classification). Approve ports `scripts/approve_submission.py` into one atomic batch run in the `POST /api/awesome/...` request. `INTAKE_RUNNER=server|actions` selects the live path; the cutover PR flips it and deletes the Actions path.
+**Architecture:** The admin's Evaluate click claims a `queued` row by compare-and-set and evaluates it inside that request with a TypeScript port of `scripts/evaluate_submission.py` (SSRF-safe fetch cascade, heuristics, Claude, classification); there is no background worker. Approve ports `scripts/approve_submission.py` into one atomic batch run in the `POST /api/awesome/...` request. `INTAKE_RUNNER=server|actions` selects the live path; the cutover PR flips it and deletes the Actions path.
 
 **Tech Stack:** TypeScript (Astro SSR on Bun, vitest), `@libsql/client`, Anthropic Messages API over `fetch`, `node-html-parser`; Python only for the recorder/shadow harness and the scripts that stay.
 
@@ -16,7 +16,7 @@
 
 - Exactly one runner is live: `INTAKE_RUNNER` is `server` or `actions` (default `actions` until Task 13); any other value refuses to start.
 - Evaluation model `claude-haiku-4-5-20251001`; profile model `claude-sonnet-5`; prompts and criteria ported verbatim from the Python scripts (criteria keys `pricing`, `self_service`, `sla`).
-- Runner: poll every 30 s, at most 2 evaluations at once per process, overall deadline 3 min per evaluation, `evaluating` older than 30 min goes back to `queued`.
+- Evaluation runs inside the admin Evaluate request (no worker, timer or cron: idle Datum instances freeze). Deadline per evaluation = measured proxy request timeout (Task 0b) minus 20 s, at most 170 s. An `evaluating` row older than 10 minutes (its request died) can be re-evaluated: CAS back to `queued`, then evaluate. "Evaluate all queued" handles at most 3 rows per click.
 - State changes are compare-and-set plus an `audit_log` row in one batch (`transition()` in `src/lib/intake/repo.ts`); `approving -> approved` is the FIRST statement of the approve batch and strict.
 - SSRF: public IPs only, every redirect re-checked, at most 5 hops, size and time caps; fetch limited to ports 80/443.
 - Raw IPs are never stored; the model key never appears in a response, log line, `last_error` or the audit log (`last_error` is truncated to 500 chars).
@@ -29,28 +29,29 @@
 
 1. A submitted URL whose host is, or resolves (including through DNS64/NAT64 `64:ff9b::/96`) or redirects to, a private/loopback/link-local/metadata address: never fetched, row ends `failed` with a safe message (Task 2, Task 7).
 2. A model answer or page text containing `[ ] < >`, control characters or instructions: never reaches a README bullet; approve rejects it (Task 7, Task 9).
-3. Two ticks or two instances claiming the same row: exactly one evaluation, one model spend (Task 8).
-4. Server restart mid-evaluation or mid-approve: the row is not stuck forever and is not evaluated twice concurrently (Task 8, Task 9).
-5. Daily cost cap reached: rows stay `queued`, no model call is made, the admin sees why (Task 8).
+3. Two admins (or two instances) clicking Evaluate on the same row: exactly one evaluation, one model spend (Task 8).
+4. Server restart or proxy cut mid-evaluation or mid-approve: the row is not stuck forever (re-evaluate after 10 minutes) and is not evaluated twice concurrently (Task 8, Task 9).
+5. Daily cost cap reached: the click is refused with the reason, rows stay `queued`, no model call is made (Task 8).
 6. Model API down, slow or returning non-JSON: row `failed` with a truncated `last_error` and no key in it (Task 3, Task 7).
 
 ---
 
-### Task 0: Feasibility spike (throwaway, gate for everything else)
+### Task 0b: Measure the proxy request timeout (throwaway)
+
+Phase 0 already settled outbound access (passes) and idle timers (fail, see the spec). What is still unknown is how long a single admin request may stay open in front of `/api/awesome/*`, which sets the deadline of Task 8.
 
 **Files:**
-- Create (spike branch `spike/in-server-intake` only, never merged): `src/pages/api/awesome/spike.ts`
-- Modify (spike branch only): `.github/workflows/preview-datum.yml` to pass `ANTHROPIC_API_KEY` with `--env`
-- Modify: `docs/superpowers/specs/2026-12-02-in-server-intake-design.md` (add "Phase 0 results")
+- Local branch `spike/in-server-intake` (commit `d2e01b7`, route `src/pages/api/awesome/spike.ts` with `?sleep=N`), never merged; cherry-pick `a710dcb` (probe fix) onto it first.
+- Modify: `docs/superpowers/specs/2026-12-02-in-server-intake-design.md` (add the measured value to "Phase 0 results")
 
 **Interfaces:**
-- Produces: a written verdict `A-go` or `fallback-B` in the spec, with the measured request timeout.
+- Produces: `REQUEST_TIMEOUT_SECONDS`, the longest sleep that still answered 200; Task 8 uses `min(170, REQUEST_TIMEOUT_SECONDS - 20)` as the evaluation deadline.
 
-- [ ] **Step 1: Add the temporary route** `GET /api/awesome/spike` (`prerender = false`, `requireAdmin`) that reports: `fetch` of an IPv4-only site, a dual-stack site, `https://r.jina.ai/<url>` and `https://api.anthropic.com/v1/messages` (1-token call); `dns.promises.lookup` results and whether `fetch` accepts a connect-to-IP option on Bun; a `setInterval` heartbeat counter; and a 180 s background job started after the response that logs progress.
-- [ ] **Step 2: Deploy it as a preview** from the spike branch (`gh workflow run preview-datum.yml --ref spike/in-server-intake`) with a spend-limited preview key.
-- [ ] **Step 3: Record results** — hit the route, wait 4 minutes, read the heartbeat and background log, and time a request that sleeps until the front proxy cuts it (150 s, 300 s) to learn the request timeout in front of `/api/awesome/*`.
-- [ ] **Step 4: Decide and write it down.** (a) or background-work fails -> verdict `fallback-B`, stop this plan and write a plan for approach B. Only DNS pinning fails -> `A-go`, add the residual risk to the spec. Delete the spike branch.
-- [ ] **Step 5: Commit** the spec update on the working branch: `docs(spec): phase 0 results for in-server intake`.
+- [ ] **Step 1: Push the spike branch and dispatch** `gh workflow run preview-datum.yml --ref spike/in-server-intake`; expect the run to finish `success` (the probe fix is in) and a preview URL in the summary.
+- [ ] **Step 2: The maintainer runs** `curl -su USER:PASS -m 400 -o /dev/null -w '%{http_code} %{time_total}s\n' "$U/api/awesome/spike?sleep=N"` for N = 60, 120, 150, 300, and reports the code and time of each. Expected: 200 up to some N, then a 5xx or a cut connection.
+- [ ] **Step 3: Record** the value in the spec. If even N=60 is cut, the manual evaluate cannot run in one request: stop and bring the maintainer the options (shorter steps, or evaluation in Actions).
+- [ ] **Step 4: Clean up** with `preview-cleanup.yml` (`action: destroy`, branch `spike/in-server-intake`), delete the remote spike branch, and have the maintainer drop the preview Turso database.
+- [ ] **Step 5: Commit** the spec update: `docs(spec): measured proxy request timeout`.
 
 ### Task 1: Runner mode switch
 
@@ -158,21 +159,21 @@
 - [ ] **Step 4: Run tests.**
 - [ ] **Step 5: Commit** `feat(intake): evaluate a submission row in the server`.
 
-### Task 8: Runner and boot wiring
+### Task 8: The Evaluate action
 
 **Files:**
-- Create: `src/lib/intake/runner.ts`, `src/lib/intake/runner.test.ts`
-- Modify: `compute/server.js`, `src/pages/api/submissions.ts`, `src/pages/api/graduation-requests.ts`, `src/lib/admin/submissions.ts` (`reevaluate`), `src/lib/admin/graduations.ts` (`reevaluate`), `src/lib/admin/redispatch.ts`, `src/lib/admin/watchlist.ts` (Promote)
+- Create: `src/lib/admin/evaluate.ts`, `src/lib/admin/evaluate.test.ts`
+- Modify: `src/lib/admin/submissions.ts` and `src/lib/admin/graduations.ts` (`reevaluate` becomes the Evaluate action in server mode), `src/pages/api/awesome/submissions/[id].ts`, `src/pages/api/awesome/graduations/[id].ts`, `src/pages/awesome/submissions/[id].astro`, `src/pages/awesome/graduations/[id].astro`, `src/pages/awesome/index.astro` ("Evaluate all queued"), `src/lib/admin/redispatch.ts` and `src/pages/api/awesome/redispatch.ts` (removed in server mode)
 
 **Interfaces:**
-- Consumes: `evaluateSubmissionRow`, `intakeRunnerMode`, `publishRunnerMode`, `EVALUATING_STALE_MINUTES`.
-- Produces: `startRunner(opts?: { pollMs?: number; concurrency?: number; dailyCap?: number; now?: () => number }): { stop(): void }`; `kickRunner(): void` (no-op unless mode is `server`); `INTAKE_DAILY_EVALUATION_CAP` env (default 200) counted from `audit_log` rows with `action='evaluate.start'` since 00:00 UTC.
+- Consumes: `evaluateSubmissionRow(id: number): Promise<"evaluated" | "duplicate" | "failed" | "skipped">` (Task 7), `evaluateGraduationRow(id)` (Task 10), `intakeRunnerMode()` (Task 1), `transition`.
+- Produces: `evaluateNow(table: Table, id: number, actor: string, opts?: { deadlineMs?: number; dailyCap?: number; now?: () => number }): Promise<Result>` (`Result` from `src/lib/admin/submissions.ts`); `evaluateAllQueued(table: Table, actor: string, opts?: { limit?: number }): Promise<Result>` (limit default 3); env `INTAKE_DAILY_EVALUATION_CAP` (default 200) counted from `audit_log` rows with `action='evaluate.start'` since 00:00 UTC.
 
-- [ ] **Step 1: Failing tests** (fake clock, mocked `evaluateSubmissionRow`): a tick claims at most `concurrency` queued rows; two runners on the same DB evaluate a row once; `evaluating` older than 30 min is requeued, 29 min is not; when the daily count reaches the cap no row is claimed and the rows stay `queued`; `startRunner` is not started when mode is `actions`; an evaluation exceeding the 3 min deadline ends `failed`.
-- [ ] **Step 2: Run to confirm failure.**
-- [ ] **Step 3: Implement** the runner and call it from `compute/server.js` after the DB guard (publish the mode first). Replace the `dispatch("evaluate-...")` calls with `kickRunner()` when the mode is `server`; `redispatch` becomes "Re-run" (CAS back to `queued`, then `kickRunner()`). Rename the admin button label to "Re-run" only when the mode is `server`.
-- [ ] **Step 4: Run all tests.**
-- [ ] **Step 5: Commit** `feat(intake): in-server runner with CAS claiming, recovery and cost cap`.
+- [ ] **Step 1: Failing tests** (`evaluate.test.ts`, mocked `evaluateSubmissionRow`, in-memory DB): a `queued` row is evaluated and the result carries the new status; a row in any other status answers conflict and calls nothing; an `evaluating` row 11 minutes old is requeued (CAS + audit) and evaluated, one 9 minutes old answers conflict; with the daily count at the cap the click is refused with a message and nothing is called; an evaluation passing `deadlineMs` ends the row `failed` with `last_error` set and the click answers an error that does not contain the key; two concurrent `evaluateNow` calls on one row call the evaluator once; `evaluateAllQueued` evaluates at most `limit` rows, oldest first; the Evaluate controls are rendered only when `intakeRunnerMode()` is `server` (page test beside the existing `prerender.test.ts` style).
+- [ ] **Step 2: Run to confirm failure** (`npx vitest run src/lib/admin/evaluate.test.ts`): Expected: FAIL, module not found.
+- [ ] **Step 3: Implement** `evaluateNow` and `evaluateAllQueued`, wire the existing admin routes and pages (a spinner while the request is open, the row's new status or error afterwards), remove the Re-dispatch button in server mode. Every `/api/awesome/*` route keeps `prerender = false` and the Origin check.
+- [ ] **Step 4: Run all tests** (`npm test && npm run check && npm run lint`): Expected: pass.
+- [ ] **Step 5: Commit** `feat(admin): Evaluate button runs the evaluation inside the request`.
 
 ### Task 9: Approve inside the request
 
@@ -201,7 +202,7 @@
 
 - [ ] **Step 1: Failing tests** ported from `tests/test_evaluate_graduation.py` and `tests/test_approve_graduation.py` (already-verified cloud report, tags kept when the model's are invalid, category move, unverified flag cleared, score refreshed, one atomic batch, lost CAS writes nothing).
 - [ ] **Step 2: Run to confirm failure.**
-- [ ] **Step 3: Implement** by porting `evaluate_graduation.py` and `approve_graduation.py` (`graduate_cloud_stmts`); the runner also claims `graduation_requests`.
+- [ ] **Step 3: Implement** by porting `evaluate_graduation.py` and `approve_graduation.py` (`graduate_cloud_stmts`); the Evaluate action also handles `graduation_requests`.
 - [ ] **Step 4: Run tests.**
 - [ ] **Step 5: Commit** `feat(intake): graduation evaluate and approve in the server`.
 

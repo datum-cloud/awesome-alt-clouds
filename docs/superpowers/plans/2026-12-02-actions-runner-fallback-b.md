@@ -1,5 +1,7 @@
 # Actions-run intake without a required dispatch token (fallback B) Implementation Plan
 
+> **STATUS: PARKED (2026-12-02).** The maintainer skipped the cron runner (too noisy in GitHub Actions) and chose a manual Evaluate button instead; see the revised `2026-12-02-in-server-intake.md`. The finished runner (script, 7 tests, sweep removal) is kept on the local branch `parked/actions-runner`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Evaluate and approve intake rows from a scheduled GitHub Actions job that works through pending rows itself, so the server no longer needs a repository write token to start work, while the Python code stays the only runner.

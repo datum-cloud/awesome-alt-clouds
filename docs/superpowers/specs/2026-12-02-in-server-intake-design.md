@@ -233,3 +233,24 @@ Verdict: **fallback-B** (approach A does not work). Measured on a preview of the
 - (d) Front-proxy request timeout: not measured (moot for the fallback).
 
 Consequence: the plan `2026-12-02-in-server-intake.md` is stopped after Task 0 and replaced by a plan for approach B (a scheduled Python job that reads `queued` and `approving` rows from the database; no dispatch token; exactly one runner live). The NAT64 finding (judge `64:ff9b::/96` by the embedded IPv4) still applies to any server-side URL check.
+
+## Decision 2 (2026-12-02): evaluation by an Evaluate button
+
+After Phase 0 the maintainer ruled out both an in-server runner (idle timers freeze) and a
+scheduled Actions runner (too noisy). **For now evaluation is manual:** a maintainer presses
+**Evaluate** on a row in `/awesome` (and "Evaluate all queued", at most 3 rows per click), and
+the evaluation runs inside that request, where the instance is awake. This supersedes the
+"Runner" part of the Design section; everything else stands (TS port of the evaluation,
+approve inside the request, one live path via `INTAKE_RUNNER`, ANTHROPIC key on the server,
+README sync by the nightly Action, optional dispatch token for `data-changed` only).
+
+- New submissions sit in `queued` until someone presses Evaluate. The status page tells the
+  submitter that review is manual.
+- Recovery: an `evaluating` row older than 10 minutes (its request died or was cut) can be
+  evaluated again (CAS back to `queued`).
+- The per-request deadline comes from the measured proxy request timeout (plan Task 0b):
+  `min(170 s, timeout - 20 s)`. If even 60 s is cut, the manual button cannot work in one
+  request and the options go back to the maintainer.
+- The daily evaluation cap stays; a refused click shows the reason.
+- Automatic evaluation can return later (for example when Datum offers a way to keep an
+  instance running, or with a scheduled job) without changing the evaluator itself.
