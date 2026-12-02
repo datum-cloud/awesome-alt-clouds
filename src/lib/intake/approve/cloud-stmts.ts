@@ -1,0 +1,102 @@
+/**
+ * Cloud writes for the in-server approve, ported from scripts/lib/clouds_repo.py
+ * (`validate_new_cloud`, `insert_cloud_stmts`, `url_key`). Statements take an optional
+ * `transition` guard: inside an approve batch every write must only run when the batch's
+ * compare-and-set won (TS `transition` does not abort the batch on a lost CAS).
+ */
+import { RESERVED_SLUGS, slugify } from "../../clouds";
+import { getDb } from "../../db";
+import { cleanReadmeText, cleanReadmeUrl } from "../../readme-text";
+import { CATEGORIES, isValidTag } from "../../taxonomy";
+import type { Guard, Stmt } from "../repo";
+
+export interface CloudRow {
+  name: string;
+  url: string;
+  description: string;
+  score: number;
+  category: string;
+  unverified: boolean;
+  tags: string[];
+  dateAdded: string | null;
+}
+
+/** Duplicate key: lowercase host without `www.` plus the path without trailing slashes. */
+export function urlKey(url: string): string {
+  let raw = url.trim().toLowerCase();
+  if (!raw.includes("://")) raw = `https://${raw}`;
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.startsWith("www.") ? u.hostname.slice(4) : u.hostname;
+    return host + u.pathname.replace(/\/+$/, "");
+  } catch {
+    return raw;
+  }
+}
+
+function validateFields(row: Pick<CloudRow, "category" | "tags" | "score">): void {
+  if (!(CATEGORIES as readonly string[]).includes(row.category))
+    throw new Error(`unknown category '${row.category}'`);
+  const bad = row.tags.filter((t) => !isValidTag(t));
+  if (bad.length) throw new Error(`invalid tags: ${bad.join(", ")}`);
+  if (row.score !== 2 && row.score !== 3) throw new Error(`score must be 2 or 3, got ${row.score}`);
+}
+
+/** Check that `row` can be inserted as a new cloud (README-safe text, free slug and URL). */
+export async function validateNewCloud(row: CloudRow): Promise<string> {
+  validateFields(row);
+  for (const [field, v] of [
+    ["name", row.name],
+    ["description", row.description],
+  ] as const) {
+    const c = cleanReadmeText(field, v);
+    if (!c.ok) throw new Error(c.error);
+  }
+  const u = cleanReadmeUrl(row.url);
+  if (!u.ok) throw new Error(u.error);
+
+  const slug = slugify(row.name);
+  if (!slug) throw new Error(`name '${row.name}' produces an empty slug`);
+  if (RESERVED_SLUGS.has(slug)) throw new Error(`slug '${slug}' is reserved`);
+  const db = await getDb();
+  const taken = await db.execute({ sql: "SELECT 1 AS x FROM clouds WHERE slug = ?", args: [slug] });
+  if (taken.rows.length) throw new Error(`duplicate slug '${slug}'`);
+  const key = urlKey(row.url);
+  const { rows } = await db.execute("SELECT url FROM clouds");
+  if (rows.some((r) => urlKey(String(r.url)) === key))
+    throw new Error(`duplicate url '${row.url}'`);
+  return slug;
+}
+
+const ALWAYS: Guard = { sql: "? IS NOT NULL", args: ["always"] };
+
+/** Insert the cloud and its tags (tags resolve the id by url). Run in ONE batch. */
+export function insertCloudStmts(row: CloudRow, slug: string, guard: Guard = ALWAYS): Stmt[] {
+  const stmts: Stmt[] = [
+    {
+      sql:
+        "INSERT INTO clouds (slug, name, url, description, score, unverified, category, date_added)" +
+        ` SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`,
+      args: [
+        slug,
+        row.name,
+        row.url,
+        row.description,
+        row.score,
+        row.unverified ? 1 : 0,
+        row.category,
+        row.dateAdded,
+        ...guard.args,
+      ],
+    },
+  ];
+  row.tags.forEach((tag, position) => {
+    stmts.push({
+      sql:
+        "INSERT INTO cloud_tags (cloud_id, tag, position)" +
+        ` SELECT (SELECT id FROM clouds WHERE url = ?), ?, ? WHERE ${guard.sql}`,
+      args: [row.url, tag, position, ...guard.args],
+    });
+  });
+  return stmts;
+}

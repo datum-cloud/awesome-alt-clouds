@@ -5,6 +5,7 @@
  * results to HTTP.
  */
 import { getDb } from "../db";
+import { approveSubmission } from "../intake/approve/approve-job";
 import { dispatch } from "../intake/dispatch";
 import { intakeRunnerMode } from "../intake/mode";
 import { transition } from "../intake/repo";
@@ -191,6 +192,7 @@ export async function approve(
   actor: string,
   rawOverrides: unknown
 ): Promise<Result> {
+  if (intakeRunnerMode() === "server") return approveSubmission(row, actor, rawOverrides);
   if (row.status !== "evaluated") return conflict(`Submission is '${row.status}', not 'evaluated'`);
   const checked = validateOverrides(rawOverrides, row);
   if (!checked.ok) return bad(checked.error, checked.field);
