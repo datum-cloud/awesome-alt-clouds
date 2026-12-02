@@ -53,8 +53,9 @@ def assert_db_matches_env(url: str, data_env: str | None, org: str | None) -> No
     """Refuse to connect to a database that does not belong to `data_env`.
 
     Turso hosts look like `<db>-<org>.turso.io`. Production must hit
-    `alt-clouds-<org>.`, a preview must hit `alt-clouds-pv-`, and `file:` or
-    bare paths are only allowed when `data_env` is unset, empty or `local`.
+    `alt-cloud-<org>.` (the production database is `alt-cloud`), a preview must hit
+    `alt-clouds-pv-`, and `file:` or bare paths are only allowed when `data_env` is
+    unset, empty or `local`.
     For production and preview the scheme must be `libsql://` or `https://`
     (never plain `http://`) and the host must end with `.turso.io`.
     """
@@ -75,7 +76,7 @@ def assert_db_matches_env(url: str, data_env: str | None, org: str | None) -> No
     if env == "production":
         if not org:
             raise DbError("DATA_ENV=production requires TURSO_ORG")
-        expected = f"alt-clouds-{org.strip().lower()}."
+        expected = f"alt-cloud-{org.strip().lower()}."
     else:
         expected = "alt-clouds-pv-"
     if not host.startswith(expected):

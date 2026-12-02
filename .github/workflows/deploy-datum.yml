@@ -114,8 +114,8 @@ jobs:
           fi
           # Same rule as src/lib/db-guard.ts with DATA_ENV=production (the server re-checks it).
           case "$TURSO_DATABASE_URL" in
-            libsql://alt-clouds-"$TURSO_ORG".* | https://alt-clouds-"$TURSO_ORG".*) ;;
-            *) echo "::error::TURSO_DATABASE_URL must point at alt-clouds-${TURSO_ORG}.<host>"; exit 1 ;;
+            libsql://alt-cloud-"$TURSO_ORG".* | https://alt-cloud-"$TURSO_ORG".*) ;;
+            *) echo "::error::TURSO_DATABASE_URL must point at alt-cloud-${TURSO_ORG}.<host>"; exit 1 ;;
           esac
           # Extension origins must be browser-extension origins (chrome-extension://<id>),
           # never a web origin: a web origin here would skip Turnstile for it.
@@ -261,7 +261,7 @@ jobs:
           # --min 1 give two instances in total. The workload gets the
           # READ-WRITE token (TURSO_AUTH_TOKEN_RW, see the header);
           # DATA_ENV=production makes the server refuse any database but
-          # alt-clouds-<org>. ADMIN_AUTH_MODE is left unset (= GitHub OAuth);
+          # alt-cloud-<org>. ADMIN_AUTH_MODE is left unset (= GitHub OAuth);
           # ADMIN_SITE_ORIGIN is ignored in production, so it is not passed.
           datumctl compute deploy "$WORKLOAD" \
             --project "$DATUM_PROJECT" \

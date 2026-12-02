@@ -161,7 +161,7 @@ ls db/migrations      # MUST list 0002_intake.sql and 0003_graduation_eval.sql; 
 grep -c open-issues-only scripts/import_to_turso.py   # must be >= 1
 python3 -m pip install --user --break-system-packages requests
 read -rs TURSO_AUTH_TOKEN; export TURSO_AUTH_TOKEN
-export TURSO_DATABASE_URL='libsql://alt-clouds-<org>.turso.io' TURSO_ORG='<org>' DATA_ENV=production
+export TURSO_DATABASE_URL='libsql://alt-cloud-<org>.turso.io' TURSO_ORG='<org>' DATA_ENV=production
 python3 scripts/db_migrate.py     # expect: applied 0002_intake, applied 0003_graduation_eval
 python3 scripts/db_migrate.py     # expect: up to date
 ```
@@ -173,7 +173,7 @@ turso db shell alt-cloud "SELECT version FROM schema_migrations ORDER BY version
 # expect exactly: 0001_init, 0002_intake, 0003_graduation_eval   (0001 is phase 1)
 ```
 
-The DB guard refuses any host that does not start with `alt-clouds-<org>.` when `DATA_ENV=production`. The migrations are idempotent via `schema_migrations`. **Run the dry run of 2.3 from the same branch checkout before anything else touches production. Do not merge to `main` (which deploys the new server) before this has succeeded and the SELECT above lists all three versions.** If you skip it, `deploy-datum.yml` migrates for you before the rollout, but you lose the chance to check first.
+The DB guard refuses any host that does not start with `alt-cloud-<org>.` when `DATA_ENV=production`. The migrations are idempotent via `schema_migrations`. **Run the dry run of 2.3 from the same branch checkout before anything else touches production. Do not merge to `main` (which deploys the new server) before this has succeeded and the SELECT above lists all three versions.** If you skip it, `deploy-datum.yml` migrates for you before the rollout, but you lose the chance to check first.
 
 ### 2.3 Import the open issues
 

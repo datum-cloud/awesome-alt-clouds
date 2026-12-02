@@ -136,7 +136,7 @@ describe("dbEnvProblem (server startup guard)", () => {
     expect(
       dbEnvProblem(
         {
-          TURSO_DATABASE_URL: "libsql://alt-clouds-datum.turso.io",
+          TURSO_DATABASE_URL: "libsql://alt-cloud-datum.turso.io",
           DATA_ENV: "production",
           TURSO_ORG: "datum",
         },

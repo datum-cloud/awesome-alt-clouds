@@ -12,16 +12,17 @@ const ENV_KEYS = ["TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "DATA_ENV", "TURSO_O
 describe("assertDbMatchesEnv / getDb refuses env/db mismatch", () => {
   const cases: [string | undefined, string, boolean][] = [
     ["production", "libsql://alt-clouds-pv-x-datum.turso.io", false],
-    ["preview", "libsql://alt-clouds-datum.turso.io", false],
+    ["preview", "libsql://alt-cloud-datum.turso.io", false],
     ["production", "file:x.db", false],
     ["preview", "libsql://alt-clouds-pv-x-datum.turso.io", true],
-    ["production", "libsql://alt-clouds-datum.turso.io", true],
-    ["production", "libsql://alt-clouds-other.turso.io", false],
-    ["production", "http://alt-clouds-datum.turso.io", false],
-    ["production", "ws://alt-clouds-datum.turso.io", false],
-    ["production", "https://alt-clouds-datum.turso.io", true],
-    ["production", "LIBSQL://ALT-CLOUDS-DATUM.TURSO.IO", true],
-    ["production", "libsql://alt-clouds-datum.evil.example", false],
+    ["production", "libsql://alt-cloud-datum.turso.io", true],
+    ["production", "libsql://alt-clouds-datum.turso.io", false], // the old name
+    ["production", "libsql://alt-cloud-other.turso.io", false],
+    ["production", "http://alt-cloud-datum.turso.io", false],
+    ["production", "ws://alt-cloud-datum.turso.io", false],
+    ["production", "https://alt-cloud-datum.turso.io", true],
+    ["production", "LIBSQL://ALT-CLOUD-DATUM.TURSO.IO", true],
+    ["production", "libsql://alt-cloud-datum.evil.example", false],
     ["preview", "libsql://alt-clouds-pv-x-datum.turso.io.evil.example", false],
     ["preview", "http://alt-clouds-pv-x-datum.turso.io", false],
     ["preview", "https://alt-clouds-pv-x-datum.turso.io", true],
@@ -39,13 +40,13 @@ describe("assertDbMatchesEnv / getDb refuses env/db mismatch", () => {
 
   it("org is case-insensitive", () => {
     expect(() =>
-      assertDbMatchesEnv("libsql://alt-clouds-datum.turso.io", "production", "Datum")
+      assertDbMatchesEnv("libsql://alt-cloud-datum.turso.io", "production", "Datum")
     ).not.toThrow();
   });
 
   it("production requires an org", () => {
     expect(() =>
-      assertDbMatchesEnv("libsql://alt-clouds-datum.turso.io", "production", undefined)
+      assertDbMatchesEnv("libsql://alt-cloud-datum.turso.io", "production", undefined)
     ).toThrow();
   });
 

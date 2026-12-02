@@ -9,7 +9,7 @@ beforeEach(() => {
   process.env.GITHUB_DISPATCH_TOKEN = "tok";
   process.env.DATA_ENV = "production";
   process.env.TURSO_ORG = "datum";
-  process.env.TURSO_DATABASE_URL = "libsql://alt-clouds-datum.turso.io";
+  process.env.TURSO_DATABASE_URL = "libsql://alt-cloud-datum.turso.io";
 });
 afterEach(() => {
   for (const k of KEYS) {
@@ -114,7 +114,7 @@ describe("dispatch", () => {
 
 describe("dispatch fail-closed target", () => {
   const PV = "libsql://alt-clouds-pv-feat-x-datum.turso.io";
-  const PROD = "libsql://alt-clouds-datum.turso.io";
+  const PROD = "libsql://alt-cloud-datum.turso.io";
   let f: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     f = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
