@@ -5,7 +5,7 @@ import AdminShell from "../../../components/admin/AdminShell.astro";
 import { asset } from "../../../lib/assets";
 import { STATUSES, isStatus, listSubmissions, parseId } from "../../../lib/admin/queries";
 import { showEvaluate } from "../../../lib/admin/evaluate";
-import { quickApprovable } from "../../../lib/admin/submissions";
+import { quickApprovable, quickWatchlistable } from "../../../lib/admin/submissions";
 
 const statusParam = Astro.url.searchParams.get("status");
 const status = isStatus(statusParam) ? statusParam : null;
@@ -91,6 +91,21 @@ const href = (p: number, s: string | null) => {
                       Approve
                     </button>
                   )}
+                  {quickWatchlistable(r) && (
+                    <button
+                      type="button"
+                      class="border-2 border-midnight bg-white px-2.5 py-1 font-bold disabled:opacity-50"
+                      data-action="watchlist"
+                      data-api={asset(`api/awesome/submissions/${r.id}`)}
+                    >
+                      Watchlist
+                    </button>
+                  )}
+                  {r.status === "evaluated" && (
+                    <a class="ml-1 underline" href={asset(`awesome/submissions/${r.id}/`)}>
+                      Review
+                    </a>
+                  )}
                   {r.status === "approved" && r.cloudHidden !== null && (
                     <button
                       type="button"
@@ -118,6 +133,7 @@ const href = (p: number, s: string | null) => {
 
 <script is:inline>
   // One-click Approve with the suggested values (edits go through the detail page), and
+  // Watchlist of a 1/3 candidate (default reason), and
   // Unpublish / Publish of an approved submission's cloud ("unpublish" | "publish").
   document.querySelectorAll("button[data-action][data-api]").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -150,7 +166,7 @@ const href = (p: number, s: string | null) => {
               return;
             }
             out.textContent =
-              action === "evaluate"
+              action === "evaluate" || action === "watchlist"
                 ? "Now " + String(r.body.status) + ". Reloading…"
                 : r.body.hidden
                   ? "Unpublished. Reloading…"

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { quickApprovable } from "./submissions";
+import { quickApprovable, quickWatchlistable } from "./submissions";
 
 describe("quickApprovable (the Approve button on the submissions list)", () => {
   it("offers it for an evaluated row scoring 2 or 3", () => {
@@ -34,5 +34,21 @@ describe("Evaluate on the submissions list", () => {
     const src = readFileSync("src/pages/awesome/submissions/index.astro", "utf8");
     expect(src).toContain("showEvaluate(r)");
     expect(src).toContain('data-action="evaluate"');
+  });
+});
+
+describe("quickWatchlistable (the Watchlist button on the submissions list)", () => {
+  it("offers it only for an evaluated 1/3 row", () => {
+    expect(quickWatchlistable({ status: "evaluated", score: 1 })).toBe(true);
+    expect(quickWatchlistable({ status: "evaluated", score: 2 })).toBe(false);
+    expect(quickWatchlistable({ status: "evaluated", score: null })).toBe(false);
+    expect(quickWatchlistable({ status: "watchlisted", score: 1 })).toBe(false);
+  });
+
+  it("the list page renders it, and a Review link for every evaluated row", () => {
+    const src = readFileSync("src/pages/awesome/submissions/index.astro", "utf8");
+    expect(src).toContain("quickWatchlistable(r)");
+    expect(src).toContain('data-action="watchlist"');
+    expect(src).toMatch(/r\.status === "evaluated" &&[\s\S]*?Review/);
   });
 });

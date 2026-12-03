@@ -192,6 +192,11 @@ export function quickApprovable(r: { status: string; score: number | null }): bo
   return r.status === "evaluated" && (r.score === 2 || r.score === 3);
 }
 
+/** A 1/3 candidate can go on the watchlist in one click (default reason from the failed criteria). */
+export function quickWatchlistable(r: { status: string; score: number | null }): boolean {
+  return r.status === "evaluated" && r.score === 1;
+}
+
 export async function approve(
   row: SubmissionRow,
   actor: string,
