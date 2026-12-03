@@ -4,5 +4,6 @@
 !dist/client
 !dist/server/bundle.mjs
 !dist/server/db-guard.mjs
+!dist/server/intake-scheduler.mjs
 !compute/server.js
 !compute/http.js

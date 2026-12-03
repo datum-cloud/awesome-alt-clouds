@@ -44,6 +44,7 @@ COPY dist/client ./dist/client
 # This COPY fails the build if `bun compute/bundle.js` was not run.
 COPY dist/server/bundle.mjs ./dist/server/bundle.mjs
 COPY dist/server/db-guard.mjs ./dist/server/db-guard.mjs
+COPY dist/server/intake-scheduler.mjs ./dist/server/intake-scheduler.mjs
 COPY compute/http.js ./http.js
 COPY compute/server.js ./server.js
 

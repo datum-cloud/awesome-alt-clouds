@@ -140,4 +140,11 @@ describe("wiring", () => {
     expect(server).toContain("intake-scheduler.mjs");
     expect(server).toMatch(/startIntakeScheduler\(/);
   });
+
+  it("the image ships the scheduler bundle (Dockerfile.datum copies it, .dockerignore lets it in)", () => {
+    expect(readFileSync("Dockerfile.datum", "utf8")).toContain(
+      "COPY dist/server/intake-scheduler.mjs ./dist/server/intake-scheduler.mjs"
+    );
+    expect(readFileSync(".dockerignore", "utf8")).toContain("!dist/server/intake-scheduler.mjs");
+  });
 });
