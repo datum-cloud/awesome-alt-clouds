@@ -12,6 +12,7 @@ vi.mock("../intake/evaluate/evaluate-row", () => ({
 
 import {
   evaluateAllQueued,
+  evaluateDue,
   evaluateNow,
   recoverApproving,
   showEvaluate,
@@ -328,6 +329,33 @@ describe("evaluateAllQueued", () => {
     for (let i = 0; i < 5; i++) await sub("queued");
     await evaluateAllQueued("submissions", "octo");
     expect(evaluateMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("evaluateDue (the background scheduler's pick)", () => {
+  it("takes queued rows and evaluating rows stuck past the stale limit, never a live attempt", async () => {
+    const queued = await sub("queued");
+    const stuck = await sub("evaluating", 30);
+    const live = await sub("evaluating", 2);
+    await sub("evaluated");
+    const r = await evaluateDue("submissions", "scheduler");
+    expect(r.status).toBe(200);
+    expect(evaluateMock.mock.calls.map((c) => c[0]).sort()).toEqual([queued, stuck]);
+    expect((await row(stuck)).status).toBe("evaluated");
+    expect((await row(live)).status).toBe("evaluating");
+  });
+
+  it("takes at most `limit` rows, oldest first", async () => {
+    const ids = [await sub("queued"), await sub("queued"), await sub("queued")];
+    await evaluateDue("submissions", "scheduler", { limit: 2 });
+    expect(evaluateMock.mock.calls.map((c) => c[0]).sort()).toEqual([ids[0], ids[1]]);
+  });
+
+  it("does nothing with INTAKE_RUNNER=actions", async () => {
+    await sub("queued");
+    process.env.INTAKE_RUNNER = "actions";
+    expect((await evaluateDue("submissions", "scheduler")).status).toBe(409);
+    expect(evaluateMock).not.toHaveBeenCalled();
   });
 });
 

@@ -25,22 +25,22 @@ const root = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const serverDir = join(root, "dist", "server");
 const EXTERNAL = new Set(["@libsql/client", "libsql", "sharp"]);
 
+const externalNative = {
+  name: "external-native",
+  setup(build) {
+    build.onResolve({ filter: /^(@libsql\/client|libsql|sharp)$/ }, (args) =>
+      EXTERNAL.has(args.path) ? { path: args.path, external: true } : undefined
+    );
+  },
+};
+
 const result = await Bun.build({
   entrypoints: [join(serverDir, "entry.mjs")],
   target: "bun",
   format: "esm",
   outdir: serverDir,
   naming: "bundle.mjs",
-  plugins: [
-    {
-      name: "external-native",
-      setup(build) {
-        build.onResolve({ filter: /^(@libsql\/client|libsql|sharp)$/ }, (args) =>
-          EXTERNAL.has(args.path) ? { path: args.path, external: true } : undefined
-        );
-      },
-    },
-  ],
+  plugins: [externalNative],
 });
 
 // The env/database guard, loaded by compute/server.js before it listens.
@@ -52,7 +52,17 @@ const guard = await Bun.build({
   naming: "db-guard.mjs",
 });
 
-for (const build of [result, guard]) {
+// The intake scheduler (INTAKE_RUNNER=server), started by compute/server.js after it listens.
+const scheduler = await Bun.build({
+  entrypoints: [join(root, "src", "lib", "intake", "scheduler.ts")],
+  target: "bun",
+  format: "esm",
+  outdir: serverDir,
+  naming: "intake-scheduler.mjs",
+  plugins: [externalNative],
+});
+
+for (const build of [result, guard, scheduler]) {
   if (!build.success) {
     for (const log of build.logs) console.error(log);
     process.exit(1);
