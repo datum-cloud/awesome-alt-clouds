@@ -81,10 +81,10 @@ Always read `sitePreview` from `src/lib/site.ts`, never re-import `site.config.m
 ### Intake pipeline (DB-native; no GitHub issues)
 
 ```
-Submitter: /submit  ->  POST /api/submissions
+Maintainer: /awesome/submit (admin login; /submit redirects there)  ->  POST /api/submissions
    ALTCHA (self-hosted proof of work) + honeypot + rate limit (5 batches/client/h, <=10 URLs; IPv6 clients are keyed by /64) + public-URL check + quick duplicate check
    INSERT submission_batches + submissions(status=queued)  ->  repository_dispatch `evaluate-submission` {batch_id}
-   201 {token}  ->  /submit/status/<token>   (private status page, noindex, no-store)
+   201 {token}  ->  /awesome/submit/status/<token>   (private status page, noindex, no-store)
 
 Actions (evaluate-submission.yml -> scripts/evaluate_submission.py, 3-stage fetch cascade, Claude)
    queued -> evaluating -> evaluated | duplicate | failed;  stores score, criteria, report_md, suggested{name,description,category,tags}
@@ -114,15 +114,15 @@ Actions (sync-readme.yml, on `data-changed` + nightly)  ->  render_readme.py / r
 
 #### Public routes and APIs
 
-`/submit` (form, SSR), `/submit/status/<token>`, `/graduate/<slug>` + `/graduate/status/<token>`, `/watchlist` (evidence form), `GET /api/altcha` (a signed ALTCHA challenge for the forms' widget), `POST /api/submissions`, `POST /api/graduation-requests` (+ CORS preflight for the browser extension), `POST /api/watchlist/<id>/evidence`. All answer through `compute/server.js`, which routes `POST /api/*` (and only the graduation `OPTIONS`) to Astro; everything else non-GET/HEAD is 405.
+`/submit` and `/submit/status/<token>` (301 to `/awesome/submit[/status/<token>]`: the form and its status page sit behind the admin login and are not linked from the public site), `/graduate/<slug>` + `/graduate/status/<token>`, `/watchlist` (evidence form), `GET /api/altcha` (a signed ALTCHA challenge for the forms' widget), `POST /api/submissions`, `POST /api/graduation-requests` (+ CORS preflight for the browser extension), `POST /api/watchlist/<id>/evidence`. All answer through `compute/server.js`, which routes `POST /api/*` (and only the graduation `OPTIONS`) to Astro; everything else non-GET/HEAD is 405.
 
 #### Admin console (`/awesome`, `src/lib/admin/`)
 
-Pages: `/awesome` (queue), `/awesome/submissions[/<id>]`, `/awesome/graduations[/<id>]`, `/awesome/watchlist` (evidence triage + promote), `/awesome/profiles` (draft/reviewed toggle), `/awesome/audit`; `/awesome/login` + `/awesome/callback` (GitHub OAuth, scope `read:user`). Mutations are `POST /api/awesome/{submissions/<id>,graduations/<id>,watchlist/<id>,profiles/<slug>,redispatch,logout}`.
+Pages: `/awesome` (queue), `/awesome/submit[/status/<token>]` (submission form + batch status), `/awesome/submissions[/<id>]`, `/awesome/graduations[/<id>]`, `/awesome/watchlist` (evidence triage + promote), `/awesome/profiles` (draft/reviewed toggle), `/awesome/audit`; `/awesome/login` + `/awesome/callback` (GitHub OAuth, scope `read:user`). Mutations are `POST /api/awesome/{submissions/<id>,graduations/<id>,watchlist/<id>,profiles/<slug>,redispatch,logout}`.
 
 - Auth: GitHub OAuth, allowed when the login is in `ADMIN_GITHUB_LOGINS`; HMAC-signed session cookie (`SESSION_SECRET`, `HttpOnly; Secure; SameSite=Lax`, 7 days). Logout is **stateless** (a copied cookie stays valid until expiry; rotate `SESSION_SECRET` to revoke everyone). The allowlist is by login, not numeric id (a renamed/re-registered login could be taken over). `ADMIN_AUTH_MODE=preview` (only with `DATA_ENV=preview`) trusts the Basic Auth in front of previews and records the actor as `preview:<user>`.
 - Every `POST /api/awesome/*` checks `Origin` against the site origin (server config, never the Host header; `ADMIN_SITE_ORIGIN` overrides it on previews only).
-- Every `/awesome/*`, `/api/awesome/*`, `/submit/status/*`, `/graduate/status/*` response is `Cache-Control: private, no-store` and noindex (`src/middleware.ts` -> `handleAdminRequest` in `src/lib/admin/guard.ts`).
+- Every `/awesome/*`, `/api/awesome/*`, `/graduate/status/*` response is `Cache-Control: private, no-store` and noindex (`src/middleware.ts` -> `handleAdminRequest` in `src/lib/admin/guard.ts`).
 
 #### Invariants (do not break)
 

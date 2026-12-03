@@ -11,9 +11,14 @@ const base = preview ? siteConfig.previewBase : siteConfig.productionBase;
 
 // Astro does not prepend `base` to redirect destinations, so do it here (no-op in production).
 const withBase = (path) => (base ? `${base.replace(/\/$/, "")}${path}` : path);
-const redirects = Object.fromEntries(
-  Object.entries(legacyCategoryRedirects).map(([from, to]) => [from, withBase(to)])
-);
+const redirects = {
+  ...Object.fromEntries(
+    Object.entries(legacyCategoryRedirects).map(([from, to]) => [from, withBase(to)])
+  ),
+  // The submission form moved behind the admin login.
+  "/submit": withBase("/awesome/submit/"),
+  "/submit/status/[token]": withBase("/awesome/submit/status/[token]"),
+};
 
 // SSR: pages read clouds/profiles/watchlist from Turso at request time (src/lib/data/).
 // `mode: "middleware"` exports a handler that the production server wraps.

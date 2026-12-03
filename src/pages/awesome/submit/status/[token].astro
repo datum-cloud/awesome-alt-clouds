@@ -1,13 +1,13 @@
 ---
 export const prerender = false;
 
-import Base from "../../../layouts/Base.astro";
-import { asset } from "../../../lib/assets";
-import { safeHttpUrl } from "../../../lib/data/profiles";
-import { REPORT_CLASS, renderReportHtml } from "../../../lib/report-html";
-import { parseCriteria } from "../../../lib/intake/criteria";
-import { getBatchByToken } from "../../../lib/intake/repo";
-import { absoluteUrl } from "../../../lib/site-urls";
+import Base from "../../../../layouts/Base.astro";
+import { asset } from "../../../../lib/assets";
+import { safeHttpUrl } from "../../../../lib/data/profiles";
+import { REPORT_CLASS, renderReportHtml } from "../../../../lib/report-html";
+import { parseCriteria } from "../../../../lib/intake/criteria";
+import { getBatchByToken } from "../../../../lib/intake/repo";
+import { absoluteUrl } from "../../../../lib/site-urls";
 
 const NO_STORE = "private, no-store";
 Astro.response.headers.set("Cache-Control", NO_STORE);
@@ -44,14 +44,14 @@ const rows = (found?.submissions ?? []).map((s) => ({
   reportHtml: s.report_md ? renderReportHtml(String(s.report_md)) : null,
 }));
 const pending = rows.some((r) => r.status === "queued" || r.status === "evaluating");
-const canonical = `${absoluteUrl("submit")}/`;
+const canonical = `${absoluteUrl("awesome/submit")}/`;
 ---
 
 <Base
   title="Submission status"
   description="Evaluation status of your submission."
   canonical={canonical}
-  nav="contribute"
+
   noindex
   showCompareTray={false}
 >
@@ -65,7 +65,7 @@ const canonical = `${absoluteUrl("submit")}/`;
             <p class="text-warm-stone leading-relaxed mb-6">
               This status link is unknown or has expired. Check that you copied the whole link.
             </p>
-            <a href={asset("submit/")} class="underline font-medium">Submit a cloud</a>
+            <a href={asset("awesome/submit/")} class="underline font-medium">Submit a cloud</a>
           </>
         ) : (
           <>

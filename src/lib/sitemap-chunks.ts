@@ -17,7 +17,7 @@ export const SITEMAP_CHUNK_NAMES = ["blog", "clouds", "categories", "pages"] as 
 export type SitemapChunkName = (typeof SITEMAP_CHUNK_NAMES)[number];
 
 /** Static pages that have no chunk of their own (the "pages" chunk). */
-const STATIC_PAGES = ["list", "definitions", "submit", "watchlist", "compare", "extension"];
+const STATIC_PAGES = ["list", "definitions", "watchlist", "compare", "extension"];
 
 export interface SitemapSource {
   /** Slugs of categories that have at least one cloud. */

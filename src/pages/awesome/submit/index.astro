@@ -1,16 +1,16 @@
 ---
 export const prerender = false;
 
-import AltchaWidget from "../../components/AltchaWidget.astro";
-import Base from "../../layouts/Base.astro";
-import { asset } from "../../lib/assets";
-import { submitDescription, submitTitle } from "../../lib/site-meta";
-import { absoluteUrl } from "../../lib/site-urls";
+import AltchaWidget from "../../../components/AltchaWidget.astro";
+import Base from "../../../layouts/Base.astro";
+import { asset } from "../../../lib/assets";
+import { submitDescription, submitTitle } from "../../../lib/site-meta";
+import { absoluteUrl } from "../../../lib/site-urls";
 
 const homeUrl = asset("");
-const submitCanonical = `${absoluteUrl("submit")}/`;
+const submitCanonical = `${absoluteUrl("awesome/submit")}/`;
 const apiUrl = asset("api/submissions");
-const statusBase = asset("submit/status/");
+const statusBase = asset("awesome/submit/status/");
 const listBase = asset("");
 ---
 
@@ -18,7 +18,7 @@ const listBase = asset("");
   title={submitTitle}
   description={submitDescription}
   canonical={submitCanonical}
-  nav="contribute"
+ 
 >
   <div class="legacy-page flex items-center justify-center bg-paper text-midnight">
     <div
@@ -162,7 +162,7 @@ const listBase = asset("");
   </div>
 
   <script>
-    import { altchaPayload, resetAltcha } from "../../scripts/altcha-form";
+    import { altchaPayload, resetAltcha } from "../../../scripts/altcha-form";
 
     // "Back" returns to wherever the visitor came from on this site (the list,
     // a detail page, ...). Direct visits / external referrers keep the href

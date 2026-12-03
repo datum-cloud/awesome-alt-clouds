@@ -20,7 +20,7 @@ Badge: 🔵 = Emerging & Unverified (shown next to the score; a criterion still 
 
 const PIPELINE_BLOCK = `## Submission & Evaluation Pipeline
 
-- Submission form at https://www.alt-cloud.org/submit/ queues each URL (up to 10 per submission) and returns a private status-page link
+- Maintainers queue candidate URLs (up to 10 at a time) from a submission form in the admin console
 - Evaluation runs automatically in GitHub Actions: Python scripts with web scraping (Jina Reader + requests) and Claude AI for metadata generation
 - A maintainer reviews every result in an admin console and approves it (optionally overriding the score), rejects it with a reason, or adds it to the watchlist
 - Approved services are written to the database and appear on the site within a minute
@@ -29,8 +29,7 @@ const PIPELINE_BLOCK = `## Submission & Evaluation Pipeline
 const CONTACT_BLOCK = `## Contact
 
 - Website: https://www.alt-cloud.org
-- GitHub Issues: https://github.com/datum-cloud/awesome-alt-clouds/issues
-- Submit a service: https://www.alt-cloud.org/submit/`;
+- GitHub Issues: https://github.com/datum-cloud/awesome-alt-clouds/issues`;
 
 type CloudLike = Pick<Cloud, "name" | "categories" | "score">;
 
@@ -72,7 +71,6 @@ export function renderLlmsTxt(clouds: readonly CloudLike[]): string {
     "## Directory",
     "",
     `- [Full Cloud Directory](https://www.alt-cloud.org/): Interactive directory of ${total}+ alternative cloud providers across ${numCats} categories. Filter by category, search by name, sort by score or recently added.`,
-    "- [Submit a Cloud Service](https://www.alt-cloud.org/submit/): Form to submit a new cloud service for automated evaluation and inclusion in the directory.",
     "",
     "## Data",
     "",
@@ -94,7 +92,6 @@ export function renderLlmsTxt(clouds: readonly CloudLike[]): string {
     "",
     "- Website: https://www.alt-cloud.org",
     "- GitHub: https://github.com/datum-cloud/awesome-alt-clouds",
-    "- Submit: https://www.alt-cloud.org/submit/",
   ];
   return lines.join("\n") + "\n";
 }
@@ -116,7 +113,6 @@ export function renderLlmsFullTxt(
     "## About This Directory",
     "",
     "- [Directory Homepage](https://www.alt-cloud.org/): Interactive searchable directory. Filter by category, search by name or description, sort alphabetically, by score, or by recently added date. All data loaded from /clouds.json.",
-    "- [Submit a Service](https://www.alt-cloud.org/submit/): Web form that queues a service for automated AI evaluation (pricing page detection, signup detection, status page detection) and maintainer review; a status page tracks the result.",
     "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Contains README.md (the awesome list, rendered from the Turso database that is the source of truth), evaluation scripts in /scripts, and GitHub Actions workflows in .github/workflows.",
     `- [Machine-Readable Data](https://www.alt-cloud.org/clouds.json): JSON array of all ${total}+ entries with fields: name, url, description, score (2 or 3), categories (array), dateAdded (ISO date the entry was listed).`,
     "",
@@ -155,7 +151,6 @@ export function renderLlmsFullTxt(
     "- Source: https://github.com/datum-cloud/awesome-alt-clouds",
     "- License: CC BY 4.0",
     "- Maintained by: Datum Cloud (https://github.com/datum-cloud)",
-    "- Accepts community submissions via https://www.alt-cloud.org/submit/",
     "",
     CONTACT_BLOCK
   );

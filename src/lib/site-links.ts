@@ -1,12 +1,11 @@
 /** Shared navigation + outbound links for the site chrome (header, footer, promos). */
 import { asset } from "./assets";
 
-export type NavKey = "list" | "definitions" | "contribute" | "blog";
+export type NavKey = "list" | "definitions" | "blog";
 
 export const NAV_ITEMS: { key: NavKey; label: string; href: string }[] = [
   { key: "list", label: "The List", href: asset("list/") },
   { key: "definitions", label: "Definitions", href: asset("definitions/") },
-  { key: "contribute", label: "Contribute", href: asset("submit/") },
   { key: "blog", label: "Blog", href: asset("blog/") },
 ];
 
