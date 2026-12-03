@@ -1,7 +1,8 @@
 /**
- * The Evaluate action (INTAKE_RUNNER=server): a maintainer click runs the evaluation inside the
- * request. Datum freezes idle instances, so nothing runs in the background: the request is the
- * only time the work gets CPU.
+ * The Evaluate action (INTAKE_RUNNER=server): a maintainer click, or the in-process scheduler
+ * (src/lib/intake/scheduler.ts, `evaluateDue`), runs the evaluation. Datum may freeze an idle
+ * instance, so every evaluation carries its own deadline and a cut-off attempt is recovered once
+ * stale.
  *
  * - Our own deadline (default 50 s, `INTAKE_EVALUATE_DEADLINE_SECONDS`) sits below the proxy's
  *   request timeout, so a slow evaluation ends as a visible `failed` row the maintainer can click
@@ -274,7 +275,46 @@ export async function evaluateAllQueued(
     sql: `SELECT id FROM ${table} WHERE status = 'queued' ORDER BY id ASC LIMIT ?`,
     args: [limit],
   });
-  const ids = rows.map((r) => Number(r.id));
+  return evaluateIds(table, rows.map((r) => Number(r.id)), actor);
+}
+
+/**
+ * The background scheduler's pick (src/lib/intake/scheduler.ts): the oldest queued rows plus
+ * `evaluating` rows whose attempt died (older than EVALUATING_STALE_MINUTES, e.g. the instance
+ * was frozen or restarted mid-evaluation). A live attempt is never touched.
+ */
+export async function evaluateDue(
+  table: Table,
+  actor: string,
+  opts: { limit?: number; now?: () => number } = {}
+): Promise<Result> {
+  if (intakeRunnerMode() !== "server") {
+    return conflict("Evaluation runs in GitHub Actions here (INTAKE_RUNNER=actions)");
+  }
+  const limit = opts.limit ?? DEFAULT_BATCH_LIMIT;
+  const nowMs = (opts.now ?? Date.now)();
+  const db = await getDb();
+  const { rows } = await db.execute(
+    `SELECT id, status, status_changed_at FROM ${table} WHERE status IN ('queued', 'evaluating') ORDER BY id ASC`
+  );
+  const ids = rows
+    .filter(
+      (r) =>
+        r.status === "queued" ||
+        isStale(
+          {
+            status: String(r.status),
+            statusChangedAt: r.status_changed_at == null ? null : String(r.status_changed_at),
+          },
+          nowMs
+        )
+    )
+    .slice(0, limit)
+    .map((r) => Number(r.id));
+  return evaluateIds(table, ids, actor);
+}
+
+async function evaluateIds(table: Table, ids: number[], actor: string): Promise<Result> {
   const results = await Promise.all(
     ids.map(async (id) => {
       const r = await evaluateNow(table, id, actor);

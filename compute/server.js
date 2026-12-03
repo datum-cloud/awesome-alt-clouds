@@ -70,6 +70,11 @@ const ENTRY = existsSync(BUNDLE) ? BUNDLE : join(APP_DIR, "dist", "server", "ent
 const GUARD_BUNDLE = join(APP_DIR, "dist", "server", "db-guard.mjs");
 const GUARD = existsSync(GUARD_BUNDLE) ? GUARD_BUNDLE : join(APP_DIR, "src", "lib", "db-guard.ts");
 const PREVIEW = isPreviewEnv(process.env);
+// The intake scheduler bundled by compute/bundle.js, or its TypeScript source in the repo.
+const SCHEDULER_BUNDLE = join(APP_DIR, "dist", "server", "intake-scheduler.mjs");
+const SCHEDULER = existsSync(SCHEDULER_BUNDLE)
+  ? SCHEDULER_BUNDLE
+  : join(APP_DIR, "src", "lib", "intake", "scheduler.ts");
 
 /** Stop caching compressed static bodies past this many bytes (the rootfs is in memory). */
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
@@ -235,4 +240,17 @@ server.on("clientError", (_err, socket) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Started server: http://${HOST.includes(":") ? `[${HOST}]` : HOST}:${PORT}`);
+  startScheduler();
 });
+
+// The intake scheduler (src/lib/intake/scheduler.ts): with INTAKE_RUNNER=server it evaluates
+// queued rows every INTAKE_SCHEDULER_SECONDS; otherwise it does nothing. A failure to load it
+// is logged and never stops the site.
+async function startScheduler() {
+  try {
+    const mod = await import(pathToFileURL(SCHEDULER).href);
+    mod.startIntakeScheduler();
+  } catch (err) {
+    console.error("[scheduler] could not start:", err instanceof Error ? err.message : err);
+  }
+}
