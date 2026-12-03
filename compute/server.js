@@ -188,6 +188,7 @@ function sendPlain(res, status, text, extra = {}, target = "/") {
 }
 
 async function onRequest(req, res) {
+  scheduler?.onRequest();
   const pathname = requestPathname(req.url);
   if (pathname === null) {
     sendPlain(res, 400, "Bad Request", {}, req.url);
@@ -246,10 +247,13 @@ server.listen(PORT, HOST, () => {
 // The intake scheduler (src/lib/intake/scheduler.ts): with INTAKE_RUNNER=server it evaluates
 // queued rows every INTAKE_SCHEDULER_SECONDS; otherwise it does nothing. A failure to load it
 // is logged and never stops the site.
+// Every request also gives it a chance to tick (scheduler?.onRequest()): Datum parks an idle
+// unikernel and its timers stall while parked, so requests are what keeps it on schedule.
+let scheduler = null;
 async function startScheduler() {
   try {
     const mod = await import(pathToFileURL(SCHEDULER).href);
-    mod.startIntakeScheduler();
+    scheduler = mod.startIntakeScheduler();
   } catch (err) {
     console.error("[scheduler] could not start:", err instanceof Error ? err.message : err);
   }

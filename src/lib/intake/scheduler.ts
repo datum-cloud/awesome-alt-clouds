@@ -64,28 +64,46 @@ export interface SchedulerOptions {
   env?: NodeJS.ProcessEnv;
   log?: (msg: string) => void;
   error?: (msg: string) => void;
+  /** Wall clock (tests). */
+  now?: () => number;
 }
 
-/** Start the timer; returns a stop function, or null when the scheduler is off. */
-export function startIntakeScheduler(opts: SchedulerOptions = {}): (() => void) | null {
+export interface SchedulerHandle {
+  /**
+   * Called by compute/server.js on every request: ticks now when the last tick started more than
+   * one period ago by the wall clock. Needed because Datum parks an idle unikernel in a snapshot
+   * and the timers' monotonic clock does not advance while it is parked, so the interval alone
+   * can stall for hours; the wall clock is right again as soon as the instance is restored.
+   */
+  onRequest(): void;
+  stop(): void;
+}
+
+/** Start the scheduler; returns its handle, or null when the scheduler is off. */
+export function startIntakeScheduler(opts: SchedulerOptions = {}): SchedulerHandle | null {
   const intervalMs = schedulerIntervalMs(opts.env ?? process.env);
   if (intervalMs === null) return null;
   const log = opts.log ?? ((m: string) => console.log(m));
   const error = opts.error ?? ((m: string) => console.error(m));
+  const now = opts.now ?? Date.now;
 
   let running = false;
+  let lastStarted: number | null = null;
   const tick = async () => {
     if (running) {
-      log(`[scheduler] tick ${new Date().toISOString()} skipped (previous tick still running)`);
+      log(
+        `[scheduler] tick ${new Date(now()).toISOString()} skipped (previous tick still running)`
+      );
       return;
     }
     running = true;
-    const started = Date.now();
+    const started = now();
+    lastStarted = started;
     try {
       const s = await runIntakeTick();
       log(
         `[scheduler] tick ${new Date(started).toISOString()} submissions=${s.submissions}` +
-          ` graduations=${s.graduation_requests} ${Date.now() - started}ms`
+          ` graduations=${s.graduation_requests} ${now() - started}ms`
       );
     } catch (e) {
       error(`[scheduler] tick failed: ${e instanceof Error ? e.message : "unknown"}`);
@@ -100,8 +118,15 @@ export function startIntakeScheduler(opts: SchedulerOptions = {}): (() => void) 
     interval = setInterval(() => void tick(), intervalMs);
   }, START_DELAY_MS);
   log(`[scheduler] started: every ${intervalMs / 1000} s`);
-  return () => {
-    clearTimeout(first);
-    if (interval) clearInterval(interval);
+  return {
+    onRequest() {
+      if (running) return;
+      if (lastStarted !== null && now() - lastStarted < intervalMs) return;
+      void tick();
+    },
+    stop() {
+      clearTimeout(first);
+      if (interval) clearInterval(interval);
+    },
   };
 }

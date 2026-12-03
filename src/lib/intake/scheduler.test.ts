@@ -84,7 +84,7 @@ describe("startIntakeScheduler", () => {
       log,
       error: () => undefined,
     });
-    expect(stop).toBeTypeOf("function");
+    expect(stop).not.toBeNull();
     await vi.advanceTimersByTimeAsync(15_000);
     expect(evaluateDueMock).toHaveBeenCalledTimes(2); // one tick = both tables
     await vi.advanceTimersByTimeAsync(60_000);
@@ -92,7 +92,7 @@ describe("startIntakeScheduler", () => {
     expect(log.mock.calls.filter((c) => String(c[0]).startsWith("[scheduler] tick"))).toHaveLength(
       2
     );
-    stop!();
+    stop!.stop();
     await vi.advanceTimersByTimeAsync(300_000);
     expect(evaluateDueMock).toHaveBeenCalledTimes(4);
   });
@@ -112,7 +112,7 @@ describe("startIntakeScheduler", () => {
     finish();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(evaluateDueMock.mock.calls.length).toBeGreaterThan(2);
-    stop!();
+    stop!.stop();
   });
 
   it("a throwing tick is logged and the scheduler keeps going", async () => {
@@ -127,7 +127,54 @@ describe("startIntakeScheduler", () => {
     expect(error).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(evaluateDueMock).toHaveBeenCalled();
-    stop!();
+    stop!.stop();
+  });
+});
+
+describe("request-driven ticks (timers stall while Datum parks the instance)", () => {
+  const silent = { log: () => undefined, error: () => undefined };
+
+  it("a request ticks when the last tick is older than the period by the wall clock", async () => {
+    let wall = Date.parse("2026-12-03T00:00:00Z");
+    const s = startIntakeScheduler({
+      env: { INTAKE_RUNNER: "server", INTAKE_SCHEDULER_SECONDS: "120" },
+      now: () => wall,
+      ...silent,
+    })!;
+    s.onRequest(); // never ticked yet: due
+    await vi.advanceTimersByTimeAsync(0);
+    expect(evaluateDueMock).toHaveBeenCalledTimes(2);
+
+    wall += 60_000;
+    s.onRequest(); // too soon
+    await vi.advanceTimersByTimeAsync(0);
+    expect(evaluateDueMock).toHaveBeenCalledTimes(2);
+
+    wall += 61_000; // the instance was parked: timers did not fire, the wall clock moved on
+    s.onRequest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(evaluateDueMock).toHaveBeenCalledTimes(4);
+    s.stop();
+  });
+
+  it("onRequest never starts a second tick while one runs", async () => {
+    let wall = 0;
+    const pending: Array<() => void> = [];
+    evaluateDueMock.mockImplementation(
+      () => new Promise<Result>((resolve) => pending.push(() => resolve(ok([]))))
+    );
+    const s = startIntakeScheduler({
+      env: { INTAKE_RUNNER: "server" },
+      now: () => wall,
+      ...silent,
+    })!;
+    s.onRequest();
+    wall += 10 * 60_000;
+    s.onRequest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(evaluateDueMock).toHaveBeenCalledTimes(2);
+    pending.splice(0).forEach((f) => f());
+    s.stop();
   });
 });
 
@@ -139,6 +186,7 @@ describe("wiring", () => {
     const server = readFileSync("compute/server.js", "utf8");
     expect(server).toContain("intake-scheduler.mjs");
     expect(server).toMatch(/startIntakeScheduler\(/);
+    expect(server).toMatch(/scheduler\?\.onRequest\(\)/);
   });
 
   it("the image ships the scheduler bundle (Dockerfile.datum copies it, .dockerignore lets it in)", () => {
