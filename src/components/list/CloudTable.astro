@@ -40,7 +40,8 @@ const { sortable = false } = Astro.props;
 <style>
   /*
    * Figma 1:1304 ("Datum App UI/Tables"): 35px header, 64px rows, 1px midnight rules,
-   * 16px horizontal cell padding (Provider has none on the left), 12/16 text,
+   * 16px horizontal cell padding (Provider has none on the left), 14/20 text
+   * (bumped from Figma's 12/16 for legibility),
    * single-line cells that truncate with an ellipsis.
    * Columns size to their content (Provider and Tags are capped in CloudRow) and
    * "What it does" takes the rest, so nothing is clipped on narrower windows. When
@@ -56,12 +57,12 @@ const { sortable = false } = Astro.props;
     width: 100%;
     table-layout: auto;
     border-collapse: collapse;
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 14px;
+    line-height: 20px;
   }
   .cloud-table thead th {
     height: 35px;
-    padding: 0 16px 19px;
+    padding: 0 16px 15px;
     vertical-align: top;
     text-align: left;
     font-weight: 400;
