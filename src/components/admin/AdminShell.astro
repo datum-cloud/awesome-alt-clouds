@@ -4,7 +4,7 @@ import { asset } from "../../lib/assets";
 
 interface Props {
   title: string;
-  active?: "queue" | "submissions" | "graduations" | "watchlist" | "profiles" | "audit";
+  active?: "queue" | "submissions" | "graduations" | "watchlist" | "profiles" | "audit" | "submit";
 }
 const { title, active } = Astro.props;
 const admin = (Astro.locals as { admin?: { login: string } }).admin;
@@ -15,6 +15,7 @@ const links = [
   ["watchlist", "Watchlist", "awesome/watchlist/"],
   ["profiles", "Profiles", "awesome/profiles/"],
   ["audit", "Audit log", "awesome/audit/"],
+  ["submit", "Submit", "awesome/submit/"],
 ] as const;
 ---
 

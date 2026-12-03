@@ -37,7 +37,6 @@ describe("buildSitemapChunks", () => {
       "https://www.alt-cloud.org/",
       "https://www.alt-cloud.org/list/",
       "https://www.alt-cloud.org/definitions/",
-      "https://www.alt-cloud.org/submit/",
       "https://www.alt-cloud.org/watchlist/",
       "https://www.alt-cloud.org/compare/",
       "https://www.alt-cloud.org/extension/",

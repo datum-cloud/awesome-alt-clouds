@@ -551,7 +551,7 @@ def import_submissions(db: Db, repo: str, token: str) -> int:
 # Open issues -> submission batches (phase-2 cutover, `--open-issues-only`)
 # ---------------------------------------------------------------------------
 
-STATUS_URL = "https://www.alt-cloud.org/submit/status/{token}"
+STATUS_URL = "https://www.alt-cloud.org/awesome/submit/status/{token}"
 MIGRATED_LABEL = "migrated-to-db"
 MAX_URLS_PER_ISSUE = 5
 

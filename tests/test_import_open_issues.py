@@ -236,7 +236,7 @@ def test_notify_comments_labels_and_closes_once():
     assert done == 1
     methods = [(m, u.rsplit("/issues", 1)[1]) for m, u, _ in http.calls]
     assert methods == [("post", "/7/comments"), ("post", "/7/labels"), ("patch", "/7")]
-    assert "https://www.alt-cloud.org/submit/status/TOK7" in http.calls[0][2]["body"]
+    assert "https://www.alt-cloud.org/awesome/submit/status/TOK7" in http.calls[0][2]["body"]
     assert http.calls[1][2] == {"labels": ["migrated-to-db"]}
     assert http.calls[2][2]["state"] == "closed"
 

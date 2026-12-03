@@ -71,8 +71,8 @@ COMMENT_NO_NAME = (
 )
 COMMENT_NO_MATCH = (
     "We could not find a listing with that exact name. Graduation requests re-check a service "
-    "that is already listed as Emerging & Unverified; to add a new service, use "
-    "https://www.alt-cloud.org/submit/. Closing this issue."
+    "that is already listed as Emerging & Unverified; to suggest a new service, open an "
+    "issue on https://github.com/datum-cloud/awesome-alt-clouds. Closing this issue."
 )
 COMMENT_NOT_UNVERIFIED = (
     "That listing is not flagged Emerging & Unverified, so there is nothing to graduate. "

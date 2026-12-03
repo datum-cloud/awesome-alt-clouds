@@ -96,7 +96,7 @@ describe("GET /api/altcha", () => {
 
 describe("the public forms use ALTCHA, never a third-party check", () => {
   it.each([
-    "src/pages/submit/index.astro",
+    "src/pages/awesome/submit/index.astro",
     "src/pages/graduate/[slug].astro",
     "src/components/WatchlistEvidenceForm.astro",
   ])("%s renders the widget and sends its payload", (f) => {

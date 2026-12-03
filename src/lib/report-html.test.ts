@@ -45,7 +45,7 @@ describe("renderReportHtml (the evaluation report in the admin console)", () => 
     for (const f of [
       "src/pages/awesome/submissions/[id].astro",
       "src/pages/awesome/graduations/[id].astro",
-      "src/pages/submit/status/[token].astro",
+      "src/pages/awesome/submit/status/[token].astro",
       "src/pages/graduate/status/[token].astro",
     ]) {
       const src = readFileSync(f, "utf8");

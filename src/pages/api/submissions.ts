@@ -26,7 +26,7 @@ function json(status: number, body: unknown): Response {
   });
 }
 const bad = (error: string, field?: string) => json(400, field ? { error, field } : { error });
-const statusUrl = (token: string) => absoluteUrl(`submit/status/${token}`);
+const statusUrl = (token: string) => absoluteUrl(`awesome/submit/status/${token}`);
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   let body: Record<string, unknown>;

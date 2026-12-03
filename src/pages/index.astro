@@ -10,7 +10,7 @@ import { CATEGORY_BLURBS } from "../lib/categories";
 import { categoryToSlug, cloudLink, countByCategory, logoUrl, newestClouds } from "../lib/clouds";
 import { getClouds } from "../lib/data/clouds";
 import { getFeaturedSlugs } from "../lib/profile";
-import { CLOUDS_JSON, LLMS_TXT, REPO_URL } from "../lib/site-links";
+import { CLOUDS_JSON, LLMS_TXT, REPO_ISSUES_URL, REPO_URL } from "../lib/site-links";
 import { CATEGORIES } from "../lib/taxonomy";
 
 const clouds = await getClouds();
@@ -259,9 +259,10 @@ const criteria = [
       <div class:list={[rowTitle, "flex flex-col gap-4"]}>
         <h2 id="open-title" class="display-40">Open by design</h2>
         <p>
-          This directory is open sourced so that anyone can submit a provider in the public GitHub
-          repo. Each submission is checked against the public criteria and approved by a maintainer,
-          with the README as the single source of truth.
+          The directory is open source: the list, the criteria and the code are public on GitHub.
+          Maintainers add providers, and each one is checked against the public criteria before it
+          is listed. Know one we're missing?
+          <a class="underline" href={REPO_ISSUES_URL}>Open an issue on GitHub</a>.
         </p>
         <p class="text-sm">
           <strong class="font-semibold">Disclosure:</strong> this directory is maintained by Datum, and
@@ -269,12 +270,6 @@ const criteria = [
         </p>
       </div>
       <div class="flex flex-col gap-7">
-        <div class="flex flex-col gap-3">
-          <p>Don't see your favorite provider?</p>
-          <a class="btn btn--dark btn--lg self-start" href={asset("submit/")}>
-            <span class="btn__label">Submit them here</span><span aria-hidden="true">→</span>
-          </a>
-        </div>
         <ul class="flex flex-col gap-4">
           <li><a class="arrow-link" href={REPO_URL}>Source on GitHub →</a></li>
           <li><a class="arrow-link" href={CLOUDS_JSON}>clouds.json →</a></li>
