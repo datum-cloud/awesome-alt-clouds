@@ -209,6 +209,7 @@ The provider owns a compute- or storage-heavy workload end to end. No provisioni
 * 🟢 [Bolt](https://bolt.new/) - A browser-based AI development environment that lets you generate, edit, and deploy full-stack applications instantly using natural language prompts. <!-- tags: app-generation -->
 * 🟢 [Browserbase](https://www.browserbase.com/) - A platform for running headless browsers for interact with websites via automation. <!-- tags: agent-browser -->
 * 🟢 [browserless](https://www.browserless.io/) - Headless browser automation platform providing managed Chrome, Firefox, and WebKit browsers for scraping, testing, and automation with bot detection bypass and CAPTCHA solving. <!-- tags: agent-browser -->
+* 🟢 [Buddy.Works](https://buddy.works/) - Provides an agentic cloud that runs CI/CD pipelines, isolated sandboxes and AI coding agents, billed per CPU-minute and GB-minute. <!-- tags: ci-builds, agent-sandbox -->
 * 🟢 [CedarDB](https://cedardb.com/) - Modern columnar database for real-time analytics. <!-- tags: realtime-rtc -->
 * 🟢🔵 [Chroma](https://www.trychroma.com/) - Open-source vector database, managed cloud service details need verification. <!-- tags: vector, open-source -->
 * 🟢 [Chronosphere](https://chronosphere.io/) - Delivers a scalable observability platform designed for cloud-native environments, helping teams control costs and improve reliability. <!-- tags: observability -->
