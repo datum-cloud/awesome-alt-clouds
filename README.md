@@ -52,6 +52,7 @@ Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resour
 * 🟢 [Axiom](https://axiom.co/) - Cloud service provider.
 * 🟢 [Banana.dev](https://www.banana.dev/) - Serverless GPU platform for ML model inference with pay-per-millisecond pricing. <!-- tags: gpu -->
 * 🟢 [Beam](https://www.beam.cloud) - Cloud infrastructure specifically built for high-performance applications and developer happiness.
+* 🟡 [Bigdomainhost](https://bigdomainhost.in/vps-hosting.html) - Provides KVM virtual private servers and dedicated server instances in Mumbai and Delhi with full root access, NVMe storage, and reserved RAM starting from ₹674/month. <!-- tags: owns-hardware, region:in -->
 * 🟡 [Blackfuel](https://www.blackfuel.ai/) - Provides dedicated AI infrastructure and AI-native inference optimization across hardware architectures, delivering efficient token generation per megawatt. <!-- tags: gpu -->
 * 🟡 [boxd](https://boxd.sh/) - Provides persistent, composable Linux virtual machines with forking, snapshots, and checkpoints that preserve running processes, files, and state across sessions.
 * 🟡 [Browser-Use](https://browser-use.com/) - Cloud service provider.
