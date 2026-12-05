@@ -1,0 +1,53 @@
+---
+status: reviewed
+tagline: "The millisecond cloud platform for AI agents: any Dockerfile as a hardware-isolated microVM with <10ms cold starts"
+pricingModel: "usage-based"
+openSource: true
+regions:
+  - "Frankfurt"
+  - "Dallas"
+  - "San Francisco"
+  - "Washington, D.C."
+  - "Singapore"
+services:
+  - "Hardware-isolated microVMs"
+  - "AI agent sandboxes"
+  - "Headless browsers and remote desktops"
+  - "CI and build runners"
+  - "Functions and databases"
+  - "Stateful scale-to-zero, snapshots and forking"
+  - "BYOC, on-premises and dedicated hosts"
+socials:
+  website: "https://unikraft.com/"
+  github: "https://github.com/unikraft"
+---
+
+## What makes Unikraft different
+
+Unikraft Cloud runs any Dockerfile as a Linux microVM with hardware isolation. Instances cold-start in under 10ms, scale to zero without losing state, and can be snapshotted, forked and started from templates. A single server runs 100K+ microVMs, so per-instance overhead stays low even for workloads that spin up thousands of short-lived environments.
+
+That combination is built for AI agents: each agent, browser session or build gets its own isolated VM that starts as fast as a process and costs nothing while idle.
+
+## Pricing model
+
+Unikraft Cloud uses a **usage-based pricing model**: you pay for the compute your instances actually consume, and scaled-to-zero instances don't run up compute costs.
+
+## When it fits
+
+- **AI agent sandboxes** that need strong isolation and millisecond startup for every task or session
+- **Headless browsers and remote desktops** run per user or per agent
+- **CI and build workloads** with bursty, parallel jobs
+- **Functions and databases** that sit idle most of the time but must respond instantly
+- **Enterprise deployments** that need BYOC, on-premises or dedicated hosts
+
+## When it doesn't
+
+Teams looking for a broad catalog of fully managed services (message queues, analytics, managed backups) bundled into one console will find a narrower, compute-focused platform.
+
+## Inclusion criteria
+
+Unikraft meets all three inclusion criteria for alt-cloud.org:
+
+1. **Transparent pricing**: plans and usage-based rates published on the [pricing page](https://unikraft.com/pricing)
+2. **Self-service signup**: sign up and deploy without talking to sales
+3. **Public SLA or status page**: [real-time status](https://status.unikraft.com) for the hosted regions

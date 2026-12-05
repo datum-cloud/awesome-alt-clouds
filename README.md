@@ -277,7 +277,6 @@ The provider owns a compute- or storage-heavy workload end to end. No provisioni
 * 🟢 [Kentik](https://www.kentik.com/) - Provides network observability solutions for performance monitoring and security. <!-- tags: observability -->
 * 🟢 [Kestra](https://kestra.io/) - Open-source orchestration platform for event-driven workflows. <!-- tags: durable-workflow, open-source -->
 * 🟢 [Koyeb](https://www.koyeb.com/) - Offers a serverless platform to deploy applications globally. <!-- tags: app-hosting, serverless-functions -->
-* 🟢 [KraftCloud](https://kraft.cloud/) - A next-generation cloud platform powered by unikernels, offering millisecond-scale operations and high-density deployments for efficient computing. <!-- tags: wasm-unikernel -->
 * 🟢 [Laminar](https://laminar.sh/) - Observability and analytics platform for LLM applications. <!-- tags: observability, llm-inference -->
 * 🟢 [LaserData](https://laserdata.com/) - Provides a hyper-efficient data streaming platform built in Rust with sub-millisecond latency, designed for real-time and agentic AI systems. <!-- tags: streaming-etl, realtime-rtc, agent-native -->
 * 🟢 [LeptonAI](https://lepton.ai/) - Provides infrastructure and tools to build and deploy AI models at scale. <!-- tags: llm-inference -->
@@ -379,7 +378,7 @@ The provider owns a compute- or storage-heavy workload end to end. No provisioni
 * 🟢 [Together.ai](https://www.together.ai/) - Open-source foundation model infrastructure with collaborative fine-tuning. <!-- tags: llm-inference, training-finetuning, open-source -->
 * 🟡 [Turso](https://turso.tech/) - Distributed SQLite database with global edge replication. <!-- tags: postgres-sql -->
 * 🟢 [Typesense](https://typesense.org/) - Open-source typo-tolerant search engine with <50ms speed. Self-hosted or cloud options available. <!-- tags: open-source -->
-* 🟢 [Unikraft](https://unikraft.com/) - Provides unikernel-based cloud infrastructure platform enabling <10ms cold starts, VM-grade isolation, and 100K+ instances per server with custom Linux distributions. <!-- tags: wasm-unikernel -->
+* 🟢 [Unikraft](https://unikraft.com/) - Runs any Dockerfile as a hardware-isolated microVM with <10ms cold starts, stateful scale-to-zero, forking, live migration, shared GPUs, Windows VMs and remote desktops for AI agent sandboxes and CI. <!-- tags: agent-sandbox, agent-browser, agent-memory, ci-builds, serverless-functions, agent-native, open-source, owns-hardware, gpu -->
 * 🟢 [Upstash](https://upstash.com/) - Serverless Redis and Kafka with per-request pricing, global replication, and REST API for edge computing workloads. <!-- tags: key-value-cache, streaming-etl -->
 * 🟢 [Upsun](https://upsun.com/) - An application hosting platform from the team at Platform.sh. <!-- tags: app-hosting -->
 * 🟢🔵 [Uptrace](https://uptrace.dev/) - Distributed tracing and metrics platform built on OpenTelemetry, verification needed. <!-- tags: observability -->
