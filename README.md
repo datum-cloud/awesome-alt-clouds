@@ -516,6 +516,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢 [Lemon Squeezy](https://www.lemonsqueezy.com/) - The all-in-one platform for SaaS that provides payments, tax & subscriptions.
 * 🟢 [Lightrun](https://lightrun.com/) - An AI platform to autonomously detect, debug, and remediate runtime issues.
 * 🟢 [Linear](https://linear.app/) - Purpose-built tool for planning, tracking issues, and managing product roadmaps.
+* 🟢 [LogBrew](https://logbrew.co) - Provides error tracking, log management, performance monitoring, and product analytics with AI-powered debugging, supporting 26 platforms with a generous free tier. <!-- tags: agent-native -->
 * 🟢 [Loops](https://loops.so/) - Provides a unified email platform for product, marketing, and transactional emails with developer-friendly APIs, visual automation builder, and lifecycle campaigns.
 * 🟢 [m3ter](https://www.m3ter.com/) - Usage data infrastructure for pricing and billing.
 * 🟢 [Maxio](https://www.maxio.com/) - Provides billing and financial operations solutions for B2B SaaS companies, helping to streamline revenue management.
