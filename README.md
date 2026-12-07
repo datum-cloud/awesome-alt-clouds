@@ -440,6 +440,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢 [Bolster](https://bolster.ai/) - A platform for preventing and mitigrating phishing and impersonation scams.
 * 🟢 [Boundary](https://www.boundaryproject.io/) - HashiCorp's secure remote access to systems and services.
 * 🟢 [Bubble](https://bubble.io/) - No-code visual programming platform for building web and mobile apps with drag-and-drop interface and usage-based pricing.
+* 🟢 [Buddy Works](https://buddy.works/) - Provides a DevOps and platform engineering suite with CI/CD pipelines, remote deployments, environments, visual testing, tunnels, domain management, and cloud hosting.
 * 🟡 [Causely](https://www.causely.ai/) - Provides causal reasoning intelligence for AI agents to detect, diagnose, and resolve incidents in distributed systems with deterministic accuracy and minimal token usage. <!-- tags: agent-native -->
 * 🟢 [Caveman](https://caveman.so/) - Reduces AI agent token costs through context compression, shorter replies, and adaptive model selection, with cloud analytics and governance tools.
 * 🟢 [Cerbos](https://cerbos.dev/) - Open-source authorization with policy-as-code for access control. <!-- tags: open-source -->
