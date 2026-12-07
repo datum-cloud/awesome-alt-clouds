@@ -503,6 +503,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢 [JetBrains](https://www.jetbrains.com/) - Intelligent development tools and IDEs including IntelliJ IDEA and Kotlin language.
 * 🟡 [Joggr](https://www.joggr.ai/) - Provides an AI-powered knowledge base that automatically generates and maintains documentation by connecting codebases, conversations, and tools for developers and AI agents.
 * 🟢 [JumpCloud](https://jumpcloud.com/) - Offers a cloud directory platform for secure identity, access, and device management across various operating systems.
+* 🟢 [Keenable](https://keenable.ai/) - Provides a web search API optimized for AI agents and labs, offering real-time search results, page fetching, and SQL-like querying across web content with historical snapshots. <!-- tags: agent-native -->
 * 🟢 [Keet](https://www.trykeet.com/) - Provides authentication solutions for AI agents, enabling them to perform actions on behalf of users across various platforms. <!-- tags: agent-native -->
 * 🟡 [Keycard](https://www.keycard.ai/) - Provides identity-based access control and governance for autonomous AI agents, offering policy enforcement, credential management, and audit trails for agent interactions with APIs and data.
 * 🟢 [Keycloak](https://www.keycloak.org/) - An open-source identity and access management solution for modern applications and services. <!-- tags: open-source -->
