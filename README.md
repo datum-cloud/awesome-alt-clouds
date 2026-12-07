@@ -63,6 +63,7 @@ Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resour
 * 🟢 [CloudGPU](https://cloudgpu.app/) - Provides on-demand GPU rental and OpenAI-compatible model APIs billed per-minute, supporting GPUs like RTX 5090 and A100 with a unified prepaid balance. <!-- tags: gpu -->
 * 🟢 [Cognee](https://www.cognee.ai/) - Cloud service provider.
 * 🟢 [Core Transit](https://www.coretransit.net/) - Provides flexible IP routing, static IP addressing, and BGP services to extend deterministic connectivity to hard-to-reach locations for enterprises and MSPs.
+* 🟢 [CoreLatency](https://corelatency.com/) - Provides high-performance cloud VMs on dedicated overclocked cores with DDR5 memory and NVMe storage, billed as flat monthly plans. <!-- tags: owns-hardware -->
 * 🟡 [CoreWeave](https://www.coreweave.com/) - A cloud platform optimized for AI, offering high-performance GPU compute and managed services. <!-- tags: gpu -->
 * 🟢 [Crusoe Energy](https://crusoecloud.com/) - Energy-efficient GPU computing using stranded and renewable energy sources. <!-- tags: gpu -->
 * 🟡 [CtrlDNS](https://www.ctrldns.com/) - Provides DNS management and control services for domain name resolution and network infrastructure management.
@@ -94,6 +95,7 @@ Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resour
 * 🟢 [GMI Cloud](https://www.gmicloud.ai/) - Provides GPU cloud services optimized for AI and deep learning tasks. <!-- tags: gpu -->
 * 🟡 [GPU CLI](https://gpu-cli.sh) - Provides command-line access to remote cloud GPUs with auto-stop functionality, instant connection, and automatic result syncing for ML training and inference workloads. <!-- tags: gpu -->
 * 🟡 [gpu.nz](https://gpu.nz/en) - Provides GPU server rental by the minute with RTX and H100 cards across 70 countries, supporting AI, training, and rendering workloads. <!-- tags: gpu, region:nz -->
+* 🟢 [GPUwerk](https://gpuwerk.com/) - Rents dedicated DGX Spark GPUs by the minute with no subscription, with RTX 5090, H100 and B300 on a waitlist, using both its own and partner-owned hardware. <!-- tags: gpu -->
 * 🟡 [Hetzner](https://www.hetzner.com/) - Provides dedicated servers and cloud services in Europe. <!-- tags: owns-hardware, region:eu -->
 * 🟡 [Highrise](https://www.highrise.ai/) - Provides a unified platform for developing, training, and deploying AI models with access to thousands of NVIDIA GPUs at competitive pricing, backed by Hut 8 infrastructure. <!-- tags: gpu -->
 * 🟢 [Hikube](https://hikube.cloud/) - Provides sovereign Swiss cloud infrastructure with VMs, Kubernetes, GPU, managed databases, S3 storage, and messaging services across 3 Swiss datacenters with zero US jurisdiction. <!-- tags: owns-hardware, gpu, region:ch -->
@@ -127,6 +129,7 @@ Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resour
 * 🟡 [Namespace](https://namespace.so/) - Cloud service provider.
 * 🟢 [Nebius](https://nebius.com/) - Provides AI-centric cloud infrastructure with large-scale GPU clusters and managed services. <!-- tags: gpu -->
 * 🟢 [NeevCloud](https://www.neevcloud.com/) - India-based GPU cloud offering secure, scalable AI compute. <!-- tags: gpu, region:in -->
+* 🟡 [Negarnovin](https://negarnovin.com/) - Provides cloud infrastructure, VPS, web hosting and GPU services from Iran, and offers international dedicated servers through infrastructure partners. Persian-language site only. <!-- tags: gpu, region:ir -->
 * 🟡 [Neoxis](https://neoxis.ai/) - Rents dedicated bare-metal GPU servers with eight NVIDIA RTX PRO 6000 Blackwell GPUs, hosted near Sofia, Bulgaria, from €1.65 per GPU-hour with a 99.5% SLA; access is by quote request. <!-- tags: gpu, region:bg -->
 * 🟢 [NetActuate](https://netactuate.com/) - Provides hybrid cloud and edge computing solutions with a global network.
 * 🟢 [NetBox Cloud](https://netboxlabs.com/netbox-cloud/) - A managed solution for network infrastructure modeling and documentation, providing a scalable and secure platform for network automation.
@@ -191,6 +194,7 @@ The provider owns a compute- or storage-heavy workload end to end. No provisioni
 * 🟢 [A2Agent](https://a2agent.me/) - Provides an affordable LLM API gateway supporting multiple models like DeepSeek, GLM, Kimi, and Qwen with enterprise-grade infrastructure, low latency, and OpenAI/Anthropic compatibility. <!-- tags: llm-inference -->
 * 🟡 [Actuated](https://actuated.com/) - Provides fast and secure CI/CD infrastructure using self-hosted GitHub Actions runners with micro-VMs, enabling 2-3x faster builds and native support for Docker, Kubernetes, and Arm architectures. <!-- tags: ci-builds, open-source -->
 * 🟡 [AFFiNE](https://affine.pro/) - Provides an open-source, local-first workspace combining docs, whiteboards, databases, and AI for knowledge management, project planning, and visual collaboration. <!-- tags: app-hosting, open-source -->
+* 🟡 [Ai-Memory](https://ai-memory.lol/) - Provides a persistent memory layer for AI agents and apps, with add, retrieve and forget behind one API and plans from $19/month. <!-- tags: agent-memory -->
 * 🟢 [Airbyte](https://airbyte.com/) - Open-source data integration platform with 600+ connectors and CDK for custom integrations. <!-- tags: streaming-etl, open-source -->
 * 🟢 [Aiven](https://aiven.io/) - Offers managed open-source data infrastructure, including databases and messaging systems, on all major clouds. <!-- tags: open-source -->
 * 🟢 [Algolia](https://www.algolia.com/) - AI-powered search and discovery API with NeuralSearch and semantic understanding for <50ms search speed.
@@ -476,6 +480,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢🔵 [FeatBit](https://featbit.co/) - Open-source feature flags, cloud service verification needed. <!-- tags: open-source -->
 * 🟢 [Firefly](https://www.firefly.ai/) - A cloud asset management solution powered by Infrastructure-as-Code, assisting DevOps and SRE teams in managing their entire cloud infrastructure efficiently.
 * 🟢 [Flagsmith](https://www.flagsmith.com/) - Open-source feature flag and remote config platform with SaaS, self-hosted, or private cloud deployment options. <!-- tags: open-source -->
+* 🟢 [Flatkey](https://flatkey.ai/) - Provides unified API access to multiple AI models and GPU rental capacity through a single key, with OpenAI-compatible endpoints and shared billing. <!-- tags: gpu, agent-native -->
 * 🟡 [Floci](https://floci.io/) - Provides fast, credential-free local cloud emulators for AWS, Azure, GCP, and OCI with real engines and 24ms startup times for development and testing.
 * 🟢 [Formbricks](https://formbricks.com/) - Open-source experience management platform. In-app surveys and user feedback collection. <!-- tags: open-source -->
 * 🟢 [Fortinet](https://www.fortinet.com/) - Provides integrated cybersecurity solutions including next-gen firewalls, secure SD-WAN, and endpoint protection.
@@ -501,6 +506,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢 [JetBrains](https://www.jetbrains.com/) - Intelligent development tools and IDEs including IntelliJ IDEA and Kotlin language.
 * 🟡 [Joggr](https://www.joggr.ai/) - Provides an AI-powered knowledge base that automatically generates and maintains documentation by connecting codebases, conversations, and tools for developers and AI agents.
 * 🟢 [JumpCloud](https://jumpcloud.com/) - Offers a cloud directory platform for secure identity, access, and device management across various operating systems.
+* 🟢 [Keenable](https://keenable.ai/) - Provides a web search API optimized for AI agents and labs, offering real-time search results, page fetching, and SQL-like querying across web content with historical snapshots. <!-- tags: agent-native -->
 * 🟢 [Keet](https://www.trykeet.com/) - Provides authentication solutions for AI agents, enabling them to perform actions on behalf of users across various platforms. <!-- tags: agent-native -->
 * 🟡 [Keycard](https://www.keycard.ai/) - Provides identity-based access control and governance for autonomous AI agents, offering policy enforcement, credential management, and audit trails for agent interactions with APIs and data.
 * 🟢 [Keycloak](https://www.keycloak.org/) - An open-source identity and access management solution for modern applications and services. <!-- tags: open-source -->
@@ -514,6 +520,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢 [Lemon Squeezy](https://www.lemonsqueezy.com/) - The all-in-one platform for SaaS that provides payments, tax & subscriptions.
 * 🟢 [Lightrun](https://lightrun.com/) - An AI platform to autonomously detect, debug, and remediate runtime issues.
 * 🟢 [Linear](https://linear.app/) - Purpose-built tool for planning, tracking issues, and managing product roadmaps.
+* 🟢 [LogBrew](https://logbrew.co) - Provides error tracking, log management, performance monitoring, and product analytics with AI-powered debugging, supporting 26 platforms with a generous free tier. <!-- tags: agent-native -->
 * 🟢 [Loops](https://loops.so/) - Provides a unified email platform for product, marketing, and transactional emails with developer-friendly APIs, visual automation builder, and lifecycle campaigns.
 * 🟢 [m3ter](https://www.m3ter.com/) - Usage data infrastructure for pricing and billing.
 * 🟢 [Maxio](https://www.maxio.com/) - Provides billing and financial operations solutions for B2B SaaS companies, helping to streamline revenue management.
@@ -533,6 +540,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢 [Novu](https://novu.co/) - Provides open-source notification infrastructure for multi-channel communication across email, SMS, push, chat, and more with workflow orchestration and agent integration. <!-- tags: open-source -->
 * 🟢 [Obvious](https://obvious.ai/) - Provides an AI agent platform that collaborates with users to build artifacts, automate workflows, and generate content across various professional use cases.
 * 🟢 [Onomondo](https://onomondo.com/) - A full-stack connectivity platform for IoT with a single global SIM, advanced network control, and transparent pricing.
+* 🟢 [OpenLux](https://openlux.lol/) - Provides unified API gateway access to multiple LLM providers (OpenAI, Claude, Gemini, DeepSeek) through a single OpenAI-compatible endpoint with transparent billing. <!-- tags: agent-native -->
 * 🟢 [OpenMeter](https://openmeter.io/) - Open-source usage metering for consumption-based billing. <!-- tags: open-source -->
 * 🟡 [OpenSEO](https://openseo.so/) - Provides an open source SEO platform with keyword research, competitor analysis, backlinks, and rank tracking, integrated with AI agents via Model Context Protocol. <!-- tags: open-source -->
 * 🟢 [OpenStatus](https://www.openstatus.dev/) - Open-source status page and monitoring platform for tracking API and website uptime worldwide. <!-- tags: open-source -->
