@@ -1,10 +1,22 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SESSION_COOKIE = "admin_session";
-export const STATE_COOKIE = "admin_oauth_state";
-/** Spec: 7 days. The signed payload carries `exp`, so the server enforces it too. */
-export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
-export const STATE_TTL_SECONDS = 10 * 60;
+/** Login transaction (state, nonce, PKCE verifier) between /awesome/login and /awesome/callback. */
+export const TX_COOKIE = "admin_oidc_tx";
+/** Spec (2026-12-08 JumpCloud OIDC): 24 hours. The signed payload carries `exp`, so the server enforces it too. */
+export const SESSION_TTL_SECONDS = 24 * 60 * 60;
+export const TX_TTL_SECONDS = 10 * 60;
+const MAX_COOKIE_LENGTH = 4096;
+
+export interface Session {
+  sub: string;
+  email: string;
+}
+export interface LoginTx {
+  state: string;
+  nonce: string;
+  verifier: string;
+}
 
 /** SESSION_SECRET (read at call time); null when missing or under 32 bytes: never a default. */
 export function sessionSecret(): Buffer | null {
@@ -22,42 +34,68 @@ export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(x, y);
 }
 
-function mac(secret: Buffer, payload: string): Buffer {
-  return createHmac("sha256", secret).update(payload).digest();
+/**
+ * Each signed blob names its purpose inside the MAC, so a transaction cookie can
+ * never be replayed as a session cookie (or the other way round).
+ */
+function mac(secret: Buffer, purpose: string, payload: string): Buffer {
+  return createHmac("sha256", secret).update(`${purpose}.${payload}`).digest();
 }
 
-/** `base64url(JSON{login,exp}).base64url(HMAC-SHA256)`. Throws when SESSION_SECRET is unusable. */
-export function signSession(data: { login: string; exp: number }): string {
+/** `base64url(JSON).base64url(HMAC-SHA256)`. Throws when SESSION_SECRET is unusable. */
+function signBlob(purpose: string, data: Record<string, unknown>): string {
   const secret = sessionSecret();
   if (!secret) throw new Error("SESSION_SECRET is missing or shorter than 32 bytes");
-  const payload = Buffer.from(JSON.stringify({ login: data.login, exp: data.exp })).toString(
-    "base64url"
-  );
-  return `${payload}.${mac(secret, payload).toString("base64url")}`;
+  const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
+  return `${payload}.${mac(secret, purpose, payload).toString("base64url")}`;
 }
 
-/** The session behind a cookie value, or null (never throws). `exp` is epoch seconds. */
-export function readSession(cookie: string | undefined): { login: string } | null {
+/** The verified, unexpired JSON object behind a signed blob, or null (never throws). */
+function readBlob(purpose: string, value: string | undefined): Record<string, unknown> | null {
   try {
     const secret = sessionSecret();
-    if (!secret || !cookie || cookie.length > 2048) return null;
-    const parts = cookie.split(".");
+    if (!secret || !value || value.length > MAX_COOKIE_LENGTH) return null;
+    const parts = value.split(".");
     if (parts.length !== 2) return null;
     const [payload, sig] = parts;
     const given = Buffer.from(sig, "base64url");
-    const expected = mac(secret, payload);
+    const expected = mac(secret, purpose, payload);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
-      login?: unknown;
-      exp?: unknown;
-    };
-    if (typeof data.login !== "string" || data.login === "") return null;
-    if (typeof data.exp !== "number" || !Number.isFinite(data.exp)) return null;
-    if (data.exp <= Math.floor(Date.now() / 1000)) return null;
-    return { login: data.login };
+    const data: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (typeof data !== "object" || data === null) return null;
+    const exp = (data as { exp?: unknown }).exp;
+    if (typeof exp !== "number" || !Number.isFinite(exp)) return null;
+    if (exp <= Math.floor(Date.now() / 1000)) return null;
+    return data as Record<string, unknown>;
   } catch {
     return null;
   }
+}
+
+const nonEmpty = (v: unknown): v is string => typeof v === "string" && v !== "";
+
+export function signSession(data: Session & { exp: number }): string {
+  return signBlob("session", { sub: data.sub, email: data.email, exp: data.exp });
+}
+
+/** The session behind a cookie value, or null. A pre-OIDC `{login, exp}` cookie has no `sub` and is rejected. */
+export function readSession(cookie: string | undefined): Session | null {
+  const data = readBlob("session", cookie);
+  if (!data || !nonEmpty(data.sub) || !nonEmpty(data.email)) return null;
+  return { sub: data.sub, email: data.email };
+}
+
+export function signLoginTx(tx: LoginTx): string {
+  const exp = Math.floor(Date.now() / 1000) + TX_TTL_SECONDS;
+  return signBlob("oidc-tx", { state: tx.state, nonce: tx.nonce, verifier: tx.verifier, exp });
+}
+
+export function readLoginTx(cookie: string | undefined): LoginTx | null {
+  const data = readBlob("oidc-tx", cookie);
+  if (!data || !nonEmpty(data.state) || !nonEmpty(data.nonce) || !nonEmpty(data.verifier)) {
+    return null;
+  }
+  return { state: data.state, nonce: data.nonce, verifier: data.verifier };
 }
 
 /** Plain http on localhost is only tolerated when DATA_ENV is local/unset (dev). */
@@ -85,12 +123,12 @@ export function sessionCookieHeader(value: string, url: URL): string {
 export function clearSessionCookieHeader(url: URL): string {
   return cookieHeader(SESSION_COOKIE, "", 0, url, "/");
 }
-export const STATE_PATH = "/awesome/callback";
-export function stateCookieHeader(value: string, url: URL): string {
-  return cookieHeader(STATE_COOKIE, value, STATE_TTL_SECONDS, url, STATE_PATH);
+export const TX_PATH = "/awesome/callback";
+export function txCookieHeader(value: string, url: URL): string {
+  return cookieHeader(TX_COOKIE, value, TX_TTL_SECONDS, url, TX_PATH);
 }
-export function clearStateCookieHeader(url: URL): string {
-  return cookieHeader(STATE_COOKIE, "", 0, url, STATE_PATH);
+export function clearTxCookieHeader(url: URL): string {
+  return cookieHeader(TX_COOKIE, "", 0, url, TX_PATH);
 }
 
 /** Value of cookie `name` in a Cookie request header (exact name match). */

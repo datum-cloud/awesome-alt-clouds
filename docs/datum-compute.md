@@ -99,8 +99,8 @@ into `dist/server/bundle.mjs`, so the image holds `dist/client`, that one file,
   (secret), `TURSO_AUTH_TOKEN` (from the **read-write** secret `TURSO_AUTH_TOKEN_RW`:
   the server now writes submissions, admin actions and rate limits),
   `DATA_ENV=production`, `TURSO_ORG` (repository variable), plus the intake settings
-  (`ALTCHA_HMAC_KEY`, `IP_HASH_SALT`, `GITHUB_OAUTH_CLIENT_*`, `SESSION_SECRET`,
-  `ADMIN_GITHUB_LOGINS`, `GITHUB_DISPATCH_TOKEN`, `EXTENSION_ORIGINS`). The full list and
+  (`ALTCHA_HMAC_KEY`, `IP_HASH_SALT`, `ADMIN_OIDC_*`, `ADMIN_EMAIL_DOMAINS`,
+  `SESSION_SECRET`, `GITHUB_DISPATCH_TOKEN`, `EXTENSION_ORIGINS`). The full list and
   how to create each one is in
   [the cutover runbook](./superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md).
 

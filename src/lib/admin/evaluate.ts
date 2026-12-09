@@ -275,7 +275,11 @@ export async function evaluateAllQueued(
     sql: `SELECT id FROM ${table} WHERE status = 'queued' ORDER BY id ASC LIMIT ?`,
     args: [limit],
   });
-  return evaluateIds(table, rows.map((r) => Number(r.id)), actor);
+  return evaluateIds(
+    table,
+    rows.map((r) => Number(r.id)),
+    actor
+  );
 }
 
 /**

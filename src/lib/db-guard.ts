@@ -57,7 +57,7 @@ export function assertDbMatchesEnv(
 }
 
 /**
- * ADMIN_AUTH_MODE=preview skips GitHub OAuth, so it is only allowed on a preview
+ * ADMIN_AUTH_MODE=preview skips the JumpCloud login, so it is only allowed on a preview
  * (DATA_ENV=preview, case-insensitive). Anything else refuses to start.
  */
 export function assertAdminAuthMode(
@@ -66,7 +66,11 @@ export function assertAdminAuthMode(
   siteOriginOverride?: string | undefined | null
 ): void {
   assertAdminSiteOrigin(siteOriginOverride, dataEnv);
-  if ((mode ?? "").trim().toLowerCase() !== "preview") return;
+  const m = (mode ?? "").trim().toLowerCase();
+  if (m === "" || m === "oidc") return;
+  if (m !== "preview") {
+    throw new Error(`ADMIN_AUTH_MODE must be unset, oidc or preview (got ${JSON.stringify(m)})`);
+  }
   if ((dataEnv ?? "").trim().toLowerCase() !== "preview") {
     throw new Error("ADMIN_AUTH_MODE=preview requires DATA_ENV=preview");
   }

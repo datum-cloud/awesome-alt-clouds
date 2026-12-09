@@ -8,7 +8,7 @@ name: Preview Datum Compute
 # gives a fresh copy. If auth cannot be confirmed, the workload is destroyed.
 # The preview also runs the intake pipeline against its own database: the submit
 # form, graduation API and the /awesome admin console (Basic Authentication in
-# front, ADMIN_AUTH_MODE=preview, no GitHub OAuth). The ALTCHA bot check signs its
+# front, ADMIN_AUTH_MODE=preview, no JumpCloud login). The ALTCHA bot check signs its
 # challenges with a key generated per deploy. Dispatched Actions jobs run the default branch's
 # workflows (see the cutover runbook), so merge phase 2 to main before testing
 # the full flow here. A preview never receives the production database token.

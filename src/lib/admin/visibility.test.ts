@@ -16,7 +16,7 @@ import { getSubmissionDetail, listSubmissions } from "./queries";
 
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
-const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_GITHUB_LOGINS"] as const;
+const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_EMAIL_DOMAINS"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
@@ -25,7 +25,7 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.SESSION_SECRET = "s".repeat(40);
-  process.env.ADMIN_GITHUB_LOGINS = "octo";
+  process.env.ADMIN_EMAIL_DOMAINS = "datum.net";
   dispatchMock.mockReset();
   dispatchMock.mockResolvedValue(true);
   resetDb();
@@ -46,7 +46,7 @@ function call(id: number, action: string) {
     headers: {
       "content-type": "application/json",
       origin: SITE,
-      cookie: `admin_session=${signSession({ login: "octo", exp: Math.floor(Date.now() / 1000) + 600 })}`,
+      cookie: `admin_session=${signSession({ sub: "jc:octo", email: "octo@datum.net", exp: Math.floor(Date.now() / 1000) + 600 })}`,
     },
     body: JSON.stringify({ action }),
   });

@@ -13,7 +13,7 @@ import { POST } from "../../pages/api/awesome/watchlist/[id]";
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
 let wid = 0;
-const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_GITHUB_LOGINS"] as const;
+const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_EMAIL_DOMAINS"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
@@ -22,7 +22,7 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.SESSION_SECRET = "s".repeat(40);
-  process.env.ADMIN_GITHUB_LOGINS = "octo";
+  process.env.ADMIN_EMAIL_DOMAINS = "datum.net";
   dispatchMock.mockReset();
   dispatchMock.mockResolvedValue(true);
   resetDb();
@@ -39,8 +39,8 @@ afterEach(() => {
   resetDb();
 });
 
-const cookie = (login = "octo") =>
-  `admin_session=${signSession({ login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
+const cookie = (login = "octo@datum.net") =>
+  `admin_session=${signSession({ sub: `jc:${login}`, email: login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
 
 interface CallOpts {
   login?: string | null;
@@ -49,7 +49,7 @@ interface CallOpts {
 }
 function call(id: string | number, body: unknown, opts: CallOpts = {}) {
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo");
+  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo@datum.net");
   if (opts.origin !== null) headers.origin = opts.origin ?? SITE;
   const request = new Request(`${SITE}/api/awesome/watchlist/${id}`, {
     method: "POST",
@@ -84,7 +84,7 @@ describe("auth and validation", () => {
     const e = await evidence();
     const body = { action: "accept", evidenceId: e };
     expect((await call(wid, body, { login: null })).status).toBe(401);
-    expect((await call(wid, body, { login: "mallory" })).status).toBe(403);
+    expect((await call(wid, body, { login: "mallory@evil.example" })).status).toBe(403);
     expect((await call(wid, body, { origin: "https://evil.example" })).status).toBe(403);
     expect((await ev(e)).status).toBe("new");
     expect(await auditCount()).toBe(0);
@@ -129,7 +129,10 @@ describe.each([
     expect((await ev(e)).status).toBe(status);
     const rows = await audit("watchlist_evidence", e);
     expect(rows).toHaveLength(1);
-    expect([rows[0].actor, rows[0].action]).toEqual(["octo", `watchlist.evidence.${action}`]);
+    expect([rows[0].actor, rows[0].action]).toEqual([
+      "octo@datum.net",
+      `watchlist.evidence.${action}`,
+    ]);
     expect(JSON.parse(String(rows[0].payload))).toMatchObject({ from: "new", to: status });
     expect(dispatchMock).not.toHaveBeenCalled();
   });
@@ -165,7 +168,7 @@ describe("promote", () => {
     expect(batch.ip_hash).toBeNull();
     const rows = await audit("watchlist", wid);
     expect(rows).toHaveLength(1);
-    expect([rows[0].actor, rows[0].action]).toEqual(["octo", "watchlist.promote"]);
+    expect([rows[0].actor, rows[0].action]).toEqual(["octo@datum.net", "watchlist.promote"]);
     expect(dispatchMock).toHaveBeenCalledWith("evaluate-submission", {
       batch_id: Number(batch.id),
     });

@@ -22,7 +22,7 @@ const KEYS = [
   "TURSO_DATABASE_URL",
   "DATA_ENV",
   "SESSION_SECRET",
-  "ADMIN_GITHUB_LOGINS",
+  "ADMIN_EMAIL_DOMAINS",
   "INTAKE_RUNNER",
 ] as const;
 const saved: Record<string, string | undefined> = {};
@@ -33,7 +33,7 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.SESSION_SECRET = "s".repeat(40);
-  process.env.ADMIN_GITHUB_LOGINS = "octo";
+  process.env.ADMIN_EMAIL_DOMAINS = "datum.net";
   process.env.INTAKE_RUNNER = "server";
   evaluateMock.mockClear();
   dispatchMock.mockClear();
@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 const cookie = () =>
-  `admin_session=${signSession({ login: "octo", exp: Math.floor(Date.now() / 1000) + 600 })}`;
+  `admin_session=${signSession({ sub: "jc:octo", email: "octo@datum.net", exp: Math.floor(Date.now() / 1000) + 600 })}`;
 function req(path: string, body: unknown, origin: string | null = SITE) {
   const headers: Record<string, string> = { "content-type": "application/json", cookie: cookie() };
   if (origin) headers.origin = origin;
