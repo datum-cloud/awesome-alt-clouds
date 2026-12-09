@@ -216,6 +216,7 @@ The provider owns a compute- or storage-heavy workload end to end. No provisioni
 * 🟢🔵 [Chroma](https://www.trychroma.com/) - Open-source vector database, managed cloud service details need verification. <!-- tags: vector, open-source -->
 * 🟢 [Chronosphere](https://chronosphere.io/) - Delivers a scalable observability platform designed for cloud-native environments, helping teams control costs and improve reliability. <!-- tags: observability -->
 * 🟢 [ClickHouse](https://clickhouse.com/) - An open-source, column-oriented OLAP database management system for real-time analytics using SQL queries. <!-- tags: warehouse-lakehouse, postgres-sql, realtime-rtc, open-source -->
+* 🟢 [ClipPrism](https://www.clipprism.com/) - Provides AI-powered video and podcast clip extraction with transcript-backed moment detection, caption editing, and multi-platform export for creators. <!-- tags: media-processing, generative-media -->
 * 🟡 [Cloudglue](https://cloudglue.dev/) - Provides a video context engine API that structures, searches, and enables AI reasoning over video content for developers building chatbots, RAG systems, and video analysis applications. <!-- tags: llm-inference -->
 * 🟢 [Cockroach Labs](https://www.cockroachlabs.com/) - Develops CockroachDB, a distributed SQL database for building global, scalable cloud services. <!-- tags: postgres-sql -->
 * 🟢 [Codev](https://codev.ai/) - A development assistant that uses AI to generate, analyze, and debug software code efficiently. <!-- tags: app-generation -->
