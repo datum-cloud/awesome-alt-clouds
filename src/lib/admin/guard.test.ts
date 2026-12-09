@@ -1,43 +1,53 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertAdminAuthMode, assertAdminSiteOrigin } from "../db-guard";
-import { adminLogins, classifyPath, handleAdminRequest, requireAdmin } from "./guard";
+import { classifyPath, handleAdminRequest, requireAdmin } from "./guard";
 import { signSession } from "./session";
-import { GET as callbackGET } from "../../pages/awesome/callback";
-import { GET as loginGET } from "../../pages/awesome/login";
 import { POST as logoutPOST } from "../../pages/api/awesome/logout";
 
+// Login and callback (the JumpCloud flow) are tested in oidc-login.test.ts.
 const SITE = "https://www.alt-cloud.org";
 const now = () => Math.floor(Date.now() / 1000);
 
 function req(path: string, init: { method?: string; headers?: Record<string, string> } = {}) {
   return new Request(`${SITE}${path}`, init);
 }
-const sessionFor = (login: string) => `admin_session=${signSession({ login, exp: now() + 600 })}`;
+const sessionFor = (email: string) =>
+  `admin_session=${signSession({ sub: `jc:${email}`, email, exp: now() + 600 })}`;
 
 beforeEach(() => {
   vi.stubEnv("SESSION_SECRET", "s".repeat(40));
-  vi.stubEnv("ADMIN_GITHUB_LOGINS", "Octo, ,Other");
+  vi.stubEnv("ADMIN_EMAIL_DOMAINS", "datum.net");
   vi.stubEnv("DATA_ENV", "production");
   vi.stubEnv("ADMIN_AUTH_MODE", "");
-  vi.stubEnv("GITHUB_OAUTH_CLIENT_ID", "cid");
-  vi.stubEnv("GITHUB_OAUTH_CLIENT_SECRET", "csecret");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
-describe("adminLogins", () => {
-  it("is case-insensitive, trimmed, ignores empties; empty means nobody", () => {
-    expect(adminLogins()).toEqual(["octo", "other"]);
-    vi.stubEnv("ADMIN_GITHUB_LOGINS", " , ");
-    expect(adminLogins()).toEqual([]);
-    vi.stubEnv("ADMIN_GITHUB_LOGINS", "");
-    expect(adminLogins()).toEqual([]);
+describe("requireAdmin (oidc mode)", () => {
+  it("the retired GitHub mode refuses at request time (503) and at startup", () => {
+    vi.stubEnv("ADMIN_AUTH_MODE", "oauth");
+    const r = requireAdmin({
+      request: req("/awesome/", { headers: { cookie: sessionFor("octo@datum.net") } }),
+    }) as Response;
+    expect(r.status).toBe(503);
+    expect(() => assertAdminAuthMode("oauth", "production")).toThrow(/ADMIN_AUTH_MODE/);
+    expect(() => assertAdminAuthMode("bogus", "production")).toThrow(/ADMIN_AUTH_MODE/);
+    expect(() => assertAdminAuthMode("OIDC", "production")).not.toThrow();
   });
-});
-
-describe("requireAdmin (oauth mode)", () => {
+  it("re-checks the email domain on every request, so narrowing ADMIN_EMAIL_DOMAINS locks a live session out", () => {
+    const cookie = sessionFor("octo@datum.net");
+    vi.stubEnv("ADMIN_EMAIL_DOMAINS", "datum.io");
+    const r = requireAdmin({ request: req("/awesome/", { headers: { cookie } }) }) as Response;
+    expect(r.status).toBe(403);
+  });
+  it("rejects a pre-OIDC GitHub session cookie with a login redirect", () => {
+    const r = requireAdmin({
+      request: req("/awesome/", { headers: { cookie: "admin_session=eyJsb2dpbiI6Im9jdG8ifQ.x" } }),
+    }) as Response;
+    expect(r.status).toBe(302);
+  });
   it("302 to login for pages without a cookie", () => {
     const r = requireAdmin({ request: req("/awesome/") }) as Response;
     expect(r.status).toBe(302);
@@ -47,27 +57,33 @@ describe("requireAdmin (oauth mode)", () => {
     const r = requireAdmin({ request: req("/api/awesome/x") }) as Response;
     expect(r.status).toBe(401);
   });
-  it("accepts an allowlisted session (case-insensitive)", () => {
+  it("accepts a staff session (domain match is case-insensitive); the email is the actor", () => {
     expect(
-      requireAdmin({ request: req("/awesome/", { headers: { cookie: sessionFor("OCTO") } }) })
-    ).toEqual({ login: "OCTO" });
+      requireAdmin({
+        request: req("/awesome/", { headers: { cookie: sessionFor("OCTO@Datum.net") } }),
+      })
+    ).toEqual({ login: "OCTO@Datum.net" });
   });
-  it("requireAdmin 403 for non-allowlisted login", () => {
+  it("requireAdmin 403 for a session from another domain", () => {
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { cookie: sessionFor("mallory") } }),
+      request: req("/awesome/", { headers: { cookie: sessionFor("mallory@evil.example") } }),
     }) as Response;
     expect(r.status).toBe(403);
   });
-  it("403 for everyone when the allowlist is empty", () => {
-    vi.stubEnv("ADMIN_GITHUB_LOGINS", "");
+  it("an empty ADMIN_EMAIL_DOMAINS falls back to datum.net, never to 'anyone'", () => {
+    vi.stubEnv("ADMIN_EMAIL_DOMAINS", "");
+    const ok = requireAdmin({
+      request: req("/awesome/", { headers: { cookie: sessionFor("octo@datum.net") } }),
+    });
+    expect(ok).toEqual({ login: "octo@datum.net" });
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { cookie: sessionFor("octo") } }),
+      request: req("/awesome/", { headers: { cookie: sessionFor("mallory@evil.example") } }),
     }) as Response;
     expect(r.status).toBe(403);
   });
   it("requireAdmin 403 on cross-origin POST, and on missing Origin", () => {
     const base = { method: "POST" };
-    const cookie = sessionFor("octo");
+    const cookie = sessionFor("octo@datum.net");
     for (const origin of ["https://evil.example", "null", "https://www.alt-cloud.org.evil.com"]) {
       const r = requireAdmin({
         request: req("/api/awesome/x", { ...base, headers: { cookie, origin } }),
@@ -80,12 +96,12 @@ describe("requireAdmin (oauth mode)", () => {
     expect(none.status).toBe(403);
   });
   it("allows same-origin POST; a spoofed Host does not change the site origin", () => {
-    const cookie = sessionFor("octo");
+    const cookie = sessionFor("octo@datum.net");
     expect(
       requireAdmin({
         request: req("/api/awesome/x", { method: "POST", headers: { cookie, origin: SITE } }),
       })
-    ).toEqual({ login: "octo" });
+    ).toEqual({ login: "octo@datum.net" });
     const spoofed = new Request("https://evil.example/api/awesome/x", {
       method: "POST",
       headers: { cookie, origin: "https://evil.example" },
@@ -170,7 +186,7 @@ describe("ADMIN_SITE_ORIGIN validation", () => {
     requireAdmin({
       request: req("/api/awesome/x", {
         method: "POST",
-        headers: { cookie: sessionFor("octo"), ...(origin === null ? {} : { origin }) },
+        headers: { cookie: sessionFor("octo@datum.net"), ...(origin === null ? {} : { origin }) },
       }),
     });
   const status = (r: unknown) => (r instanceof Response ? r.status : 200);
@@ -290,10 +306,10 @@ describe("handleAdminRequest (middleware logic)", () => {
     expect(next).not.toHaveBeenCalled();
   });
   it("authenticated requests reach next, locals.admin is set, headers added", async () => {
-    const c = ctx("/awesome/", { cookie: sessionFor("octo") });
+    const c = ctx("/awesome/", { cookie: sessionFor("octo@datum.net") });
     const r = await handleAdminRequest(c, next);
     expect(next).toHaveBeenCalled();
-    expect(c.locals.admin).toEqual({ login: "octo" });
+    expect(c.locals.admin).toEqual({ login: "octo@datum.net" });
     expect(r.headers.get("cache-control")).toBe("private, no-store");
     expect(r.headers.get("x-robots-tag")).toMatch(/noindex/);
   });
@@ -309,137 +325,6 @@ describe("handleAdminRequest (middleware logic)", () => {
       expect(r.status).toBe(302);
       expect(next).not.toHaveBeenCalled();
     }
-  });
-});
-
-describe("login", () => {
-  it("redirects to GitHub with scope read:user, a state cookie and a config-derived redirect_uri", () => {
-    const res = loginGET({
-      request: new Request("https://evil.example/awesome/login", {
-        headers: { host: "evil.example" },
-      }),
-      url: new URL("https://evil.example/awesome/login"),
-    } as never) as Response;
-    expect(res.status).toBe(302);
-    const loc = new URL(res.headers.get("location")!);
-    expect(loc.origin + loc.pathname).toBe("https://github.com/login/oauth/authorize");
-    expect(loc.searchParams.get("scope")).toBe("read:user");
-    expect(loc.searchParams.get("client_id")).toBe("cid");
-    expect(loc.searchParams.get("redirect_uri")).toBe(`${SITE}/awesome/callback`);
-    const state = loc.searchParams.get("state")!;
-    expect(state.length).toBeGreaterThanOrEqual(43);
-    const cookie = res.headers.get("set-cookie")!;
-    expect(cookie).toContain(`=${state}`);
-    for (const a of ["HttpOnly", "SameSite=Lax", "Secure"]) expect(cookie).toContain(a);
-    expect(cookie).not.toContain("csecret");
-  });
-  it("503 when OAuth is not configured", () => {
-    vi.stubEnv("GITHUB_OAUTH_CLIENT_ID", "");
-    const res = loginGET({
-      request: req("/awesome/login"),
-      url: new URL(`${SITE}/awesome/login`),
-    } as never) as Response;
-    expect(res.status).toBe(503);
-  });
-});
-
-describe("callback", () => {
-  const stateCookie = "admin_oauth_state=STATE123";
-  function cb(qs: string, cookie?: string) {
-    const url = new URL(`${SITE}/awesome/callback?${qs}`);
-    return callbackGET({
-      request: new Request(url, { headers: cookie ? { cookie } : {} }),
-      url,
-    } as never) as Promise<Response>;
-  }
-  function mockGithub(login: string | null, calls: { url: string; init?: RequestInit }[] = []) {
-    const f = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const u = String(url);
-      calls.push({ url: u, init });
-      if (u === "https://github.com/login/oauth/access_token")
-        return new Response(JSON.stringify({ access_token: "gho_secret_token" }));
-      if (u === "https://api.github.com/user")
-        return login === null
-          ? new Response("nope", { status: 500 })
-          : new Response(JSON.stringify({ login }));
-      throw new Error(`unexpected ${u}`);
-    });
-    vi.stubGlobal("fetch", f);
-    return f;
-  }
-
-  it("callback rejects state mismatch (no GitHub call)", async () => {
-    const f = mockGithub("octo");
-    for (const [qs, cookie] of [
-      ["code=c&state=OTHER", stateCookie],
-      ["code=c&state=STATE123", undefined],
-      ["code=c", stateCookie],
-      ["state=STATE123", stateCookie],
-      ["code=c&state=STATE1234", stateCookie],
-    ] as const) {
-      const r = await cb(qs, cookie);
-      expect(r.status).toBe(400);
-      expect(r.headers.get("set-cookie") ?? "").not.toContain("admin_session=ey");
-    }
-    expect(f).not.toHaveBeenCalled();
-  });
-  it("sets a session for an allowlisted login and redirects to /awesome/", async () => {
-    const calls: { url: string; init?: RequestInit }[] = [];
-    mockGithub("Octo", calls);
-    const r = await cb("code=abc&state=STATE123", stateCookie);
-    expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("/awesome/");
-    const cookies = r.headers.getSetCookie();
-    const session = cookies.find((c) => c.startsWith("admin_session="))!;
-    expect(session).toMatch(/HttpOnly/);
-    expect(session).toMatch(/SameSite=Lax/);
-    expect(session).not.toContain("gho_secret_token");
-    expect(cookies.some((c) => c.startsWith("admin_oauth_state=") && /Max-Age=0/.test(c))).toBe(
-      true
-    );
-    // token exchange + user lookup; both with timeouts and the expected shape
-    expect(calls[0].url).toBe("https://github.com/login/oauth/access_token");
-    expect(calls[0].init?.method).toBe("POST");
-    expect(calls[0].init?.signal).toBeDefined();
-    const body = JSON.parse(String(calls[0].init?.body));
-    expect(body.redirect_uri).toBe(`${SITE}/awesome/callback`);
-    expect(body.code).toBe("abc");
-    expect(calls[1].init?.signal).toBeDefined();
-    expect(new Headers(calls[1].init?.headers).get("authorization")).toBe(
-      "Bearer gho_secret_token"
-    );
-  });
-  it("403 for a GitHub user not on the allowlist, no session", async () => {
-    mockGithub("mallory");
-    const r = await cb("code=abc&state=STATE123", stateCookie);
-    expect(r.status).toBe(403);
-    expect(r.headers.getSetCookie().some((c) => c.startsWith("admin_session="))).toBe(false);
-  });
-  it("fails closed when GitHub errors, times out or returns junk; never leaks the token", async () => {
-    mockGithub(null);
-    expect((await cb("code=abc&state=STATE123", stateCookie)).status).toBe(502);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("boom gho_secret_token");
-      })
-    );
-    const r = await cb("code=abc&state=STATE123", stateCookie);
-    expect(r.status).toBe(502);
-    expect(await r.text()).not.toContain("gho_");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ error: "bad_verification_code" })))
-    );
-    expect((await cb("code=abc&state=STATE123", stateCookie)).status).toBe(502);
-  });
-  it("ignores a user-supplied next/redirect param", async () => {
-    mockGithub("octo");
-    const r = await cb(
-      "code=abc&state=STATE123&next=https://evil.example&redirect=//evil",
-      stateCookie
-    );
-    expect(r.headers.get("location")).toBe("/awesome/");
   });
 });
 

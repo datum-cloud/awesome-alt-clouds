@@ -12,7 +12,7 @@ import { POST } from "../../pages/api/awesome/submissions/[id]";
 
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
-const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_GITHUB_LOGINS"] as const;
+const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_EMAIL_DOMAINS"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
@@ -21,7 +21,7 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.SESSION_SECRET = "s".repeat(40);
-  process.env.ADMIN_GITHUB_LOGINS = "octo";
+  process.env.ADMIN_EMAIL_DOMAINS = "datum.net";
   dispatchMock.mockReset();
   dispatchMock.mockResolvedValue(true);
   resetDb();
@@ -34,8 +34,8 @@ afterEach(() => {
   resetDb();
 });
 
-const cookie = (login = "octo") =>
-  `admin_session=${signSession({ login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
+const cookie = (login = "octo@datum.net") =>
+  `admin_session=${signSession({ sub: `jc:${login}`, email: login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
 
 interface CallOpts {
   login?: string | null;
@@ -44,7 +44,7 @@ interface CallOpts {
 }
 function call(id: string | number, body: unknown, opts: CallOpts = {}) {
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo");
+  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo@datum.net");
   if (opts.origin !== null) headers.origin = opts.origin ?? SITE;
   const request = new Request(`${SITE}/api/awesome/submissions/${id}`, {
     method: "POST",
@@ -104,9 +104,9 @@ describe("auth", () => {
   it("rejects unauthenticated, non-allowlisted and cross-origin callers without touching the row", async () => {
     const id = await seed();
     expect((await call(id, { action: "reject", reason: "x" }, { login: null })).status).toBe(401);
-    expect((await call(id, { action: "reject", reason: "x" }, { login: "mallory" })).status).toBe(
-      403
-    );
+    expect(
+      (await call(id, { action: "reject", reason: "x" }, { login: "mallory@evil.example" })).status
+    ).toBe(403);
     expect(
       (await call(id, { action: "reject", reason: "x" }, { origin: "https://evil.example" })).status
     ).toBe(403);
@@ -160,7 +160,7 @@ describe("approve", () => {
       score: 2,
     });
     const [entry] = await audit(id);
-    expect(entry.actor).toBe("octo");
+    expect(entry.actor).toBe("octo@datum.net");
     expect(entry.action).toBe("submission.approve");
     expect(dispatchMock).toHaveBeenCalledTimes(1);
     expect(dispatchMock).toHaveBeenCalledWith("approve-submission", { id });
@@ -340,7 +340,7 @@ describe("reject", () => {
     expect(r.reject_reason).toBe("Not a cloud provider");
     expect(r.decision).toBe("rejected");
     const [entry] = await audit(id);
-    expect([entry.actor, entry.action]).toEqual(["octo", "submission.reject"]);
+    expect([entry.actor, entry.action]).toEqual(["octo@datum.net", "submission.reject"]);
     expect(dispatchMock).not.toHaveBeenCalled();
   });
 });
@@ -374,7 +374,7 @@ describe("watchlist", () => {
     expect(String(w.reason_not_qualifying)).toContain("Score 1/3");
     expect(String(w.date_added)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const [entry] = await audit(id);
-    expect([entry.actor, entry.action]).toEqual(["octo", "submission.watchlist"]);
+    expect([entry.actor, entry.action]).toEqual(["octo@datum.net", "submission.watchlist"]);
     expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
   });
 
@@ -464,7 +464,7 @@ describe("reevaluate", () => {
     expect(res.status).toBe(200);
     expect((await row(id)).status).toBe("queued");
     const [entry] = await audit(id);
-    expect([entry.actor, entry.action]).toEqual(["octo", "submission.reevaluate"]);
+    expect([entry.actor, entry.action]).toEqual(["octo@datum.net", "submission.reevaluate"]);
     expect(dispatchMock).toHaveBeenCalledWith("evaluate-submission", { submission_id: id });
   });
   it.each(["approved", "approving", "rejected", "queued", "evaluating"])(

@@ -15,7 +15,7 @@ import { POST } from "../../pages/api/awesome/profiles/[slug]";
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
 let cloudId = 0;
-const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_GITHUB_LOGINS"] as const;
+const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_EMAIL_DOMAINS"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
@@ -24,7 +24,7 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.SESSION_SECRET = "s".repeat(40);
-  process.env.ADMIN_GITHUB_LOGINS = "octo";
+  process.env.ADMIN_EMAIL_DOMAINS = "datum.net";
   dispatchMock.mockReset();
   resetDb();
   clearCache();
@@ -49,15 +49,15 @@ afterEach(() => {
   clearCache();
 });
 
-const cookie = (login = "octo") =>
-  `admin_session=${signSession({ login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
+const cookie = (login = "octo@datum.net") =>
+  `admin_session=${signSession({ sub: `jc:${login}`, email: login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
 function call(
   slug: string,
   body: unknown,
   opts: { login?: string | null; origin?: string | null; raw?: string } = {}
 ) {
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo");
+  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo@datum.net");
   if (opts.origin !== null) headers.origin = opts.origin ?? SITE;
   const request = new Request(`${SITE}/api/awesome/profiles/${slug}`, {
     method: "POST",
@@ -84,7 +84,7 @@ describe("POST /api/awesome/profiles/[slug]", () => {
     expect(p.updated_at).not.toBe("2026-01-01T00:00:00Z");
     const [a] = await audits();
     expect([a.actor, a.action, a.target_type, Number(a.target_id)]).toEqual([
-      "octo",
+      "octo@datum.net",
       "profile.status",
       "profile",
       cloudId,
@@ -133,7 +133,9 @@ describe("POST /api/awesome/profiles/[slug]", () => {
 
   it("401 / 403 for non-admins and cross-origin posts", async () => {
     expect((await call("turbo", { status: "reviewed" }, { login: null })).status).toBe(401);
-    expect((await call("turbo", { status: "reviewed" }, { login: "mallory" })).status).toBe(403);
+    expect(
+      (await call("turbo", { status: "reviewed" }, { login: "mallory@evil.example" })).status
+    ).toBe(403);
     expect(
       (await call("turbo", { status: "reviewed" }, { origin: "https://evil.example" })).status
     ).toBe(403);

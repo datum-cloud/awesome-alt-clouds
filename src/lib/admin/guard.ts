@@ -1,20 +1,14 @@
 import { assertAdminSiteOrigin } from "../db-guard";
 import { absoluteUrl } from "../site-urls";
+import { emailDomains, emailInDomains } from "./oidc";
 import { SESSION_COOKIE, getCookie, readSession, sessionSecret } from "./session";
 
 export type AdminContext = { request: Request };
+/** `login` is the audit actor: the JumpCloud email, or `preview:<user>` on previews. */
 export type Admin = { login: string };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const OPEN_PATHS = new Set(["/awesome/login", "/awesome/callback"]);
-
-/** ADMIN_GITHUB_LOGINS, lower-cased and trimmed; empty entries dropped; empty list = nobody. */
-export function adminLogins(): string[] {
-  return (process.env.ADMIN_GITHUB_LOGINS ?? "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-}
 
 /**
  * The site origin from server config, never from the request's Host. An
@@ -30,17 +24,20 @@ export function siteOrigin(): string {
   return override;
 }
 
-/** The redirect_uri sent to GitHub: built from server config only. */
+/** The redirect_uri sent to JumpCloud: built from server config only. */
 export function callbackUrl(): string {
   return `${siteOrigin()}/awesome/callback`;
 }
 
-export type AuthMode = "oauth" | "preview" | "refused";
+export type AuthMode = "oidc" | "preview" | "refused";
 
-/** `preview` is honoured only with DATA_ENV=preview; unknown values refuse (fail closed). */
+/**
+ * Unset or `oidc`: JumpCloud login. `preview` is honoured only with DATA_ENV=preview.
+ * Anything else, including the retired `oauth` (GitHub), refuses (fail closed).
+ */
 export function authMode(): AuthMode {
   const mode = (process.env.ADMIN_AUTH_MODE ?? "").trim().toLowerCase();
-  if (mode === "" || mode === "oauth") return "oauth";
+  if (mode === "" || mode === "oidc") return "oidc";
   if (mode === "preview") {
     return (process.env.DATA_ENV ?? "").trim().toLowerCase() === "preview" ? "preview" : "refused";
   }
@@ -135,8 +132,9 @@ export function requireAdmin(context: AdminContext): Admin | Response {
         ? deny(401, "Unauthorized")
         : new Response(null, { status: 302, headers: { Location: "/awesome/login" } });
     }
-    if (!adminLogins().includes(session.login.toLowerCase())) return deny(403, "Forbidden");
-    admin = { login: session.login };
+    // Re-checked on every request, so narrowing ADMIN_EMAIL_DOMAINS takes effect on redeploy.
+    if (!emailInDomains(session.email, emailDomains())) return deny(403, "Forbidden");
+    admin = { login: session.email };
   }
 
   if (!SAFE_METHODS.has(request.method.toUpperCase())) {
