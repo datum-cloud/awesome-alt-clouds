@@ -13,7 +13,7 @@ import { POST } from "../../pages/api/awesome/graduations/[id]";
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
 let cloudId = 0;
-const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_GITHUB_LOGINS"] as const;
+const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "SESSION_SECRET", "ADMIN_EMAIL_DOMAINS"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
@@ -22,7 +22,7 @@ beforeEach(async () => {
   process.env.TURSO_DATABASE_URL = t.url;
   delete process.env.DATA_ENV;
   process.env.SESSION_SECRET = "s".repeat(40);
-  process.env.ADMIN_GITHUB_LOGINS = "octo";
+  process.env.ADMIN_EMAIL_DOMAINS = "datum.net";
   dispatchMock.mockReset();
   dispatchMock.mockResolvedValue(true);
   resetDb();
@@ -40,8 +40,8 @@ afterEach(() => {
   resetDb();
 });
 
-const cookie = (login = "octo") =>
-  `admin_session=${signSession({ login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
+const cookie = (login = "octo@datum.net") =>
+  `admin_session=${signSession({ sub: `jc:${login}`, email: login, exp: Math.floor(Date.now() / 1000) + 600 })}`;
 
 interface CallOpts {
   login?: string | null;
@@ -50,7 +50,7 @@ interface CallOpts {
 }
 function call(id: string | number, body: unknown, opts: CallOpts = {}) {
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo");
+  if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo@datum.net");
   if (opts.origin !== null) headers.origin = opts.origin ?? SITE;
   const request = new Request(`${SITE}/api/awesome/graduations/${id}`, {
     method: "POST",
@@ -97,7 +97,7 @@ describe("auth", () => {
     const id = await seed();
     const body = { action: "reject", reason: "x" };
     expect((await call(id, body, { login: null })).status).toBe(401);
-    expect((await call(id, body, { login: "mallory" })).status).toBe(403);
+    expect((await call(id, body, { login: "mallory@evil.example" })).status).toBe(403);
     expect((await call(id, body, { origin: "https://evil.example" })).status).toBe(403);
     expect((await call(id, body, { origin: null })).status).toBe(403);
     expect((await row(id)).status).toBe("evaluated");
@@ -136,7 +136,7 @@ describe("approve", () => {
     expect(r.status).toBe("approving");
     expect(r.target_category).toBe("Sovereign Clouds");
     const [entry] = await audit(id);
-    expect([entry.actor, entry.action]).toEqual(["octo", "graduation.approve"]);
+    expect([entry.actor, entry.action]).toEqual(["octo@datum.net", "graduation.approve"]);
     expect(dispatchMock).toHaveBeenCalledTimes(1);
     expect(dispatchMock).toHaveBeenCalledWith("approve-graduation", { id });
     // the job flips the cloud, not the server
@@ -253,7 +253,7 @@ describe("reject", () => {
     const r = await row(id);
     expect([r.status, r.reject_reason]).toEqual(["rejected", "Still no public pricing"]);
     const [entry] = await audit(id);
-    expect([entry.actor, entry.action]).toEqual(["octo", "graduation.reject"]);
+    expect([entry.actor, entry.action]).toEqual(["octo@datum.net", "graduation.reject"]);
     expect(dispatchMock).not.toHaveBeenCalled();
   });
 
@@ -279,7 +279,7 @@ describe("reevaluate", () => {
       const r = await row(id);
       expect([r.status, r.last_error]).toEqual(["queued", null]);
       const [entry] = await audit(id);
-      expect([entry.actor, entry.action]).toEqual(["octo", "graduation.reevaluate"]);
+      expect([entry.actor, entry.action]).toEqual(["octo@datum.net", "graduation.reevaluate"]);
       expect(dispatchMock).toHaveBeenCalledWith("evaluate-graduation", { id });
     }
   );

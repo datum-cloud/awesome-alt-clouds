@@ -30,6 +30,7 @@
     "astro": "^7.4.13",
     "marked": "^18.3.0",
     "node-html-parser": "^9.0.7",
+    "oauth4webapi": "3.8.9",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "yaml": "2.9.1"

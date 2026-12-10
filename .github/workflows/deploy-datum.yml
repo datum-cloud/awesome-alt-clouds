@@ -11,7 +11,7 @@ name: Deploy Datum Compute
 # approvals and profile status. Anyone who can run code inside the workload, or
 # read its environment, can now modify production data; rotate the token if
 # that is ever in doubt. Every write path is behind ALTCHA, a rate limit or
-# the GitHub OAuth admin allowlist (see CLAUDE.md, "Runtime environment").
+# the JumpCloud admin login (see CLAUDE.md, "Runtime environment").
 # The workflow itself still never writes to the database.
 #
 # Runs on a push to main or a v* tag. Pushes that only touch README.md or
@@ -89,8 +89,8 @@ jobs:
       # Fails before anything is built if the runtime settings are missing.
       # Values are never echoed: only the NAMES of empty settings are printed.
       # GitHub forbids repository secrets/variables that start with GITHUB_, so the
-      # runtime names GITHUB_OAUTH_CLIENT_ID/_SECRET and GITHUB_DISPATCH_TOKEN come from
-      # ADMIN_OAUTH_CLIENT_ID, ADMIN_OAUTH_CLIENT_SECRET and INTAKE_DISPATCH_TOKEN.
+      # runtime name GITHUB_DISPATCH_TOKEN comes from INTAKE_DISPATCH_TOKEN. The admin
+      # login is JumpCloud OIDC (src/lib/admin/oidc.ts).
       - name: Check the runtime settings
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
@@ -98,10 +98,13 @@ jobs:
           TURSO_ORG: ${{ vars.TURSO_ORG }}
           ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
-          GITHUB_OAUTH_CLIENT_ID: ${{ vars.ADMIN_OAUTH_CLIENT_ID }}
-          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.ADMIN_OAUTH_CLIENT_SECRET }}
+          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER }}
+          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID }}
+          ADMIN_OIDC_CLIENT_SECRET: ${{ secrets.ADMIN_OIDC_CLIENT_SECRET }}
+          ADMIN_EMAIL_DOMAINS: ${{ vars.ADMIN_EMAIL_DOMAINS }}
+          ADMIN_OIDC_ALLOWED_GROUPS: ${{ vars.ADMIN_OIDC_ALLOWED_GROUPS }}
+          ADMIN_OIDC_GROUPS_CLAIM: ${{ vars.ADMIN_OIDC_GROUPS_CLAIM }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
-          ADMIN_GITHUB_LOGINS: ${{ vars.ADMIN_GITHUB_LOGINS }}
           GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
           EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -109,8 +112,8 @@ jobs:
         run: |
           missing=""
           for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN_RW TURSO_ORG ALTCHA_HMAC_KEY \
-            IP_HASH_SALT GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
-            SESSION_SECRET ADMIN_GITHUB_LOGINS EXTENSION_ORIGINS; do
+            IP_HASH_SALT ADMIN_OIDC_ISSUER ADMIN_OIDC_CLIENT_ID ADMIN_OIDC_CLIENT_SECRET \
+            SESSION_SECRET EXTENSION_ORIGINS; do
             # (runtime names; the repository secret/variable names are in the env block above)
             [ -n "${!name}" ] || missing="${missing} ${name}"
           done
@@ -129,9 +132,14 @@ jobs:
             '' | *[!0-9]* | 0) echo "::error::INTAKE_DAILY_EVALUATION_CAP must be a positive whole number"; exit 1 ;;
           esac
           if [ -n "$missing" ]; then
-            echo "::error::empty runtime settings:${missing} (GITHUB_OAUTH_CLIENT_ID/_SECRET and GITHUB_DISPATCH_TOKEN come from the ADMIN_OAUTH_CLIENT_ID/_SECRET and INTAKE_DISPATCH_TOKEN repository settings). See docs/superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md"
+            echo "::error::empty runtime settings:${missing} (GITHUB_DISPATCH_TOKEN comes from the INTAKE_DISPATCH_TOKEN repository secret). See docs/superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md"
             exit 1
           fi
+          # Same rule as src/lib/admin/oidc.ts: the server refuses a non-https issuer.
+          case "$ADMIN_OIDC_ISSUER" in
+            https://*) ;;
+            *) echo "::error::ADMIN_OIDC_ISSUER must be an https:// URL"; exit 1 ;;
+          esac
           # Same rule as src/lib/db-guard.ts with DATA_ENV=production (the server re-checks it).
           case "$TURSO_DATABASE_URL" in
             libsql://alt-cloud-"$TURSO_ORG".* | https://alt-cloud-"$TURSO_ORG".*) ;;
@@ -262,10 +270,13 @@ jobs:
           TURSO_ORG: ${{ vars.TURSO_ORG }}
           ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
-          GITHUB_OAUTH_CLIENT_ID: ${{ vars.ADMIN_OAUTH_CLIENT_ID }}
-          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.ADMIN_OAUTH_CLIENT_SECRET }}
+          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER }}
+          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID }}
+          ADMIN_OIDC_CLIENT_SECRET: ${{ secrets.ADMIN_OIDC_CLIENT_SECRET }}
+          ADMIN_EMAIL_DOMAINS: ${{ vars.ADMIN_EMAIL_DOMAINS }}
+          ADMIN_OIDC_ALLOWED_GROUPS: ${{ vars.ADMIN_OIDC_ALLOWED_GROUPS }}
+          ADMIN_OIDC_GROUPS_CLAIM: ${{ vars.ADMIN_OIDC_GROUPS_CLAIM }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
-          ADMIN_GITHUB_LOGINS: ${{ vars.ADMIN_GITHUB_LOGINS }}
           GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
           EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -273,7 +284,7 @@ jobs:
         run: |
           set -o pipefail
           for secret in "$TURSO_AUTH_TOKEN_RW" "$ALTCHA_HMAC_KEY" "$IP_HASH_SALT" \
-            "$GITHUB_OAUTH_CLIENT_SECRET" "$SESSION_SECRET" "$GITHUB_DISPATCH_TOKEN" \
+            "$ADMIN_OIDC_CLIENT_SECRET" "$SESSION_SECRET" "$GITHUB_DISPATCH_TOKEN" \
             "$ANTHROPIC_API_KEY"; do
             [ -z "$secret" ] || echo "::add-mask::${secret}"
           done
@@ -289,7 +300,7 @@ jobs:
           # --min 1 give two instances in total. The workload gets the
           # READ-WRITE token (TURSO_AUTH_TOKEN_RW, see the header);
           # DATA_ENV=production makes the server refuse any database but
-          # alt-cloud-<org>. ADMIN_AUTH_MODE is left unset (= GitHub OAuth);
+          # alt-cloud-<org>. ADMIN_AUTH_MODE is left unset (= JumpCloud OIDC);
           # ADMIN_SITE_ORIGIN is ignored in production, so it is not passed.
           datumctl compute deploy "$WORKLOAD" \
             --project "$DATUM_PROJECT" \
@@ -304,10 +315,13 @@ jobs:
             --env "TURSO_ORG=${TURSO_ORG}" \
             --env "ALTCHA_HMAC_KEY=${ALTCHA_HMAC_KEY}" \
             --env "IP_HASH_SALT=${IP_HASH_SALT}" \
-            --env "GITHUB_OAUTH_CLIENT_ID=${GITHUB_OAUTH_CLIENT_ID}" \
-            --env "GITHUB_OAUTH_CLIENT_SECRET=${GITHUB_OAUTH_CLIENT_SECRET}" \
+            --env "ADMIN_OIDC_ISSUER=${ADMIN_OIDC_ISSUER}" \
+            --env "ADMIN_OIDC_CLIENT_ID=${ADMIN_OIDC_CLIENT_ID}" \
+            --env "ADMIN_OIDC_CLIENT_SECRET=${ADMIN_OIDC_CLIENT_SECRET}" \
+            --env "ADMIN_EMAIL_DOMAINS=${ADMIN_EMAIL_DOMAINS:-datum.net}" \
+            --env "ADMIN_OIDC_ALLOWED_GROUPS=${ADMIN_OIDC_ALLOWED_GROUPS}" \
+            --env "ADMIN_OIDC_GROUPS_CLAIM=${ADMIN_OIDC_GROUPS_CLAIM:-groups}" \
             --env "SESSION_SECRET=${SESSION_SECRET}" \
-            --env "ADMIN_GITHUB_LOGINS=${ADMIN_GITHUB_LOGINS}" \
             --env "EXTENSION_ORIGINS=${EXTENSION_ORIGINS}" \
             "${intake[@]}" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
