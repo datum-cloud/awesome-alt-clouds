@@ -464,6 +464,7 @@ Building-block services builders embed in their own cloud or product: identity, 
 * 🟢 [CurlShot](https://curlshot.com/) - Provides full-page website screenshots and PDF conversions via web interface or API, supporting multiple formats, devices, and content removal features.
 * 🟢 [Customer.io](https://www.customer.io/) - A unified view of your audience and a single place where unlimited, real-time data can power more effective engagement.
 * 🟢 [Cypress](https://www.cypress.io/) - Browser testing framework for modern web applications with AI-powered test generation and self-healing capabilities.
+* 🟢 [DataXAPI](https://dataxapi.com/) - Provides a unified API for accessing live social media data, creator information, ad libraries, and product reviews across 21 platforms including TikTok, YouTube, Instagram, and Douyin. <!-- tags: agent-native -->
 * 🟡 [day3](https://day3.app/) - Provides email marketing and transactional email service with pay-per-send pricing, unlimited subscribers, and built-in automation, API, and AI composer integration.
 * 🟢 [Deepseek](https://deepseek.com/) - Provides developer tools and research models for AI-powered coding, content generation, and reasoning tasks.
 * 🟢 [Descope](https://www.descope.com/) - An authentication and user manage platform that offers low-code and no-code options.

@@ -1,0 +1,49 @@
+---
+status: draft
+tagline: "A single API that gives AI agents and code live access to posts, comments, creators, ads, and products across 21 social and e-commerce platforms."
+pricingModel: usage-based
+services:
+  - "TikTok data (video search, comments, ad library)"
+  - "Douyin data (video search, keyword index)"
+  - "YouTube data (video search, transcripts)"
+  - "Bilibili data (video search)"
+  - "Instagram data (accounts, posts)"
+  - "Xiaohongshu (RedNote) data (notes, comments, shop reviews)"
+  - "Creator discovery & rate cards (星图/Xingtu, 蒲公英/Pugongying)"
+  - "Ad library intelligence (Meta, Google, TikTok)"
+  - "Keyword/trend indexes and trending boards"
+  - "MCP / AI agent integration and REST SDKs"
+socials:
+  website: "https://dataxapi.com/"
+---
+
+## What makes DataXAPI different
+
+DataXAPI isn't a compute or storage cloud — it's a data-access layer purpose-built for AI agents and developers who need to read live market signals across social, creator, ad, and e-commerce platforms. Instead of integrating separately with TikTok, Douyin, YouTube, Instagram, Xiaohongshu, Bilibili, Weibo, X, and 13+ other platforms (each with different auth, pagination, and response shapes), DataXAPI normalizes all 21 into one consistent response schema: a post is a post whether it comes from Douyin or YouTube, and any field a platform can't supply is explicitly marked "unavailable" rather than silently dropped.
+
+The architecture is built around per-call micro-pricing rather than subscriptions or seat licenses: every endpoint states its exact cost upfront (e.g., $0.0003–$0.02 per call), failed or "uncertain" calls are never billed, and errors trigger automatic retries or backup-route failover. This is a deliberate design choice for agentic workloads — an AI assistant calling dozens of endpoints to answer one research question needs predictable, granular cost accounting, not a flat API quota.
+
+It also ships three parallel access paths — MCP/Skills for AI agents, REST/SDKs (TypeScript, Python, CLI, OpenAPI) for developers, and no-code free tools (trending boards, keyword lookups) — making it usable by both human engineers and autonomous agents without separate integration work.
+
+## Pricing model
+
+Pure usage-based, pay-per-call pricing starting at $0.0003/call, with per-endpoint rates disclosed publicly (examples found: TikTok video search $0.002/call, Douyin video search $0.02/call, YouTube video search $0.002/call, Bilibili video search $0.002/call). No subscription tier is required. Payment accepted by card or Alipay. A free trial of up to 333 calls is offered with no card required.
+
+What stands out versus typical cloud pricing: failed calls and "uncertain" responses are never charged, and spend is deducted only for confirmed successful data. Response "sizes" (compact/standard/full) also let callers control cost per field returned.
+
+## When it fits
+
+- AI agents or LLM-powered tools that need live, sourced social/commerce data on demand (market research, trend-spotting, competitor monitoring)
+- Teams building creator-marketing or influencer-discovery tools needing cross-platform creator/rate data
+- Product and growth teams tracking reviews, comments, and sentiment across Chinese and Western platforms (Xiaohongshu, Douyin, TikTok, YouTube, etc.)
+- Developers wanting one normalized schema instead of maintaining 21 separate platform integrations
+- Low-volume or bursty workloads where per-call pricing beats fixed subscription costs
+
+## When it doesn't
+
+- Not a general-purpose compute/storage/hosting cloud — it has no VMs, databases, or networking products
+- Not suited for teams needing guaranteed raw/unfiltered platform access or bulk historical archives beyond what each source platform exposes
+
+## Inclusion criteria
+
+Meets all 3 criteria: transparent per-endpoint pricing (https://dataxapi.com/apis/), self-service signup with a free trial and pay-by-card/Alipay (https://dataxapi.com/), and a public status/uptime page showing 99.9% 30-day availability (https://dataxapi.com/ "See live status").
