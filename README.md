@@ -279,6 +279,7 @@ The provider owns a compute- or storage-heavy workload end to end. No provisioni
 * 🟢 [Inngest](https://www.inngest.com/) - A platform for AI and backend workflows that helps developers build AI-ready step functions without touching infrastructure. <!-- tags: durable-workflow -->
 * 🟢 [Kentik](https://www.kentik.com/) - Provides network observability solutions for performance monitoring and security. <!-- tags: observability -->
 * 🟢 [Kestra](https://kestra.io/) - Open-source orchestration platform for event-driven workflows. <!-- tags: durable-workflow, open-source -->
+* 🟡 [Kliv](https://kliv.dev/) - Builds and hosts full-stack web apps from a chat, with database, sign-in, file storage, email and Stripe payments built in. <!-- tags: app-generation, app-hosting -->
 * 🟢 [Koyeb](https://www.koyeb.com/) - Offers a serverless platform to deploy applications globally. <!-- tags: app-hosting, serverless-functions -->
 * 🟢 [KraftCloud](https://kraft.cloud/) - A next-generation cloud platform powered by unikernels, offering millisecond-scale operations and high-density deployments for efficient computing. <!-- tags: wasm-unikernel -->
 * 🟢 [Laminar](https://laminar.sh/) - Observability and analytics platform for LLM applications. <!-- tags: observability, llm-inference -->
