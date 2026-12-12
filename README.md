@@ -122,6 +122,7 @@ Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resour
 * 🟢 [Loophole Labs](https://loopholelabs.io/) - Offers Kubernetes scale-to-zero capabilities by hibernating idle pods in-place and waking them in under 50ms, eliminating overprovisioning without code changes.
 * 🟡 [Lumilens](https://lumilens.com/) - Provides next-generation photonic interconnects and optical networking solutions for scaling AI compute infrastructure in hyperscaler data centers.
 * 🟢 [Lyceum](https://lyceum.technology/) - EU built and operated GPU cloud for developers and AI teams. <!-- tags: gpu, region:eu -->
+* 🟡 [MacRental](https://macrental.eu/) - Offers dedicated Mac Studio and Mac mini computers for rent in Prague, with full admin access, SSH connectivity, and fast deployment for AI agents, CI/CD, and creative workloads. <!-- tags: owns-hardware, region:cz -->
 * 🟢 [Macrometa](https://www.macrometa.com/) - An edge delivery network and developer platform built for real-time use cases.
 * 🟢 [Megaport](https://www.megaport.com/) - Offers elastic interconnection services that allow businesses to rapidly connect to cloud providers, data centers, and networks.
 * 🟢 [Mermaid](https://mermaid.ai/web/) - Cloud service provider.

@@ -1,0 +1,57 @@
+---
+status: draft
+tagline: "Rents dedicated Mac Studio and Mac mini machines by the day or month, with full admin access over SSH for AI agents, CI, and rendering."
+headquarters: "Prague, Czech Republic"
+pricingModel: mixed
+regions:
+  - "Prague, EU"
+services:
+  - "Mac Studio rental (M5 Max, M5 Ultra)"
+  - "Mac mini rental (M6, M5 Pro)"
+  - "Dedicated GitHub Actions / GitLab CI runners"
+  - "SSH and Screen Sharing (VNC) access"
+  - "Fixed public IP"
+  - "Add-on Thunderbolt 5 SSD storage (2–8 TB)"
+  - "Pre-installed AI/dev tooling (Ollama, LM Studio, MLX, Docker, Claude Code)"
+socials:
+  website: "https://macrental.eu/"
+---
+
+## What makes MacRental different
+
+MacRental gives developers dedicated, physical Apple silicon hardware — not a virtualized or emulated Mac instance — located in Prague, EU. Where hyperscalers largely avoid offering real Mac hardware (and third-party Mac-in-the-cloud services often share or virtualize machines), MacRental rents out individual Mac Studio and Mac mini units with full admin access, a fixed public IP, SSH, and Screen Sharing (VNC-compatible). This matters for workloads that require genuine Apple silicon: Xcode builds and code signing, iOS simulators, Core ML/MLX-based local model inference, and Final Cut Pro/Compressor rendering.
+
+The lineup spans from a 24 GB Mac mini M6 (good for agents and CI) up to a 256 GB Mac Studio M5 Ultra capable of running ~235B-parameter open-weight models locally, with the option to link up to four Mac Studios for up to 1 TB of unified memory (~671B parameter models). Machines arrive with common AI/dev tooling pre-installed on request (Ollama, LM Studio, MLX, Docker, Node.js, Python, GitHub Actions runner), and disks are wiped between rentals.
+
+A notable design choice is transparent real-time inventory: each configuration card shows how many units are currently free and, when fully booked, the exact time the next one becomes available — a level of capacity transparency uncommon among cloud providers.
+
+## Pricing model
+
+Pricing is usage-based with daily and monthly tiers, billed via Stripe (card, Apple Pay, Google Pay), excl. 21% Czech VAT (reverse-charged for EU businesses with a VAT ID):
+
+- **Mac mini M6, 24 GB / 512 GB SSD** — €15/day
+- **Mac mini M5 Pro, 64 GB / 1 TB SSD** — €25/day
+- **Mac Studio M5 Max, 64 GB / 1 TB SSD** — €35/day
+- **Mac Studio M5 Max, 128 GB / 2 TB SSD** — €49/day
+- **Mac Studio M5 Ultra, 256 GB / 2 TB SSD** — €89/day
+- **Monthly plan example**: €449/mo (one configuration shown), cancellable anytime
+- **Add-on storage**: 2 TB €39/mo, 4 TB €69/mo, 8 TB €129/mo (connects within 60 minutes)
+
+Minimum rental is 24 hours. Fixed-date bookings (1–365 days, up to 180 days ahead) are billed as the cheapest combination of 30/7/1-day blocks. Refund terms are explicit: full refund if cancelled >24h before start, 50% if <24h and before access is sent, none after access is delivered (statutory EU 14-day withdrawal rights still apply for consumers). This clarity and per-unit day-rate pricing is unusual compared to opaque hyperscaler Mac-hosting offerings.
+
+## When it fits
+
+- Running local open-weight LLMs (up to ~671B params on linked Ultras) without cloud GPU costs
+- iOS/macOS CI pipelines needing real Xcode, simulators, and code signing
+- Always-on coding agents (Claude Code, Codex, custom agents) that need persistent sessions
+- Short-term or overnight rendering/encoding jobs (Final Cut Pro, Compressor, DaVinci Resolve, Blender)
+- Evaluating Mac Studio hardware before purchase
+
+## When it doesn't
+
+- Workloads needing elastic auto-scaling, multi-region failover, or hundreds of parallel instances
+- Non-Apple-silicon-dependent general cloud compute, where commodity VMs are cheaper at scale
+
+## Inclusion criteria
+
+Meets 2 of 3: **transparent pricing** (published per-configuration day/month rates at https://macrental.eu/) and **self-service signup** (instant Stripe checkout, machine live within ~5 minutes). No public SLA or status page was found.
