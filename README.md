@@ -149,6 +149,7 @@ Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resour
 * 🟢 [Parasail](https://parasail.ai/) - Serverless GPU platform to run custom AI models easily. <!-- tags: gpu -->
 * 🟢 [Pingcap](https://www.pingcap.com/) - Cloud service provider.
 * 🟡 [Positron](https://www.positron.ai/) - Delivers purpose-built hardware and API infrastructure for optimized Transformer model inference, supporting HuggingFace models with OpenAI-compatible endpoints. <!-- tags: gpu -->
+* 🟢 [ProHoster](https://prohoster.info/) - Provides web hosting, VPS, VDS, dedicated servers, domain registration, SSL certificates, and DDoS protection across multiple European and North American data centers. <!-- tags: owns-hardware, region:nl, region:us, region:eu -->
 * 🟢 [QBO](https://qbo.io/) - GPU Cloud at the Edge & Beyond - Delivering high performance, streamlined infrastructure, and flexible AI/ML deployment. <!-- tags: gpu -->
 * 🟢 [Rackdog](https://rackdog.com/) - Cloud service provider.
 * 🟢 [Rackspace](https://www.rackspace.com/) - Provides hybrid cloud and managed hosting services.
