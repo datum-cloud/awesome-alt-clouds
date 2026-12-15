@@ -5,7 +5,7 @@
 // image needs no node_modules (`npm ci --omit=dev` is ~200 MB, and the root
 // filesystem is held in memory).
 //
-// Run after `npm run build`, under Bun (the same runtime that serves it):
+// Run after `pnpm build`, under Bun (the same runtime that serves it):
 //   bun compute/bundle.js
 //
 // Kept external (never loaded in the image):

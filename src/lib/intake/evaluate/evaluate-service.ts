@@ -17,6 +17,7 @@ import {
 import {
   callClaude as defaultCallClaude,
   extractJson,
+  extractJsonObject,
   type ClaudeRequest,
   type ClaudeResult,
 } from "./llm";
@@ -160,22 +161,31 @@ export async function generateMetadata(
 ): Promise<Metadata | null> {
   try {
     await assertPublicUrl(url, deps.lookup); // never hand a private URL to a third-party LLM
-    const call = deps.callClaude ?? defaultCallClaude;
-    const { text } = await call({
-      model: CLAUDE_MODEL,
-      maxTokens: 1024,
-      prompt: metadataPrompt(url, pageContent),
-    });
-    const parsed = extractJson(text.trim());
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const metadata = parsed as Record<string, unknown>;
-    normalizeClassification(metadata);
-    truncateDescription(metadata);
-    return metadata as unknown as Metadata;
   } catch (e) {
-    console.warn("generateMetadata failed:", e instanceof Error ? e.message : "unknown error");
+    console.warn("generateMetadata refused:", e instanceof Error ? e.message : "unknown error");
     return null;
   }
+  const call = deps.callClaude ?? defaultCallClaude;
+  // Two attempts, like the Python job: an empty or unparseable answer is often a one-off.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const { text } = await call({
+        model: CLAUDE_MODEL,
+        maxTokens: 1024,
+        prompt: metadataPrompt(url, pageContent),
+      });
+      const metadata = extractJsonObject(text);
+      normalizeClassification(metadata);
+      truncateDescription(metadata);
+      return metadata as unknown as Metadata;
+    } catch (e) {
+      console.warn(
+        `generateMetadata attempt ${attempt}/2 failed:`,
+        e instanceof Error ? e.message : "unknown error"
+      );
+    }
+  }
+  return null;
 }
 
 /** Last-resort evaluation from the model's own knowledge (no tool, no web access). */

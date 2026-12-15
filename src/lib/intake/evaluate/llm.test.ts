@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callClaude, extractJson, LlmError } from "./llm";
+import { callClaude, extractJson, extractJsonObject, LlmError } from "./llm";
 
 const KEY = "sk-test-123";
 let saved: string | undefined;
@@ -118,5 +118,32 @@ describe("extractJson", () => {
   });
   it("rejects invalid JSON", () => {
     expect(() => extractJson('{"a": }')).toThrow(LlmError);
+  });
+});
+
+// Same cases as tests/test_llm_json.py (scripts/lib/llm_json.py).
+describe("extractJsonObject", () => {
+  it("parses plain JSON", () => {
+    expect(extractJsonObject('{"name": "A"}')).toEqual({ name: "A" });
+  });
+  it("parses a fenced object", () => {
+    expect(extractJsonObject('```json\n{"name": "A"}\n```')).toEqual({ name: "A" });
+  });
+  it("ignores prose around the object", () => {
+    const text = 'Here is the metadata:\n{"name": "A", "tags": ["gpu"]}\nHope that helps!';
+    expect(extractJsonObject(text)).toEqual({ name: "A", tags: ["gpu"] });
+  });
+  it("handles nested objects and braces inside strings", () => {
+    const text = 'x {"name": "A {b}", "meta": {"k": 1}} y';
+    expect(extractJsonObject(text)).toEqual({ name: "A {b}", meta: { k: 1 } });
+  });
+  it("skips braces that are not JSON before the real object", () => {
+    expect(extractJsonObject('use {braces} then {"name": "A"}')).toEqual({ name: "A" });
+  });
+  it("handles escaped quotes in strings", () => {
+    expect(extractJsonObject('{"name": "say \\"hi\\" {"}')).toEqual({ name: 'say "hi" {' });
+  });
+  it.each(["", "   ", "no json here", "[1, 2]"])("throws for %j", (text) => {
+    expect(() => extractJsonObject(text)).toThrow(LlmError);
   });
 });

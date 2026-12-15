@@ -44,7 +44,8 @@ describe("generateMetadata replays the Python Claude call", () => {
     const callClaude = claudeReturning(c.answer);
     const result = await generateMetadata(c.url, c.content ?? null, { callClaude, lookup });
     expect(result).toEqual(c.result);
-    expect(callClaude).toHaveBeenCalledTimes(1);
+    // Python's generate_metadata retries a failed answer once; the recording is one call.
+    expect(callClaude).toHaveBeenCalledTimes(c.result === null ? 2 : 1);
     const req = callClaude.mock.calls[0][0];
     expect(req.prompt).toBe(c.calls[0].prompt);
     expect(req.model).toBe(c.calls[0].model);
@@ -58,6 +59,20 @@ describe("generateMetadata replays the Python Claude call", () => {
     });
     expect(result).toBeNull();
     expect(callClaude).not.toHaveBeenCalled();
+  });
+  it("retries once after an unparseable answer", async () => {
+    const callClaude = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "Sorry, try again." })
+      .mockResolvedValueOnce({
+        text: 'Sure! {"name": "X", "description": "Hosts x.", "category": "Infrastructure Clouds", "tags": []}',
+      });
+    const result = await generateMetadata("https://x.example/", "t".repeat(200), {
+      callClaude,
+      lookup,
+    });
+    expect(result?.name).toBe("X");
+    expect(callClaude).toHaveBeenCalledTimes(2);
   });
   it("returns null when the model call fails", async () => {
     const callClaude = vi.fn(async () => {
