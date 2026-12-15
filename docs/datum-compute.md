@@ -43,18 +43,19 @@ Actions -> Deploy Datum Compute
 
 ### Triggers
 
-The workflow fires on:
+Production deploys **only from a release**. The workflow fires on:
 
-- a push to `main` (except pushes that only touch the rendered `README.md` /
-  `WATCHLIST.md`, which the live site does not read),
-- a `v*` tag,
-- `workflow_dispatch` by hand (inputs: `project`, `location`).
+- a pushed `v*` tag, which is what publishing a GitHub release with a new `v*` tag
+  does (`gh release create v2.1.0 --target main --generate-notes`),
+- `workflow_dispatch` by hand from a `v*` tag (inputs: `project`, `location`), to
+  redeploy or roll back. A dispatch from any other ref, `main` included, is skipped.
 
-Pull requests never deploy here (previews are a separate workflow).
+A merge to `main` does not deploy, and neither do pull requests (previews are a
+separate workflow).
 
 - Runs are serialised by the `datum-compute` concurrency group with
-  `cancel-in-progress: false`. A run that is waiting is replaced by a newer one, so a
-  burst of merges ends with a deploy of the latest commit.
+  `cancel-in-progress: false`. A run that is waiting is replaced by a newer one, so
+  two releases in a row end with a deploy of the latest one.
 - Each run builds the site again (about 2.5 minutes end to end).
 - The workflow does not manage DNS. The workload has no access control of its own; to
   lock it, set basic auth on the load balancer (`datumctl alb auth set`).

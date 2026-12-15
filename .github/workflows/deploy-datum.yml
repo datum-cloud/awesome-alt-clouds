@@ -14,19 +14,18 @@ name: Deploy Datum Compute
 # the JumpCloud admin login (see CLAUDE.md, "Runtime environment").
 # The workflow itself still never writes to the database.
 #
-# Runs on a push to main or a v* tag. Pushes that only touch README.md or
-# WATCHLIST.md are skipped: those files are rendered from Turso by sync-readme.yml
-# and the live site reads the database, so a re-deploy would change nothing.
+# Runs only for a release: pushing a v* tag (publishing a GitHub release with a new
+# v* tag does that). A merge to main does NOT deploy, so main can collect changes
+# and production moves only when someone cuts a release.
 # (The old GitHub Pages workflow was removed; to roll back, redeploy a pre-cutover tag of this workflow.)
 # It does not manage DNS: the workload answers on its generated *.datumproxy.net URL.
-# It can also be run by hand from the Actions tab, but only from main or a v* tag: a
-# dispatch from any other ref does nothing (the job's `if` guard).
+# It can also be run by hand from the Actions tab, but only from a v* tag (to redeploy
+# or roll back): a dispatch from any other ref, main included, does nothing (the job's
+# `if` guard).
 # See docs/datum-compute.md.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-    paths-ignore: [README.md, WATCHLIST.md]
   workflow_dispatch:
     inputs:
       project:
@@ -59,12 +58,12 @@ env:
 
 jobs:
   deploy:
-    # Production is only ever touched from main or a v* tag. A manual run from any other
+    # Production is only ever touched from a v* (release) tag. A manual run from any other
     # ref would permanently apply that ref's db/migrations/*.sql to the production database
     # (recorded in schema_migrations, not reversible) and deploy unreviewed code holding the
     # read-write Turso token. Rolling back by dispatching from a v* tag still works. A job
     # skipped by `if` reports as skipped (not failed), which satisfies required checks.
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # packages: write pushes the image to GHCR with the job token.

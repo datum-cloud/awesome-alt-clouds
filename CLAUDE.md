@@ -132,6 +132,8 @@ Pages: `/awesome` (queue), `/awesome/submit[/status/<token>]` (submission form +
 - Python/TS shared rules have shared fixtures under `tests/fixtures/intake/` asserted from both languages (URL safety, README-safe text, domains). Change both sides together.
 - Raw IPs are never stored: only `sha256(ip + IP_HASH_SALT)`. The client IP is the rightmost `X-Forwarded-For` entry (appended by Envoy).
 
+**Production deploys only from a release**: `deploy-datum.yml` runs when a `v*` tag is pushed (publish a GitHub release, e.g. `gh release create v2.1.0 --target main --generate-notes`) or is dispatched from a `v*` tag to redeploy or roll back. A merge to `main` deploys nothing.
+
 #### Runtime environment (set on the Datum workload by `deploy-datum.yml`/`preview-datum.yml` via `--env`)
 
 | Variable                                                                      | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

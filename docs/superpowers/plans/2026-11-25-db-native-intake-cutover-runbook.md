@@ -220,14 +220,14 @@ If `<ADOPTED_IDS>` was empty, skip the first statement. If any imported row alre
 
 ## 3. Deploy and verify (Plan Step 3)
 
-**Touches:** the production Datum workload (**PROD**), live site behaviour. **Rollback:** redeploy the previous good `v*` tag (or `main`) with `deploy-datum.yml` (workflow_dispatch from that ref; other refs are skipped); the migrations stay (additive and ignored by old code). If the read-write token is the concern, redeploy an older ref, which still uses the read-only secret only if `TURSO_AUTH_TOKEN_RO` still exists, so keep it until you are done.
+**Touches:** the production Datum workload (**PROD**), live site behaviour. **Rollback:** redeploy the previous good `v*` tag with `deploy-datum.yml` (workflow_dispatch from that tag; other refs, `main` included, are skipped); the migrations stay (additive and ignored by old code). If the read-write token is the concern, redeploy an older ref, which still uses the read-only secret only if `TURSO_AUTH_TOKEN_RO` still exists, so keep it until you are done.
 
 ### 3.0 / 3.1 Merge and deploy
 
-Merge to `main` (or run `deploy-datum.yml` manually; a manual run only does anything from `main` or a `v*` tag: from any other ref the job is skipped, by design, so an unmerged branch can never migrate or deploy to production). The "Check the runtime settings" step must pass, then "Apply database migrations" (a no-op after 2.2), build, rollout and the smoke test. The smoke test only reads public routes: it does NOT prove that intake works, which is what 3.2 is for.
+Merge to `main` (this does not deploy), then publish a release: `gh release create <next v* tag> --repo $REPO --target main --generate-notes`. Its `v*` tag runs `deploy-datum.yml` (a manual run also only does anything from a `v*` tag: from any other ref, `main` included, the job is skipped, by design, so an unreleased commit can never migrate or deploy to production). The "Check the runtime settings" step must pass, then "Apply database migrations" (a no-op after 2.2), build, rollout and the smoke test. The smoke test only reads public routes: it does NOT prove that intake works, which is what 3.2 is for.
 
 ```bash
-gh workflow run deploy-datum.yml --repo $REPO --ref main      # if not triggered by the merge
+gh workflow run deploy-datum.yml --repo $REPO --ref <the new v* tag>   # only if the tag push did not start it
 gh run watch --repo $REPO
 ```
 
@@ -297,7 +297,7 @@ Expect: `ADMIN_GITHUB_LOGINS DATA_ENV EXTENSION_ORIGINS GITHUB_DISPATCH_TOKEN GI
 
 ### 3.5 Roll back a bad deploy
 
-`gh workflow run deploy-datum.yml --repo $REPO --ref <last good v* tag>` (the workflow only runs from `main` or a `v*` tag; from any other ref it is skipped). Data is unaffected, and migrations never need a down-migration (they are additive; old code ignores new tables/columns).
+`gh workflow run deploy-datum.yml --repo $REPO --ref <last good v* tag>` (the workflow only runs from a `v*` tag; from any other ref, `main` included, it is skipped). Data is unaffected, and migrations never need a down-migration (they are additive; old code ignores new tables/columns).
 
 **Know what an old-server rollback means after cutover:** the issue workflows (evaluate-submission/split/approve by comment) are gone from `main`, and once 2.4 ran the open issues are closed. An old-server rollback therefore has **no working intake** after 3.0: the old code expects issues that no longer drive anything. Do not roll back to the pre-phase-2 server to "restore" intake. Instead: (a) even before 2.4, after the 3.0 merge the issue workflows are already gone from `main`, so an old-server rollback has no issue evaluation either: it only restores the old read-only site, not intake (the open issues stay open and unprocessed; nothing was announced to submitters yet); (b) after 2.4, fix forward on the new code (redeploy the last good phase-2 ref), and if the site must be quiet meanwhile, note that ALTCHA has no "invalid key" switch (the server both signs and checks the challenges, so a new key still works); to stop new submissions roll back to the last good ref or, in actions mode, temporarily `gh workflow disable` the evaluate workflows; (c) never reopen the migrated issues by hand: the rows live in the database with their status links. If the new flow wrote rows you want gone, see the cleanup SQL above.
 
