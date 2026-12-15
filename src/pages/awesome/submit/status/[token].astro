@@ -58,6 +58,12 @@ const canonical = `${absoluteUrl("awesome/submit")}/`;
   {pending && <script is:inline>setTimeout(function(){location.reload()},30000)</script>}
   <div class="legacy-page bg-paper text-midnight">
     <div class="container mx-auto w-full max-w-2xl border-2 border-midnight bg-white p-10 max-md:p-5">
+      <a
+        href={asset("awesome/")}
+        class="mb-5 inline-flex items-center gap-1.5 text-sm text-warm-stone no-underline transition-colors hover:text-rich-earth"
+      >
+        &larr; Admin console
+      </a>
       {
         !found ? (
           <>

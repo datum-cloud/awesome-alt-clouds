@@ -45,8 +45,7 @@ const listBase = asset("");
       <!-- Main Form -->
       <div id="form-section">
         <a
-          href={homeUrl}
-          data-history-back
+          href={asset("awesome/")}
           class="back-link inline-flex items-center gap-1.5 text-warm-stone hover:text-rich-earth text-sm mb-5 no-underline transition-colors"
         >
           <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -56,7 +55,7 @@ const listBase = asset("");
               stroke-width="2"
               d="M15 19l-7-7 7-7"></path>
           </svg>
-          Back
+          Admin console
         </a>
         <h1
           class="font-serif text-3xl font-semibold text-rich-earth mb-2 tracking-tight"
@@ -163,25 +162,6 @@ const listBase = asset("");
 
   <script>
     import { altchaPayload, resetAltcha } from "../../../scripts/altcha-form";
-
-    // "Back" returns to wherever the visitor came from on this site (the list,
-    // a detail page, ...). Direct visits / external referrers keep the href
-    // fallback to the homepage.
-    const cameFromThisSite = () => {
-      try {
-        return !!document.referrer && new URL(document.referrer).origin === location.origin;
-      } catch {
-        return false;
-      }
-    };
-    document.querySelectorAll<HTMLAnchorElement>("a[data-history-back]").forEach((link) => {
-      link.addEventListener("click", (event) => {
-        if (cameFromThisSite() && history.length > 1) {
-          event.preventDefault();
-          history.back();
-        }
-      });
-    });
 
     const MAX_URLS = 10;
     let urlCount = 1;
