@@ -11,7 +11,7 @@ vi.mock("./altcha", () => ({
   verifyAltcha: (p: string) => altchaMock(p),
 }));
 
-import { POST } from "../../pages/api/submissions";
+import { POST } from "../../pages/api/awesome/submissions/index";
 
 let t: TestDb;
 const KEYS = ["TURSO_DATABASE_URL", "DATA_ENV", "IP_HASH_SALT", "ALTCHA_HMAC_KEY"] as const;
@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 function call(body: unknown, ip = "1.2.3.4", raw?: string) {
-  const request = new Request("http://localhost/api/submissions", {
+  const request = new Request("http://localhost/api/awesome/submissions", {
     method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": ip },
     body: raw ?? JSON.stringify(body),
@@ -50,7 +50,7 @@ function call(body: unknown, ip = "1.2.3.4", raw?: string) {
 const count = async (table: string) =>
   Number((await t.client.execute(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
 
-describe("POST /api/submissions", () => {
+describe("POST /api/awesome/submissions", () => {
   it("happy path stores queued rows, dispatches, returns 201 with token", async () => {
     const res = await call({
       urls: ["https://a.example.com", "https://b.example.com/x", "https://a.example.com"],
@@ -87,7 +87,7 @@ describe("POST /api/submissions", () => {
         c.close();
       },
     });
-    const req = new Request("http://localhost/api/submissions", {
+    const req = new Request("http://localhost/api/awesome/submissions", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: stream,

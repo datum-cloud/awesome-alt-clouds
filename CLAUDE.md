@@ -81,7 +81,7 @@ Always read `sitePreview` from `src/lib/site.ts`, never re-import `site.config.m
 ### Intake pipeline (DB-native; no GitHub issues)
 
 ```
-Maintainer: /awesome/submit (admin login; /submit redirects there)  ->  POST /api/submissions
+Maintainer: /awesome/submit (admin login; /submit redirects there)  ->  POST /api/awesome/submissions (admin session required)
    ALTCHA (self-hosted proof of work) + honeypot + rate limit (5 batches/client/h, <=10 URLs; IPv6 clients are keyed by /64) + public-URL check + quick duplicate check
    INSERT submission_batches + submissions(status=queued)  ->  repository_dispatch `evaluate-submission` {batch_id}
    201 {token}  ->  /awesome/submit/status/<token>   (private status page, noindex, no-store)
@@ -95,7 +95,7 @@ Maintainer: /awesome  (JumpCloud OIDC, Datum staff only)  ->  /awesome/submissio
 
 Actions (approve-submission.yml -> scripts/approve_submission.py)
    approving -> approved + cloud + tags + DRAFT profile in ONE atomic batch  ->  dispatch `data-changed`
-Actions (sync-readme.yml, on `data-changed` + nightly)  ->  render_readme.py / render_watchlist.py -> bot commit to main
+Actions (sync-readme.yml, on `data-changed` + nightly; 1h read-only token minted per run)  ->  render_readme.py / render_watchlist.py -> bot commit to main
 ```
 
 - **State machine**: `queued -> evaluating -> evaluated|duplicate|failed`, `evaluated -> approving|rejected|watchlisted|queued`, `approving -> approved|evaluated`, `failed -> queued`; `approved/rejected/duplicate/watchlisted` are terminal. One table, mirrored in `src/lib/intake/status.ts` and `scripts/lib/intake_status.py` (sync test `tests/test_intake_status_sync.py`). Every change is a compare-and-set (`UPDATE ... WHERE status = <src>`) plus an `audit_log` row, in one batch.
@@ -114,13 +114,13 @@ Actions (sync-readme.yml, on `data-changed` + nightly)  ->  render_readme.py / r
 
 #### Public routes and APIs
 
-`/submit` and `/submit/status/<token>` (301 to `/awesome/submit[/status/<token>]`: the form and its status page sit behind the admin login and are not linked from the public site), `/graduate/<slug>` + `/graduate/status/<token>`, `/watchlist` (evidence form), `GET /api/altcha` (a signed ALTCHA challenge for the forms' widget), `POST /api/submissions`, `POST /api/graduation-requests` (+ CORS preflight for the browser extension), `POST /api/watchlist/<id>/evidence`. All answer through `compute/server.js`, which routes `POST /api/*` (and only the graduation `OPTIONS`) to Astro; everything else non-GET/HEAD is 405.
+`/submit` and `/submit/status/<token>` (301 to `/awesome/submit[/status/<token>]`: the form and its status page sit behind the admin login and are not linked from the public site), `/graduate/<slug>` + `/graduate/status/<token>`, `/watchlist` (evidence form), `GET /api/altcha` (a signed ALTCHA challenge for the forms' widget), `POST /api/graduation-requests` (+ CORS preflight for the browser extension), `POST /api/watchlist/<id>/evidence`. All answer through `compute/server.js`, which routes `POST /api/*` (and only the graduation `OPTIONS`) to Astro; everything else non-GET/HEAD is 405.
 
 #### Admin console (`/awesome`, `src/lib/admin/`)
 
 Pages: `/awesome` (queue), `/awesome/submit[/status/<token>]` (submission form + batch status), `/awesome/submissions[/<id>]`, `/awesome/graduations[/<id>]`, `/awesome/watchlist` (evidence triage + promote), `/awesome/profiles` (draft/reviewed toggle), `/awesome/audit`; `/awesome/login` + `/awesome/callback` (JumpCloud OIDC, scopes `openid email profile`). Mutations are `POST /api/awesome/{submissions/<id>,graduations/<id>,watchlist/<id>,profiles/<slug>,redispatch,logout}`.
 
-- Auth: JumpCloud OpenID Connect (authorization code + PKCE, `src/lib/admin/oidc.ts` on `oauth4webapi`). JumpCloud only lets in the user groups bound to the app; the callback then requires an email in `ADMIN_EMAIL_DOMAINS` (default `datum.net`), `email_verified` not false, and, when `ADMIN_OIDC_ALLOWED_GROUPS` is set, one of those groups (`authorizeClaims`). The guard re-checks the email domain on every request. Session: HMAC-signed cookie `{sub, email, exp}` (`SESSION_SECRET`, `HttpOnly; Secure; SameSite=Lax`, **24 hours**); the audit actor is the email. Logout is **stateless and local** (JumpCloud keeps its own SSO session; a copied cookie stays valid until expiry). Suspending someone in JumpCloud blocks new logins at once but an existing cookie lives up to 24 h: rotate `SESSION_SECRET` and redeploy to revoke everyone now. `ADMIN_AUTH_MODE=preview` (only with `DATA_ENV=preview`) takes the actor `preview:<user>` from the Basic Auth header and checks the password itself against `ADMIN_PREVIEW_CREDENTIALS_SHA256` (SHA-256 of `user:password`; unset = 503, wrong = 401 with `WWW-Authenticate`), so the console stays closed even if the Basic Auth in front of the preview is removed. Login tests run against a fake IdP (`src/lib/admin/fake-idp.ts`).
+- Auth: JumpCloud OpenID Connect (authorization code + PKCE, `src/lib/admin/oidc.ts` on `oauth4webapi`). JumpCloud only lets in the user groups bound to the app; the callback then requires an email in `ADMIN_EMAIL_DOMAINS` (default `datum.net`), `email_verified` not false, and, when `ADMIN_OIDC_ALLOWED_GROUPS` is set, one of those groups (`authorizeClaims`). The guard re-checks the email domain on every request. Session: HMAC-signed cookie `{sub, email, exp}` (`SESSION_SECRET`, `HttpOnly; Secure; SameSite=Lax`, **24 hours**); the audit actor is the email. Logout is **stateless and local** (JumpCloud keeps its own SSO session; a copied cookie stays valid until expiry). Suspending someone in JumpCloud blocks new logins at once but an existing cookie lives up to 24 h: rotate `SESSION_SECRET` and redeploy to revoke everyone now. `ADMIN_AUTH_MODE=preview` (only with `DATA_ENV=preview`) takes the actor `preview:<user>` from the Basic Auth header and checks the password itself against `ADMIN_PREVIEW_CREDENTIALS_SHA256` (SHA-256 of `user:password`; unset = 503, wrong = 401 with `WWW-Authenticate`), so the console stays closed even if the Basic Auth in front of the preview is removed. New submissions are an admin route too (`POST /api/awesome/submissions`): only a signed-in maintainer can queue URLs, which keeps the daily evaluation cap for real submissions. Login tests run against a fake IdP (`src/lib/admin/fake-idp.ts`).
 - Every `POST /api/awesome/*` checks `Origin` against the site origin (server config, never the Host header; `ADMIN_SITE_ORIGIN` overrides it on previews only).
 - Every `/awesome/*`, `/api/awesome/*`, `/graduate/status/*` response is `Cache-Control: private, no-store` and noindex (`src/middleware.ts` -> `handleAdminRequest` in `src/lib/admin/guard.ts`).
 

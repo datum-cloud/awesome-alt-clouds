@@ -295,11 +295,12 @@ describe("classifyPath", () => {
     "/awesome\\login",
     "/api/awesome/login",
     "/api/awesome/anything",
+    "/api/awesome/submissions",
     "/x/../awesome/login/",
     "//awesome/x",
     "/awesome/callback/",
   ])("%s is protected", (p) => expect(classifyPath(p)).toBe("protected"));
-  it.each(["/", "/list/", "/api/submissions", "/awesomeness"])("%s is public", (p) =>
+  it.each(["/", "/list/", "/api/graduation-requests", "/awesomeness"])("%s is public", (p) =>
     expect(classifyPath(p)).toBe("public")
   );
 });
