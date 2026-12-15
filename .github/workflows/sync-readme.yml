@@ -5,7 +5,7 @@ name: Sync README
 # dispatches (sent by the approve/watchlist/graduation/audit workflows after they
 # write to the database), manually, and by a nightly safety net.
 #
-# Only ever reads the production database.
+# Only ever reads the production database, with a read-only token minted per run.
 
 on:
   repository_dispatch:
@@ -44,6 +44,27 @@ jobs:
           ref: main
           token: ${{ steps.app-token.outputs.token }}
 
+      # A read-only token minted for this run (1h) with the platform token, so the job
+      # never holds a write credential and no long-lived read-only secret has to exist.
+      - name: Read-only database token
+        env:
+          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+        run: |
+          set -euo pipefail
+          [ -n "$TURSO_API_TOKEN" ] || { echo "::error::the TURSO_API_TOKEN secret is not set"; exit 1; }
+          [ -n "$TURSO_ORG" ] || { echo "::error::the TURSO_ORG variable is not set"; exit 1; }
+          echo "::add-mask::$TURSO_API_TOKEN"
+          bash .github/scripts/preview.sh install-turso
+          turso="$RUNNER_TEMP/turso-bin/turso"
+          "$turso" org switch "$TURSO_ORG" > /dev/null
+          token="$("$turso" db tokens create alt-cloud --read-only --expiration 1h)"
+          [ -n "$token" ] || { echo "::error::could not create a read-only token for alt-cloud"; exit 1; }
+          echo "::add-mask::$token"
+          echo "TURSO_AUTH_TOKEN=$token" >> "$GITHUB_ENV"
+          # The CLI keeps the platform token's settings here; later steps must not see them.
+          rm -rf "$HOME/.config/turso" "$RUNNER_TEMP/turso-bin"
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -55,7 +76,6 @@ jobs:
       - name: Render README.md and WATCHLIST.md from Turso
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
           DATA_ENV: production
           TURSO_ORG: ${{ vars.TURSO_ORG }}
         run: |
@@ -67,7 +87,6 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RO }}
           DATA_ENV: production
           TURSO_ORG: ${{ vars.TURSO_ORG }}
           # Untrusted text: only ever read through the environment, never inlined.
