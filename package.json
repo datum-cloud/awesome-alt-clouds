@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@astrojs/mdx": "^8.1.6",
-    "@astrojs/node": "^11.1.14",
+    "@astrojs/node": "~11.1.14",
     "@astrojs/rss": "^4.0.19",
     "@libsql/client": "^0.18.0",
     "@tailwindcss/vite": "^4.3.5",
