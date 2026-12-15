@@ -10,6 +10,7 @@ import { getClouds } from "../../lib/data/clouds";
 import { getListItems } from "../../lib/list-items";
 import { siteName } from "../../lib/site-meta";
 import { absoluteUrl } from "../../lib/site-urls";
+import { jsonForScript } from "../../lib/json-script";
 
 const clouds = await getClouds();
 const category = getCategoryBySlug(clouds, Astro.params.slug ?? "");
@@ -58,7 +59,7 @@ const listHref = asset(`list/?category=${slug}`);
 
 <Base title={pageTitle} description={description} canonical={canonical} nav="list">
   <Fragment slot="head">
-    <script is:inline type="application/ld+json" set:html={JSON.stringify(itemListJsonLd)} />
+    <script is:inline type="application/ld+json" set:html={jsonForScript(itemListJsonLd)} />
   </Fragment>
 
   <SidebarShell railLabel={category}>

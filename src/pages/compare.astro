@@ -5,6 +5,7 @@ import CompareTable from "../components/CompareTable.astro";
 import { COMPARE_ROWS, toCompareCloud, type CompareCloud } from "../lib/compare";
 import { getClouds } from "../lib/data/clouds";
 import { getAllMergedClouds, getFeaturedSlugs } from "../lib/profile";
+import { jsonForScript } from "../lib/json-script";
 import { absoluteUrl } from "../lib/site-urls";
 
 const pageTitle =
@@ -41,7 +42,7 @@ const initialColumns: (CompareCloud | undefined)[] = [
   paramC ? compareBySlug[paramC] : undefined,
 ];
 
-const comparePayload = JSON.stringify({
+const comparePayload = jsonForScript({
   clouds: compareBySlug,
   rows: COMPARE_ROWS,
   names: sortedNames,
@@ -119,6 +120,7 @@ const comparePayload = JSON.stringify({
     import { clear, getItems, setItems } from "../lib/compare-store";
     import { getPickerSlugs, initComparePickers, setPickerSlugs } from "../lib/compare-picker";
     import { renderVisitLink } from "../lib/external-link-icon";
+    import { escapeHtml } from "../lib/html-escape";
 
     const MAX_COLUMNS = 3;
     const baseUrl = clientBasePath();
@@ -246,8 +248,8 @@ const comparePayload = JSON.stringify({
             <div class="flex flex-col gap-1">
               ${
                 cloud.hasProfile
-                  ? `<a href="${baseUrl}${cloud.slug}/" class="hover:text-bright-tangerine transition-colors no-underline">${cloud.name}</a>`
-                  : `<span>${cloud.name}</span>`
+                  ? `<a href="${baseUrl}${encodeURIComponent(cloud.slug)}/" class="hover:text-bright-tangerine transition-colors no-underline">${escapeHtml(cloud.name)}</a>`
+                  : `<span>${escapeHtml(cloud.name)}</span>`
               }
               ${renderVisitLink(cloud.url)}
             </div>
@@ -260,14 +262,14 @@ const comparePayload = JSON.stringify({
           const cells = columns
             .map((cloud) => {
               if (row.key === "score") {
-                return `<td class="text-rich-earth px-4 py-3 align-top break-words"><span class="inline-flex items-center gap-1 rounded-full font-medium px-2.5 py-1 text-[11px] ${scoreBadgeClass(cloud.score)}" title="Criteria Score: ${cloud.score}/3">${cloud.score}/3</span></td>`;
+                return `<td class="text-rich-earth px-4 py-3 align-top break-words"><span class="inline-flex items-center gap-1 rounded-full font-medium px-2.5 py-1 text-[11px] ${scoreBadgeClass(cloud.score)}" title="Criteria Score: ${Number(cloud.score)}/3">${Number(cloud.score)}/3</span></td>`;
               }
-              return `<td class="text-rich-earth px-4 py-3 align-top break-words">${formatValue(row.key, cloud)}</td>`;
+              return `<td class="text-rich-earth px-4 py-3 align-top break-words">${escapeHtml(formatValue(row.key, cloud))}</td>`;
             })
             .join("");
           return `
           <tr class="border-b border-clay-beige last:border-b-0">
-            <th scope="row" class="text-left text-warm-stone font-medium px-4 py-3 align-top whitespace-nowrap">${row.label}</th>
+            <th scope="row" class="text-left text-warm-stone font-medium px-4 py-3 align-top whitespace-nowrap">${escapeHtml(row.label)}</th>
             ${cells}
           </tr>`;
         })

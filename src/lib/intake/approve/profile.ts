@@ -13,6 +13,7 @@ import {
   type ClaudeResult,
 } from "../evaluate/llm";
 import type { Guard, Stmt } from "../repo";
+import { cleanProfileList, cleanProfileText } from "./profile-text";
 
 export const PROFILE_MODEL = "claude-sonnet-5";
 export const PROFILE_MAX_TOKENS = 2048;
@@ -156,7 +157,6 @@ const FRONTMATTER = /^---[ \t]*\n([\s\S]*?)^---[ \t]*(?:\n|$(?![\s\S]))([\s\S]*)
 
 const str = (v: unknown): string | null =>
   v === null || v === undefined || v === "" ? null : String(v);
-const strList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 
 /** Parse generated MDX into a draft row. Throws when there is no usable frontmatter. */
 export function profileRowFromMdx(mdx: string): ProfileRow {
@@ -169,24 +169,28 @@ export function profileRowFromMdx(mdx: string): ProfileRow {
   const pricing = str(fm.pricingModel);
   const socials =
     fm.socials && typeof fm.socials === "object" && !Array.isArray(fm.socials)
-      ? Object.fromEntries(Object.entries(fm.socials).map(([k, v]) => [k, String(v)]))
+      ? Object.fromEntries(
+          Object.entries(fm.socials)
+            .map(([k, v]) => [k, cleanProfileText(v)] as const)
+            .filter((entry): entry is readonly [string, string] => entry[1] !== null)
+        )
       : {};
   const updates = Array.isArray(fm.updates)
     ? (fm.updates as Record<string, unknown>[]).map((u) => {
         const out: ProfileUpdate = {
           date: String(u.date instanceof Date ? u.date.toISOString().slice(0, 10) : u.date),
-          kind: String(u.kind),
-          title: String(u.title),
-          body: String(u.body),
+          kind: cleanProfileText(u.kind) ?? "",
+          title: cleanProfileText(u.title) ?? "",
+          body: cleanProfileText(u.body) ?? "",
         };
-        if (u.url) out.url = String(u.url);
+        if (u.url) out.url = cleanProfileText(u.url) ?? "";
         return out;
       })
     : [];
   return {
     status: "draft",
-    tagline: str(fm.tagline),
-    headquarters: str(fm.headquarters),
+    tagline: cleanProfileText(fm.tagline),
+    headquarters: cleanProfileText(fm.headquarters),
     foundedYear:
       founded === null || founded === undefined || !Number.isInteger(Number(founded))
         ? null
@@ -195,8 +199,8 @@ export function profileRowFromMdx(mdx: string): ProfileRow {
       pricing && (PRICING_MODELS as readonly string[]).includes(pricing) ? pricing : null,
     openSource: typeof fm.openSource === "boolean" ? fm.openSource : null,
     logo: str(fm.logo),
-    regions: strList(fm.regions),
-    services: strList(fm.services),
+    regions: cleanProfileList(fm.regions),
+    services: cleanProfileList(fm.services),
     socials,
     bodyMd: bodyTrimmed ? `${bodyTrimmed}\n` : "",
     updates,

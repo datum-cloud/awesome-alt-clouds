@@ -1,0 +1,49 @@
+{
+ "_comment": "Profile text written at approve time (LLM output from the candidate's own site). Asserted from tests/test_profile_text.py and src/lib/intake/approve/profile-text.test.ts.",
+ "cases": [
+  {
+   "in": "Fast GPUs for everyone",
+   "out": "Fast GPUs for everyone"
+  },
+  {
+   "in": "  padded  ",
+   "out": "padded"
+  },
+  {
+   "in": "</script><img src=x onerror=alert(1)>",
+   "out": "/scriptimg src=x onerror=alert(1)"
+  },
+  {
+   "in": "a <b>bold</b> claim",
+   "out": "a bbold/b claim"
+  },
+  {
+   "in": "line\nbreak\tand\u0000nul",
+   "out": "line break and nul"
+  },
+  {
+   "in": "sep arators here",
+   "out": "sep arators here"
+  },
+  {
+   "in": "Tom & Jerry's \"Cloud\"",
+   "out": "Tom & Jerry's \"Cloud\""
+  },
+  {
+   "in": "Über Cloud 雲",
+   "out": "Über Cloud 雲"
+  },
+  {
+   "in": "<>",
+   "out": null
+  },
+  {
+   "in": "",
+   "out": null
+  },
+  {
+   "in": "   ",
+   "out": null
+  }
+ ]
+}

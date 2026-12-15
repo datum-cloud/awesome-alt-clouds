@@ -9,6 +9,7 @@ import { asset } from "../lib/assets";
 import { blockSearchBots, sitePreview } from "../lib/site";
 import { defaultDescription, defaultTitle, socialDescription, socialTitle } from "../lib/site-meta";
 import { absoluteUrl, defaultCanonical, defaultOgImage, homepageUrl, siteRoot } from "../lib/site-urls";
+import { jsonForScript } from "../lib/json-script";
 
 export interface Props {
   title?: string;
@@ -125,7 +126,7 @@ const fontFaces = [
         <script
           is:inline
           type="application/ld+json"
-          set:html={JSON.stringify({
+          set:html={jsonForScript({
             "@context": "https://schema.org",
             "@graph": [
               {

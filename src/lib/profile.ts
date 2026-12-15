@@ -1,11 +1,6 @@
 import type { CloudWithSlug } from "./clouds";
 import { getClouds } from "./data/clouds";
-import {
-  getProfiles,
-  getPublishableProfiles,
-  type CloudProfile,
-  type ProfileStatus,
-} from "./data/profiles";
+import { getPublishableProfiles, type CloudProfile, type ProfileStatus } from "./data/profiles";
 
 export {
   getProfile,
@@ -75,9 +70,12 @@ export function mergeCloudWithProfile(
   };
 }
 
-/** All clouds merged with their optional profile (for compare, exports, etc.). */
+/**
+ * All clouds merged with their profile when it is publishable (for compare, exports, etc.).
+ * Drafts stay out, through the same publish gate as the list and the detail pages.
+ */
 export async function getAllMergedClouds(clouds?: CloudWithSlug[]): Promise<MergedCloud[]> {
-  const [list, profiles] = await Promise.all([clouds ?? getClouds(), getProfiles()]);
+  const [list, profiles] = await Promise.all([clouds ?? getClouds(), getPublishableProfiles()]);
   const profileBySlug = new Map(profiles.map((p) => [p.id, p]));
   return list.map((cloud) => mergeCloudWithProfile(cloud, profileBySlug.get(cloud.slug)));
 }

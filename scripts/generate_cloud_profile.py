@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from lib.clouds_repo import get_cloud
 from lib.db import DbError, connect
 from lib.fetcher import fetch_page_with_fallback
+from lib.profile_text import clean_profile_list, clean_profile_text
 from lib.profiles_repo import (
     PRICING_MODELS,
     ProfileRow,
@@ -264,6 +265,16 @@ def profile_row_from_mdx(mdx: str) -> ProfileRow:
     row.status = "draft"
     if row.pricing_model not in PRICING_MODELS:
         row.pricing_model = None
+    row.tagline = clean_profile_text(row.tagline)
+    row.headquarters = clean_profile_text(row.headquarters)
+    row.regions = clean_profile_list(row.regions)
+    row.services = clean_profile_list(row.services)
+    socials = ((k, clean_profile_text(v)) for k, v in row.socials.items())
+    row.socials = {k: v for k, v in socials if v}
+    for update in row.updates:
+        for key in ("kind", "title", "body", "url"):
+            if key in update:
+                update[key] = clean_profile_text(update[key]) or ""
     return row
 
 
