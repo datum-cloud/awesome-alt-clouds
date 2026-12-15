@@ -53,8 +53,10 @@ env:
   # Which runner evaluates and approves intake rows: `actions` (the GitHub workflows) or
   # `server` (the admin console runs them inside the request). Exactly one is live; the
   # server publishes this value to the `settings` table and the Python jobs exit without
-  # work when it is `server`. Flipped to `server` by the cutover PR.
-  INTAKE_RUNNER: actions
+  # work when it is `server`. Production runs `server`: the in-process scheduler evaluates
+  # queued rows, ANTHROPIC_API_KEY goes to the workload, and INTAKE_DISPATCH_TOKEN is
+  # optional (without it README.md/WATCHLIST.md wait for the nightly sync-readme run).
+  INTAKE_RUNNER: server
 
 jobs:
   deploy:
@@ -97,8 +99,8 @@ jobs:
           TURSO_ORG: ${{ vars.TURSO_ORG }}
           ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
-          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER }}
-          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID }}
+          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER || secrets.ADMIN_OIDC_ISSUER }}
+          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID || secrets.ADMIN_OIDC_CLIENT_ID }}
           ADMIN_OIDC_CLIENT_SECRET: ${{ secrets.ADMIN_OIDC_CLIENT_SECRET }}
           ADMIN_EMAIL_DOMAINS: ${{ vars.ADMIN_EMAIL_DOMAINS }}
           ADMIN_OIDC_ALLOWED_GROUPS: ${{ vars.ADMIN_OIDC_ALLOWED_GROUPS }}
@@ -270,8 +272,8 @@ jobs:
           TURSO_ORG: ${{ vars.TURSO_ORG }}
           ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
-          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER }}
-          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID }}
+          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER || secrets.ADMIN_OIDC_ISSUER }}
+          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID || secrets.ADMIN_OIDC_CLIENT_ID }}
           ADMIN_OIDC_CLIENT_SECRET: ${{ secrets.ADMIN_OIDC_CLIENT_SECRET }}
           ADMIN_EMAIL_DOMAINS: ${{ vars.ADMIN_EMAIL_DOMAINS }}
           ADMIN_OIDC_ALLOWED_GROUPS: ${{ vars.ADMIN_OIDC_ALLOWED_GROUPS }}
