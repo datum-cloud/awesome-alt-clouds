@@ -2,66 +2,18 @@
 export const prerender = false;
 
 import AltchaWidget from "../../../components/AltchaWidget.astro";
-import Base from "../../../layouts/Base.astro";
+import AdminShell from "../../../components/admin/AdminShell.astro";
 import { asset } from "../../../lib/assets";
-import { submitDescription, submitTitle } from "../../../lib/site-meta";
-import { absoluteUrl } from "../../../lib/site-urls";
 
 const homeUrl = asset("");
-const submitCanonical = `${absoluteUrl("awesome/submit")}/`;
 const apiUrl = asset("api/awesome/submissions");
 const statusBase = asset("awesome/submit/status/");
 const listBase = asset("");
 ---
 
-<Base
-  title={submitTitle}
-  description={submitDescription}
-  canonical={submitCanonical}
- 
->
-  <div class="legacy-page flex items-center justify-center bg-paper text-midnight">
-    <div
-      class="container relative bg-white border-2 border-midnight max-w-xl w-full p-10 overflow-hidden"
-    >
-      <!-- Constellation decoration -->
-      <svg
-        class="absolute top-6 right-6 w-[60px] h-[60px] opacity-15 pointer-events-none"
-        viewBox="0 0 60 60"
-      >
-        <circle cx="10" cy="15" r="3" class="fill-soft-sage"></circle>
-        <circle cx="30" cy="8" r="2" class="fill-soft-sage"></circle>
-        <circle cx="50" cy="20" r="3" class="fill-soft-sage"></circle>
-        <circle cx="25" cy="35" r="2" class="fill-soft-sage"></circle>
-        <circle cx="45" cy="45" r="3" class="fill-soft-sage"></circle>
-        <circle cx="15" cy="50" r="2" class="fill-soft-sage"></circle>
-        <line x1="10" y1="15" x2="30" y2="8" stroke="#A3B18A" stroke-width="1"></line>
-        <line x1="30" y1="8" x2="50" y2="20" stroke="#A3B18A" stroke-width="1"></line>
-        <line x1="25" y1="35" x2="45" y2="45" stroke="#A3B18A" stroke-width="1"></line>
-        <line x1="10" y1="15" x2="25" y2="35" stroke="#A3B18A" stroke-width="1"></line>
-        <line x1="25" y1="35" x2="15" y2="50" stroke="#A3B18A" stroke-width="1"></line>
-      </svg>
-
-      <!-- Main Form -->
+<AdminShell title="Add a cloud" active="submit">
+  <div class="relative w-full max-w-xl border-2 border-midnight bg-white p-8 max-md:p-5">
       <div id="form-section">
-        <a
-          href={asset("awesome/")}
-          class="back-link inline-flex items-center gap-1.5 text-warm-stone hover:text-rich-earth text-sm mb-5 no-underline transition-colors"
-        >
-          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M15 19l-7-7 7-7"></path>
-          </svg>
-          Admin console
-        </a>
-        <h1
-          class="font-serif text-3xl font-semibold text-rich-earth mb-2 tracking-tight"
-        >
-          Add a Cloud
-        </h1>
         <p class="text-warm-stone leading-relaxed mb-8">
           Expand the cloud atlas! Submit a service and our bot will evaluate it against our
           <a href={`${homeUrl}#criteria`} class="text-bright-tangerine font-medium hover:opacity-80"
@@ -157,7 +109,6 @@ const listBase = asset("");
         </form>
       </div>
 
-    </div>
   </div>
 
   <script>
@@ -314,4 +265,4 @@ const listBase = asset("");
       restore();
     });
   </script>
-</Base>
+</AdminShell>

@@ -1,13 +1,12 @@
 ---
 export const prerender = false;
 
-import Base from "../../../../layouts/Base.astro";
+import AdminShell from "../../../../components/admin/AdminShell.astro";
 import { asset } from "../../../../lib/assets";
 import { safeHttpUrl } from "../../../../lib/data/profiles";
 import { REPORT_CLASS, renderReportHtml } from "../../../../lib/report-html";
 import { parseCriteria } from "../../../../lib/intake/criteria";
 import { getBatchByToken } from "../../../../lib/intake/repo";
-import { absoluteUrl } from "../../../../lib/site-urls";
 
 const NO_STORE = "private, no-store";
 Astro.response.headers.set("Cache-Control", NO_STORE);
@@ -44,30 +43,14 @@ const rows = (found?.submissions ?? []).map((s) => ({
   reportHtml: s.report_md ? renderReportHtml(String(s.report_md)) : null,
 }));
 const pending = rows.some((r) => r.status === "queued" || r.status === "evaluating");
-const canonical = `${absoluteUrl("awesome/submit")}/`;
 ---
 
-<Base
-  title="Submission status"
-  description="Evaluation status of your submission."
-  canonical={canonical}
-
-  noindex
-  showCompareTray={false}
->
+<AdminShell title={found ? "Submission status" : "Status not found"} active="submit">
   {pending && <script is:inline>setTimeout(function(){location.reload()},30000)</script>}
-  <div class="legacy-page bg-paper text-midnight">
-    <div class="container mx-auto w-full max-w-2xl border-2 border-midnight bg-white p-10 max-md:p-5">
-      <a
-        href={asset("awesome/")}
-        class="mb-5 inline-flex items-center gap-1.5 text-sm text-warm-stone no-underline transition-colors hover:text-rich-earth"
-      >
-        &larr; Admin console
-      </a>
+    <div class="w-full max-w-2xl border-2 border-midnight bg-white p-8 max-md:p-5">
       {
         !found ? (
           <>
-            <h1 class="font-serif text-3xl font-semibold text-rich-earth mb-2">Status not found</h1>
             <p class="text-warm-stone leading-relaxed mb-6">
               This status link is unknown or has expired. Check that you copied the whole link.
             </p>
@@ -75,7 +58,6 @@ const canonical = `${absoluteUrl("awesome/submit")}/`;
           </>
         ) : (
           <>
-            <h1 class="font-serif text-3xl font-semibold text-rich-earth mb-2">Submission status</h1>
             <p class="text-warm-stone leading-relaxed mb-2">
               Bookmark this page: the link is your receipt. {pending && "It refreshes every 30 seconds while we evaluate."}
             </p>
@@ -125,5 +107,4 @@ const canonical = `${absoluteUrl("awesome/submit")}/`;
         )
       }
     </div>
-  </div>
-</Base>
+</AdminShell>
