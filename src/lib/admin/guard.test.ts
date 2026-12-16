@@ -276,7 +276,7 @@ describe("ADMIN_SITE_ORIGIN validation", () => {
 });
 
 describe("classifyPath", () => {
-  it.each(["/awesome/login", "/awesome/callback"])("%s is open", (p) =>
+  it.each(["/awesome/login", "/awesome/callback", "/awesome/signed-out"])("%s is open", (p) =>
     expect(classifyPath(p)).toBe("open")
   );
   it.each([
@@ -356,10 +356,54 @@ describe("handleAdminRequest (middleware logic)", () => {
 });
 
 describe("logout", () => {
-  it("clears the session cookie and redirects to login (303)", () => {
-    const r = logoutPOST({ url: new URL(`${SITE}/api/awesome/logout`) } as never) as Response;
+  const logout = () =>
+    logoutPOST({ url: new URL(`${SITE}/api/awesome/logout`) } as never) as Response;
+  it("clears the session cookie and lands on the signed-out page, not login (303)", () => {
+    const r = logout();
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe("/awesome/login");
+    expect(r.headers.get("location")).toBe("/awesome/signed-out");
     expect(r.headers.get("set-cookie")).toMatch(/admin_session=;.*Max-Age=0/);
+    expect(r.headers.get("set-cookie")).not.toMatch(/admin_signed_out=1/);
+  });
+  it("the signed-out page is open", () => {
+    expect(classifyPath("/awesome/signed-out")).toBe("open");
+  });
+});
+
+describe("logout (preview mode)", () => {
+  const basic = `Basic ${Buffer.from("alice:pw").toString("base64")}`;
+  beforeEach(() => {
+    vi.stubEnv("ADMIN_AUTH_MODE", "preview");
+    vi.stubEnv("DATA_ENV", "preview");
+    vi.stubEnv(
+      "ADMIN_PREVIEW_CREDENTIALS_SHA256",
+      createHash("sha256").update("alice:pw", "utf8").digest("hex")
+    );
+  });
+  it("sets the signed-out marker", () => {
+    const r = logoutPOST({ url: new URL(`${SITE}/api/awesome/logout`) } as never) as Response;
+    expect(r.headers.get("location")).toBe("/awesome/signed-out");
+    expect(r.headers.get("set-cookie")).toMatch(/admin_signed_out=1;.*HttpOnly/);
+  });
+  it("with the marker, cached Basic credentials no longer open the console", () => {
+    const headers = { authorization: basic, cookie: "admin_signed_out=1" };
+    const page = requireAdmin({ request: req("/awesome/", { headers }) }) as Response;
+    expect(page.status).toBe(302);
+    expect(page.headers.get("location")).toBe("/awesome/signed-out");
+    expect(page.headers.get("www-authenticate")).toBeNull();
+    const api = requireAdmin({ request: req("/api/awesome/logout", { headers }) }) as Response;
+    expect(api.status).toBe(401);
+    expect(
+      requireAdmin({ request: req("/awesome/", { headers: { authorization: basic } }) })
+    ).toEqual({
+      login: "preview:alice",
+    });
+  });
+  it("login clears the marker and goes back to the console", async () => {
+    const { GET } = await import("../../pages/awesome/login");
+    const r = (await GET({ url: new URL(`${SITE}/awesome/login`) } as never)) as Response;
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/awesome/");
+    expect(r.headers.get("set-cookie")).toMatch(/admin_signed_out=;.*Max-Age=0/);
   });
 });

@@ -2,14 +2,22 @@ import { createHash } from "node:crypto";
 import { assertAdminSiteOrigin } from "../db-guard";
 import { absoluteUrl } from "../site-urls";
 import { emailDomains, emailInDomains } from "./oidc";
-import { SESSION_COOKIE, getCookie, readSession, safeEqual, sessionSecret } from "./session";
+import {
+  SESSION_COOKIE,
+  SIGNED_OUT_COOKIE,
+  getCookie,
+  readSession,
+  safeEqual,
+  sessionSecret,
+} from "./session";
 
 export type AdminContext = { request: Request };
 /** `login` is the audit actor: the JumpCloud email, or `preview:<user>` on previews. */
 export type Admin = { login: string };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const OPEN_PATHS = new Set(["/awesome/login", "/awesome/callback"]);
+const OPEN_PATHS = new Set(["/awesome/login", "/awesome/callback", "/awesome/signed-out"]);
+export const SIGNED_OUT_PATH = "/awesome/signed-out";
 
 /**
  * The site origin from server config, never from the request's Host. An
@@ -142,6 +150,12 @@ export function requireAdmin(context: AdminContext): Admin | Response {
   if (mode === "preview") {
     const expected = previewCredentialsHash();
     if (!expected) return deny(503, "Admin auth is not available");
+    // Signed out on this browser: the cached Basic credentials are ignored until /awesome/login.
+    if (getCookie(request.headers.get("cookie"), SIGNED_OUT_COOKIE) === "1") {
+      return isApi(pathname)
+        ? deny(401, "Unauthorized")
+        : new Response(null, { status: 302, headers: { Location: SIGNED_OUT_PATH } });
+    }
     const actor = previewActor(request, expected);
     if (!actor) {
       const res = deny(401, "Unauthorized");
