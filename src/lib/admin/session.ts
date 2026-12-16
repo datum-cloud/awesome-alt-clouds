@@ -123,6 +123,18 @@ export function sessionCookieHeader(value: string, url: URL): string {
 export function clearSessionCookieHeader(url: URL): string {
   return cookieHeader(SESSION_COOKIE, "", 0, url, "/");
 }
+/**
+ * Preview only: Basic Auth credentials stay cached in the browser, so logout cannot end them.
+ * This marker makes the console treat the browser as signed out until /awesome/login clears it.
+ * It can only deny access, never grant it.
+ */
+export const SIGNED_OUT_COOKIE = "admin_signed_out";
+export function signedOutCookieHeader(url: URL): string {
+  return cookieHeader(SIGNED_OUT_COOKIE, "1", SESSION_TTL_SECONDS, url, "/");
+}
+export function clearSignedOutCookieHeader(url: URL): string {
+  return cookieHeader(SIGNED_OUT_COOKIE, "", 0, url, "/");
+}
 export const TX_PATH = "/awesome/callback";
 export function txCookieHeader(value: string, url: URL): string {
   return cookieHeader(TX_COOKIE, value, TX_TTL_SECONDS, url, TX_PATH);
