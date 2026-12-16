@@ -82,6 +82,10 @@ jobs:
         run: |
           umask 077
           printf '%s' "$DATUM_SA_CREDENTIALS" > "$RUNNER_TEMP/datum-sa.json"
+          # Logs of a public repository are public: mask the service account's email
+          # here, for this and every later step of the job (warnings print it too).
+          sa_email="$(jq -r '.client_email // empty' "$RUNNER_TEMP/datum-sa.json")"
+          if [ -n "$sa_email" ]; then echo "::add-mask::$sa_email"; fi
           datumctl login --credentials "$RUNNER_TEMP/datum-sa.json"
           rm -f "$RUNNER_TEMP/datum-sa.json"
 
