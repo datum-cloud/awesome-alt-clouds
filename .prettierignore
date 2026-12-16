@@ -2,12 +2,11 @@ dist
 node_modules
 .astro
 pnpm-lock.yaml
-public/clouds.json
-public/llms-full.txt
-public/watchlist.json
 docs
 /README.md
 /WATCHLIST.md
 /data/**
 /.github/**
 /analysis/**
+# Parser fixtures: exact bytes matter
+/tests/fixtures/**

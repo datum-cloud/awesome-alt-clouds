@@ -1,9 +1,9 @@
 /**
- * Build-time view model shared by the List/Grid page and category pages.
+ * Request-time view model shared by the List/Grid page and category pages.
  * One record per cloud, with everything the row, the tile and the client filter need.
  */
 import { asset } from "./assets";
-import { cloudLink, clouds, logoUrl, type CloudWithSlug } from "./clouds";
+import { cloudLink, logoUrl, type CloudWithSlug } from "./clouds";
 import { getPublishableProfiles, mergeCloudWithProfile, type MergedCloud } from "./profile";
 import { tagLabel } from "./taxonomy";
 
@@ -34,7 +34,7 @@ export interface ListItem {
   external: boolean;
 }
 
-export async function getListItems(source: CloudWithSlug[] = clouds): Promise<ListItem[]> {
+export async function getListItems(source: readonly CloudWithSlug[]): Promise<ListItem[]> {
   // Pricing comes only from published (reviewed in production) profiles, matching the link rule.
   const profiles = await getPublishableProfiles();
   const profileBySlug = new Map(profiles.map((p) => [p.id, p]));

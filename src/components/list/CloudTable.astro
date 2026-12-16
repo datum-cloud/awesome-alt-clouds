@@ -42,7 +42,7 @@ const { sortable = false } = Astro.props;
    * Figma 1:1304 ("Datum App UI/Tables"): 35px header, 64px rows, 1px midnight rules,
    * 16px horizontal cell padding (Provider has none on the left), 14/20 text
    * (bumped from Figma's 12/16 for legibility),
-   * single-line cells that truncate with an ellipsis.
+   * single-line cells that truncate with an ellipsis (except the provider name, which wraps).
    * Columns size to their content (Provider and Tags are capped in CloudRow) and
    * "What it does" takes the rest, so nothing is clipped on narrower windows. When
    * the table's own container gets too narrow for that, rows reflow into wrapped
@@ -89,9 +89,12 @@ const { sortable = false } = Astro.props;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* The provider name is never cut: it wraps (within CloudRow's 200px cap) instead. */
   .cloud-table :global(.cloud-row > .cloud-row__name) {
     padding-left: 0;
     color: rgb(12 29 49 / 0.8);
+    white-space: normal;
+    overflow: visible;
   }
   /* width 100% + max-width 0: take the leftover width and truncate inside it. */
   .cloud-table :global(.cloud-row > .cloud-row__desc) {

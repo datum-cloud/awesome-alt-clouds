@@ -8,6 +8,7 @@ import { defaultDescription, siteName } from "../lib/site-meta";
 import { absoluteUrl } from "../lib/site-urls";
 import { asset } from "../lib/assets";
 import type { CloudUpdate, MergedCloud } from "../lib/profile";
+import { jsonForScript } from "../lib/json-script";
 
 export interface Props {
   cloud: MergedCloud;
@@ -69,7 +70,7 @@ const profileJsonLd = {
     <script
       is:inline
       type="application/ld+json"
-      set:html={JSON.stringify(profileJsonLd)}
+      set:html={jsonForScript(profileJsonLd)}
     />
   </Fragment>
   <SidebarShell railLabel={`${cloud.name} facts`}>

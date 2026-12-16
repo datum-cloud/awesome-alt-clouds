@@ -1,0 +1,26 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Login Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. <a href=\"/auth\">Log in</a></body></html>",
+  "pages": {},
+  "heads": [],
+  "expected": {
+    "criteria": [
+      {
+        "name": "Transparent Public Pricing",
+        "passed": false,
+        "evidence": "No pricing page found"
+      },
+      {
+        "name": "Usage-based Self-Service",
+        "passed": true,
+        "evidence": "Self-service signup available"
+      },
+      {
+        "name": "Production Indicators",
+        "passed": false,
+        "evidence": "No SLA or status page found"
+      }
+    ],
+    "company_name": "Login Co"
+  }
+}

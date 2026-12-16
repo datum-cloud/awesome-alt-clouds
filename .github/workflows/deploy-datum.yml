@@ -1,18 +1,30 @@
 name: Deploy Datum Compute
 
-# Builds the Astro site, packages it as a unikernel image (Dockerfile.datum) and
-# rolls it out to the awesome-alt-clouds-uk workload in the datum-cloud project
-# on Datum Compute, on the unikernel runtime.
+# Builds the Astro site (SSR), bundles the server, packages it as a unikernel
+# image (Dockerfile.datum) and rolls it out to the awesome-alt-clouds-uk workload
+# in the datum-cloud project on Datum Compute, on the unikernel runtime. Pages
+# read the production Turso database (alt-cloud) at request time.
 #
-# Runs next to deploy-pages.yml, on the same triggers (a push to main or a v* tag),
-# as a separate workflow: the two builds do not depend on each other, so a failure
-# here never blocks GitHub Pages and the reverse. It also does not manage DNS: the
-# workload answers on its generated *.datumproxy.net URL.
-# It can also be run by hand from the Actions tab.
+# SECURITY CHANGE (db-native intake): the workload now gets the READ-WRITE Turso
+# token (TURSO_AUTH_TOKEN_RW), not the read-only one. The server itself writes
+# submissions, graduation requests, watchlist evidence, rate-limit rows, admin
+# approvals and profile status. Anyone who can run code inside the workload, or
+# read its environment, can now modify production data; rotate the token if
+# that is ever in doubt. Every write path is behind ALTCHA, a rate limit or
+# the JumpCloud admin login (see CLAUDE.md, "Runtime environment").
+# The workflow itself still never writes to the database.
+#
+# Runs only for a release: pushing a v* tag (publishing a GitHub release with a new
+# v* tag does that). A merge to main does NOT deploy, so main can collect changes
+# and production moves only when someone cuts a release.
+# (The old GitHub Pages workflow was removed; to roll back, redeploy a pre-cutover tag of this workflow.)
+# It does not manage DNS: the workload answers on its generated *.datumproxy.net URL.
+# It can also be run by hand from the Actions tab, but only from a v* tag (to redeploy
+# or roll back): a dispatch from any other ref, main included, does nothing (the job's
+# `if` guard).
 # See docs/datum-compute.md.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -38,9 +50,22 @@ env:
   HTTP_PORT: 3000
   DATUMCTL_VERSION: 0.23.0
   COMPUTE_PLUGIN_VERSION: v0.12.10
+  # Which runner evaluates and approves intake rows: `actions` (the GitHub workflows) or
+  # `server` (the admin console runs them inside the request). Exactly one is live; the
+  # server publishes this value to the `settings` table and the Python jobs exit without
+  # work when it is `server`. Production runs `server`: the in-process scheduler evaluates
+  # queued rows, ANTHROPIC_API_KEY goes to the workload, and INTAKE_DISPATCH_TOKEN is
+  # optional (without it README.md/WATCHLIST.md wait for the nightly sync-readme run).
+  INTAKE_RUNNER: server
 
 jobs:
   deploy:
+    # Production is only ever touched from a v* (release) tag. A manual run from any other
+    # ref would permanently apply that ref's db/migrations/*.sql to the production database
+    # (recorded in schema_migrations, not reversible) and deploy unreviewed code holding the
+    # read-write Turso token. Rolling back by dispatching from a v* tag still works. A job
+    # skipped by `if` reports as skipped (not failed), which satisfies required checks.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # packages: write pushes the image to GHCR with the job token.
@@ -51,9 +76,6 @@ jobs:
       DATUM_PROJECT: ${{ inputs.project || vars.DATUM_PROJECT || 'datum-cloud' }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          # parse_readme_to_json.py reconstructs dateAdded from `git log -p`.
-          fetch-depth: 0
 
       - id: ref
         name: Name the image
@@ -65,17 +87,100 @@ jobs:
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "image=${IMAGE_REPO}:${tag}" >> "$GITHUB_OUTPUT"
 
-      # ---- Build the site (mirrors deploy-pages.yml) ----------------------
+      # Fails before anything is built if the runtime settings are missing.
+      # Values are never echoed: only the NAMES of empty settings are printed.
+      # GitHub forbids repository secrets/variables that start with GITHUB_, so the
+      # runtime name GITHUB_DISPATCH_TOKEN comes from INTAKE_DISPATCH_TOKEN. The admin
+      # login is JumpCloud OIDC (src/lib/admin/oidc.ts).
+      - name: Check the runtime settings
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN_RW: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+          ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
+          IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
+          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER || secrets.ADMIN_OIDC_ISSUER }}
+          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID || secrets.ADMIN_OIDC_CLIENT_ID }}
+          ADMIN_OIDC_CLIENT_SECRET: ${{ secrets.ADMIN_OIDC_CLIENT_SECRET }}
+          ADMIN_EMAIL_DOMAINS: ${{ vars.ADMIN_EMAIL_DOMAINS }}
+          ADMIN_OIDC_ALLOWED_GROUPS: ${{ vars.ADMIN_OIDC_ALLOWED_GROUPS }}
+          ADMIN_OIDC_GROUPS_CLAIM: ${{ vars.ADMIN_OIDC_GROUPS_CLAIM }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
+          EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP }}
+        run: |
+          missing=""
+          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN_RW TURSO_ORG ALTCHA_HMAC_KEY \
+            IP_HASH_SALT ADMIN_OIDC_ISSUER ADMIN_OIDC_CLIENT_ID ADMIN_OIDC_CLIENT_SECRET \
+            SESSION_SECRET EXTENSION_ORIGINS; do
+            # (runtime names; the repository secret/variable names are in the env block above)
+            [ -n "${!name}" ] || missing="${missing} ${name}"
+          done
+          case "$INTAKE_RUNNER" in
+            server)
+              [ -n "$ANTHROPIC_API_KEY" ] || missing="${missing} ANTHROPIC_API_KEY"
+              # Optional here: without it README.md/WATCHLIST.md wait for the nightly sync.
+              [ -n "$GITHUB_DISPATCH_TOKEN" ] ||
+                echo "::warning::INTAKE_DISPATCH_TOKEN is empty: README.md and WATCHLIST.md update only on the nightly sync-readme run"
+              ;;
+            # Actions mode dispatches every evaluate/approve job: the token is required.
+            actions) [ -n "$GITHUB_DISPATCH_TOKEN" ] || missing="${missing} GITHUB_DISPATCH_TOKEN" ;;
+            *) echo "::error::INTAKE_RUNNER must be server or actions"; exit 1 ;;
+          esac
+          case "${INTAKE_DAILY_EVALUATION_CAP:-200}" in
+            '' | *[!0-9]* | 0) echo "::error::INTAKE_DAILY_EVALUATION_CAP must be a positive whole number"; exit 1 ;;
+          esac
+          if [ -n "$missing" ]; then
+            echo "::error::empty runtime settings:${missing} (GITHUB_DISPATCH_TOKEN comes from the INTAKE_DISPATCH_TOKEN repository secret). See docs/superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md"
+            exit 1
+          fi
+          # Same rule as src/lib/admin/oidc.ts: the server refuses a non-https issuer.
+          case "$ADMIN_OIDC_ISSUER" in
+            https://*) ;;
+            *) echo "::error::ADMIN_OIDC_ISSUER must be an https:// URL"; exit 1 ;;
+          esac
+          # Same rule as src/lib/db-guard.ts with DATA_ENV=production (the server re-checks it).
+          case "$TURSO_DATABASE_URL" in
+            libsql://alt-cloud-"$TURSO_ORG".* | https://alt-cloud-"$TURSO_ORG".*) ;;
+            *) echo "::error::TURSO_DATABASE_URL must point at alt-cloud-${TURSO_ORG}.<host>"; exit 1 ;;
+          esac
+          # Extension origins must be browser-extension origins (chrome-extension://<id>),
+          # never a web origin: a web origin here would skip the ALTCHA check for it.
+          IFS=',' read -ra origins <<< "$EXTENSION_ORIGINS"
+          for o in "${origins[@]}"; do
+            o="${o//[[:space:]]/}"
+            case "$o" in
+              chrome-extension://[a-p]??????????????????????????????? | moz-extension://*) ;;
+              *) echo "::error::EXTENSION_ORIGINS entries must look like chrome-extension://<32-char id>"; exit 1 ;;
+            esac
+          done
+
+      # ---- Migrate the database BEFORE any new code is rolled out ----------
+      # The new server queries tables/columns added by db/migrations; running it against an
+      # unmigrated database would break intake while the (read-only) smoke test stays green.
+      # Migrations are append-only and additive (new tables/columns, never a drop or rewrite),
+      # applied once each and recorded in schema_migrations, so this step is idempotent and
+      # rolling the CODE back never needs a down-migration: old code ignores new objects.
+      # It goes through the same DATA_ENV=production database guard as the server.
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
 
-      - name: Regenerate clouds.json, llms*.txt and watchlist.json
+      - name: Apply database migrations
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+          DATA_ENV: production
         run: |
-          python scripts/parse_readme_to_json.py README.md public/clouds.json
-          python scripts/generate_llms.py public/clouds.json public/
-          python scripts/generate_watchlist_json.py
+          echo "::add-mask::${TURSO_AUTH_TOKEN}"
+          pip install --quiet requests
+          python scripts/db_migrate.py
 
+      # ---- Build the site --------------------------------------------------
+      # Data is read from Turso at request time, so the build needs no database.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v7
         with:
@@ -86,6 +191,15 @@ jobs:
 
       - name: Build Astro site
         run: pnpm build
+
+      # Same Bun as Dockerfile.datum. Folds the SSR handler and its npm packages
+      # into dist/server/bundle.mjs, so the image needs no node_modules.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Bundle the SSR server
+        run: bun compute/bundle.js
 
       # ---- Package and deploy ---------------------------------------------
       - name: Install datumctl
@@ -128,7 +242,8 @@ jobs:
           IMAGE: ${{ steps.ref.outputs.image }}
           VERSION: ${{ steps.ref.outputs.tag }}
         run: |
-          # Uses Dockerfile.datum (found in the context) and the prebuilt dist/.
+          # Uses Dockerfile.datum (found in the context), the prebuilt dist/client
+          # and dist/server/bundle.mjs.
           datumctl compute build --analyze \
             --buildkit-host docker-container://buildx_buildkit_dc0 \
             --build-arg "VERSION=${VERSION}" \
@@ -151,11 +266,44 @@ jobs:
         env:
           IMAGE: ${{ steps.ref.outputs.image }}
           LOCATION: ${{ inputs.location || 'us-central-1,us-east-1' }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          # READ-WRITE on purpose (see the header): the server writes intake data.
+          TURSO_AUTH_TOKEN_RW: ${{ secrets.TURSO_AUTH_TOKEN_RW }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+          ALTCHA_HMAC_KEY: ${{ secrets.ALTCHA_HMAC_KEY }}
+          IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
+          ADMIN_OIDC_ISSUER: ${{ vars.ADMIN_OIDC_ISSUER || secrets.ADMIN_OIDC_ISSUER }}
+          ADMIN_OIDC_CLIENT_ID: ${{ vars.ADMIN_OIDC_CLIENT_ID || secrets.ADMIN_OIDC_CLIENT_ID }}
+          ADMIN_OIDC_CLIENT_SECRET: ${{ secrets.ADMIN_OIDC_CLIENT_SECRET }}
+          ADMIN_EMAIL_DOMAINS: ${{ vars.ADMIN_EMAIL_DOMAINS }}
+          ADMIN_OIDC_ALLOWED_GROUPS: ${{ vars.ADMIN_OIDC_ALLOWED_GROUPS }}
+          ADMIN_OIDC_GROUPS_CLAIM: ${{ vars.ADMIN_OIDC_GROUPS_CLAIM }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          GITHUB_DISPATCH_TOKEN: ${{ secrets.INTAKE_DISPATCH_TOKEN }}
+          EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP }}
         run: |
-          # The static server defaults to HOST=:: (Datum networks are IPv6 only)
-          # and PORT=3000. Access control (basic auth) belongs on the load
-          # balancer, not in this workload. --min is per location, so two
-          # locations with --min 1 give two instances in total.
+          set -o pipefail
+          for secret in "$TURSO_AUTH_TOKEN_RW" "$ALTCHA_HMAC_KEY" "$IP_HASH_SALT" \
+            "$ADMIN_OIDC_CLIENT_SECRET" "$SESSION_SECRET" "$GITHUB_DISPATCH_TOKEN" \
+            "$ANTHROPIC_API_KEY"; do
+            [ -z "$secret" ] || echo "::add-mask::${secret}"
+          done
+          # The model key reaches the workload only when the server runs intake.
+          intake=(--env "INTAKE_RUNNER=${INTAKE_RUNNER}"
+            --env "INTAKE_DAILY_EVALUATION_CAP=${INTAKE_DAILY_EVALUATION_CAP:-200}")
+          [ "$INTAKE_RUNNER" != server ] || intake+=(--env "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}")
+          # Optional in server mode (the check step requires it in actions mode).
+          [ -z "$GITHUB_DISPATCH_TOKEN" ] || intake+=(--env "GITHUB_DISPATCH_TOKEN=${GITHUB_DISPATCH_TOKEN}")
+          # The server defaults to HOST=:: (Datum networks are IPv6 only) and
+          # PORT=3000. Access control (basic auth) belongs on the load balancer,
+          # not in this workload. --min is per location, so two locations with
+          # --min 1 give two instances in total. The workload gets the
+          # READ-WRITE token (TURSO_AUTH_TOKEN_RW, see the header);
+          # DATA_ENV=production makes the server refuse any database but
+          # alt-cloud-<org>. ADMIN_AUTH_MODE is left unset (= JumpCloud OIDC);
+          # ADMIN_SITE_ORIGIN is ignored in production, so it is not passed.
           datumctl compute deploy "$WORKLOAD" \
             --project "$DATUM_PROJECT" \
             --image "$IMAGE" \
@@ -163,6 +311,21 @@ jobs:
             --min 1 \
             --http-port "$HTTP_PORT" \
             --runtime-class unikernel \
+            --env "TURSO_DATABASE_URL=${TURSO_DATABASE_URL}" \
+            --env "TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN_RW}" \
+            --env "DATA_ENV=production" \
+            --env "TURSO_ORG=${TURSO_ORG}" \
+            --env "ALTCHA_HMAC_KEY=${ALTCHA_HMAC_KEY}" \
+            --env "IP_HASH_SALT=${IP_HASH_SALT}" \
+            --env "ADMIN_OIDC_ISSUER=${ADMIN_OIDC_ISSUER}" \
+            --env "ADMIN_OIDC_CLIENT_ID=${ADMIN_OIDC_CLIENT_ID}" \
+            --env "ADMIN_OIDC_CLIENT_SECRET=${ADMIN_OIDC_CLIENT_SECRET}" \
+            --env "ADMIN_EMAIL_DOMAINS=${ADMIN_EMAIL_DOMAINS:-datum.net}" \
+            --env "ADMIN_OIDC_ALLOWED_GROUPS=${ADMIN_OIDC_ALLOWED_GROUPS}" \
+            --env "ADMIN_OIDC_GROUPS_CLAIM=${ADMIN_OIDC_GROUPS_CLAIM:-groups}" \
+            --env "SESSION_SECRET=${SESSION_SECRET}" \
+            --env "EXTENSION_ORIGINS=${EXTENSION_ORIGINS}" \
+            "${intake[@]}" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
           url="$(bin/deploy-url "$RUNNER_TEMP/deploy.log")"
           echo "url=${url}" >> "$GITHUB_OUTPUT"
@@ -208,12 +371,13 @@ jobs:
             echo "::error::$URL returned 200 only $ok times in 20 attempts"
             exit 1
           fi
-          for path in /llms.txt /clouds.json /robots.txt /categories/ai-inference-model-apis/; do
+          # Prerendered (/robots.txt) and database-backed (the rest) routes.
+          for path in /llms.txt /clouds.json /watchlist.json /robots.txt /list/ /categories/workload-clouds/; do
             code="$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$URL$path" || true)"
             echo "GET $path -> $code"
             [ "$code" = 200 ] || { echo "::error::$URL$path returned $code"; exit 1; }
           done
-          # The home page is ~1.5 MB of HTML, so it must be served compressed.
+          # SSR HTML (/list/ is ~1.3 MB) must be served compressed.
           enc="$(curl -s -m 30 -H 'Accept-Encoding: br, gzip' -D - -o /dev/null "$URL/" |
             tr -d '\r' | sed -n 's/^[Cc]ontent-[Ee]ncoding: //p')"
           echo "GET / content-encoding -> ${enc:-none}"

@@ -1,0 +1,22 @@
+---
+// The bot check on the public forms: a self-hosted ALTCHA proof of work (src/lib/intake/altcha.ts).
+// It starts solving as soon as the page loads and puts the payload in a hidden `altcha` input
+// inside the enclosing <form>. The widget script is bundled from npm (no third-party request).
+import { asset } from "../lib/assets";
+
+interface Props {
+  class?: string;
+}
+const { class: className = "mb-6" } = Astro.props;
+---
+
+<altcha-widget
+  class:list={["block", className]}
+  challenge={asset("api/altcha")}
+  name="altcha"
+  auto="onload"
+  configuration='{"hideFooter":true}'></altcha-widget>
+
+<script>
+  import "altcha";
+</script>

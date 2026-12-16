@@ -1,0 +1,182 @@
+{
+  "prompt_block": "- Infrastructure Clouds: Raw capacity (compute, GPU, bare metal, storage, network, edge) priced by resource unit: hours, GB, Gbps. You bring the workload.\n- Workload Clouds: The provider owns a compute- or storage-heavy workload end to end. No provisioning or scaling for the customer, one bill, priced per unit of that workload.\n- Sovereign Clouds: Jurisdiction is the primary reason to buy: owned, operated, and data-resident in a specific country or region under its laws.\n- Service Clouds: Building-block services builders embed in their own cloud or product: identity, billing, communications, feature flags, API gateways, source control, security tooling. Lighter on compute; the value is correctness and reliability.\n- Vertical Clouds: An industry-specific service that runs a regulated or specialized workload, priced on usage: payments and banking infrastructure, HIPAA-grade health data, legal document processing at scale.\n\nPick exactly one category. Hosting country alone does not make a cloud Sovereign: choose\nSovereign only when jurisdiction is the main reason to buy it. Seat- or contract-priced SaaS\nis not Vertical.\n\nAlso provide \"tags\": a JSON array of tag slugs from these vocabularies (use [] if none fit):\n- Workload tags (ONLY when the category is Workload Clouds; at most 4):\n  - App: web-frontend, app-hosting, serverless-functions, edge-functions, wasm-unikernel\n  - Data: postgres-sql, nosql-timeseries, key-value-cache, vector, warehouse-lakehouse, streaming-etl\n  - AI: llm-inference, generative-media, training-finetuning, batch-gpu, speech-voice\n  - Agent: agent-browser, agent-sandbox, agent-search, agent-memory, app-generation\n  - Build & Run: ci-builds, durable-workflow, observability, media-processing, realtime-rtc\n- Tags valid for any category: agent-native, open-source, owns-hardware, gpu\n  (agent-native = agents can sign up, provision and pay via API/MCP)\n- Region tags: \"region:<code>\", e.g. region:ch, region:de, region:eu (lowercase)\nNever invent tags outside these lists.",
+  "cases": [
+    {
+      "input": {
+        "category": "Workload Clouds",
+        "tags": [
+          "llm-inference",
+          "gpu",
+          "region:ch"
+        ]
+      },
+      "output": {
+        "category": "Workload Clouds",
+        "tags": [
+          "llm-inference",
+          "gpu",
+          "region:ch"
+        ]
+      },
+      "warnings": []
+    },
+    {
+      "input": {
+        "category": "Foo Clouds",
+        "tags": [
+          "llm-inference",
+          "gpu"
+        ]
+      },
+      "output": {
+        "category": "Infrastructure Clouds",
+        "tags": [
+          "gpu"
+        ]
+      },
+      "warnings": [
+        "invalid category 'Foo Clouds', defaulting to Infrastructure Clouds",
+        "dropped workload tag 'llm-inference' on Infrastructure Clouds"
+      ]
+    },
+    {
+      "input": {
+        "category": "Infrastructure Clouds",
+        "tags": [
+          "llm-inference",
+          "open-source",
+          "region:de"
+        ]
+      },
+      "output": {
+        "category": "Infrastructure Clouds",
+        "tags": [
+          "open-source",
+          "region:de"
+        ]
+      },
+      "warnings": [
+        "dropped workload tag 'llm-inference' on Infrastructure Clouds"
+      ]
+    },
+    {
+      "input": {
+        "category": "Workload Clouds",
+        "tags": [
+          "vector",
+          "vector",
+          "made-up",
+          7,
+          "region:EU",
+          "region:eu"
+        ]
+      },
+      "output": {
+        "category": "Workload Clouds",
+        "tags": [
+          "vector",
+          "region:eu"
+        ]
+      },
+      "warnings": [
+        "dropped unknown tag 'made-up'",
+        "dropped unknown tag 'region:EU'"
+      ]
+    },
+    {
+      "input": {
+        "category": "Workload Clouds",
+        "tags": [
+          "web-frontend",
+          "app-hosting",
+          "serverless-functions",
+          "edge-functions",
+          "wasm-unikernel",
+          "gpu"
+        ]
+      },
+      "output": {
+        "category": "Workload Clouds",
+        "tags": [
+          "web-frontend",
+          "app-hosting",
+          "serverless-functions",
+          "edge-functions",
+          "gpu"
+        ]
+      },
+      "warnings": [
+        "dropped 'wasm-unikernel': more than 4 workload tags"
+      ]
+    },
+    {
+      "input": {
+        "category": "Sovereign Clouds",
+        "tags": [
+          "agent-native",
+          "open-source",
+          "owns-hardware",
+          "gpu",
+          "region:ch",
+          "region:de",
+          "region:fr",
+          "region:it",
+          "region:es"
+        ]
+      },
+      "output": {
+        "category": "Sovereign Clouds",
+        "tags": [
+          "agent-native",
+          "open-source",
+          "owns-hardware",
+          "gpu",
+          "region:ch",
+          "region:de",
+          "region:fr",
+          "region:it"
+        ]
+      },
+      "warnings": []
+    },
+    {
+      "input": {
+        "category": "Service Clouds",
+        "tags": "not-a-list"
+      },
+      "output": {
+        "category": "Service Clouds",
+        "tags": []
+      },
+      "warnings": []
+    },
+    {
+      "input": {
+        "tags": [
+          "gpu"
+        ]
+      },
+      "output": {
+        "tags": [
+          "gpu"
+        ],
+        "category": "Infrastructure Clouds"
+      },
+      "warnings": [
+        "invalid category None, defaulting to Infrastructure Clouds"
+      ]
+    },
+    {
+      "input": {
+        "category": null
+      },
+      "output": {
+        "category": "Infrastructure Clouds",
+        "tags": []
+      },
+      "warnings": [
+        "invalid category None, defaulting to Infrastructure Clouds"
+      ]
+    }
+  ]
+}

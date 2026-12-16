@@ -1,0 +1,156 @@
+[
+  {
+    "result": {
+      "url": "https://acme.example/",
+      "company_name": "Acme",
+      "score": 3,
+      "fetch_method": "jina",
+      "criteria": [
+        {
+          "name": "Transparent Public Pricing",
+          "passed": true,
+          "evidence": "Pricing page found at https://acme.example/pricing"
+        },
+        {
+          "name": "Usage-based Self-Service",
+          "passed": true,
+          "evidence": "Self-service signup available"
+        },
+        {
+          "name": "Production Indicators",
+          "passed": true,
+          "evidence": "SLA mentioned on website"
+        }
+      ]
+    },
+    "ai_metadata": {
+      "name": "Acme",
+      "description": "Provides GPU cloud.",
+      "category": "Workload Clouds",
+      "tags": [
+        "batch-gpu",
+        "gpu"
+      ]
+    },
+    "markdown": "### Acme\n\n**URL:** https://acme.example/\n**Score:** 3/3 :green_circle: Ready to Merge\n\n| Criteria | Status | Evidence |\n|----------|--------|----------|\n| Transparent Public Pricing | :white_check_mark: | Pricing page found at https://acme.example/pricing |\n| Usage-based Self-Service | :white_check_mark: | Self-service signup available |\n| Production Indicators | :white_check_mark: | SLA mentioned on website |\n\n**AI-Generated Entry:**\n- **Name:** Acme\n- **Description:** Provides GPU cloud.\n- **Category:** Workload Clouds\n- **Tags:** batch-gpu, gpu\n\n:white_check_mark: Will be included in PR\n"
+  },
+  {
+    "result": {
+      "url": "https://acme.example/",
+      "company_name": "Acme",
+      "score": 2,
+      "fetch_method": "direct",
+      "criteria": [
+        {
+          "name": "A",
+          "passed": true,
+          "evidence": "x"
+        },
+        {
+          "name": "B",
+          "passed": true,
+          "evidence": "y"
+        },
+        {
+          "name": "C",
+          "passed": false,
+          "evidence": "z"
+        }
+      ]
+    },
+    "ai_metadata": {
+      "name": "Acme",
+      "description": "Offers things.",
+      "category": "Service Clouds",
+      "tags": []
+    },
+    "markdown": "### Acme\n\n**URL:** https://acme.example/\n**Score:** 2/3 :yellow_circle: Needs Review\n\n| Criteria | Status | Evidence |\n|----------|--------|----------|\n| A | :white_check_mark: | x |\n| B | :white_check_mark: | y |\n| C | :x: | z |\n\n**AI-Generated Entry:**\n- **Name:** Acme\n- **Description:** Offers things.\n- **Category:** Service Clouds\n- **Tags:** none\n\n:white_check_mark: Will be included in PR\n"
+  },
+  {
+    "result": {
+      "url": "https://acme.example/",
+      "company_name": "Acme",
+      "score": 1,
+      "fetch_method": "jina",
+      "criteria": [
+        {
+          "name": "A",
+          "passed": true,
+          "evidence": "x"
+        },
+        {
+          "name": "B",
+          "passed": false,
+          "evidence": "y"
+        }
+      ]
+    },
+    "ai_metadata": null,
+    "markdown": "### Acme\n\n**URL:** https://acme.example/\n**Score:** 1/3 :red_circle: Does Not Meet Criteria\n\n| Criteria | Status | Evidence |\n|----------|--------|----------|\n| A | :white_check_mark: | x |\n| B | :x: | y |\n\n:x: Does not meet minimum criteria (2/3)\n"
+  },
+  {
+    "result": {
+      "url": "https://acme.example/",
+      "company_name": "Acme",
+      "score": 2,
+      "fetch_failed": true,
+      "needs_manual_review": true,
+      "fetch_method": null,
+      "criteria": [
+        {
+          "name": "A",
+          "passed": null,
+          "evidence": "Could not verify (site protected)"
+        }
+      ]
+    },
+    "ai_metadata": null,
+    "markdown": "### Acme\n\n**URL:** https://acme.example/\n**Score:** 2/3 :orange_circle: Needs Manual Review\n\n:warning: **Could not fetch website** (likely Cloudflare protected). Criteria could not be verified automatically.\n\n\n| Criteria | Status | Evidence |\n|----------|--------|----------|\n| A | :grey_question: | Could not verify (site protected) |\n\n:warning: Could not generate AI metadata\n"
+  },
+  {
+    "result": {
+      "url": "https://acme.example/",
+      "company_name": "Acme",
+      "score": 2,
+      "fetch_method": "claude",
+      "recommendation": "Pricing and status page found, looks legit",
+      "needs_manual_review": true,
+      "criteria": [
+        {
+          "name": "A",
+          "passed": true,
+          "evidence": "https://acme.example/pricing"
+        },
+        {
+          "name": "B",
+          "passed": true,
+          "evidence": "Not found"
+        }
+      ]
+    },
+    "ai_metadata": {
+      "name": "Acme",
+      "description": "Delivers things.",
+      "category": "Service Clouds",
+      "tags": []
+    },
+    "markdown": "### Acme\n\n**URL:** https://acme.example/\n**Score:** 2/3 :yellow_circle: Needs Review *(verified via LLM)*\n\n> :mag: Pricing and status page found, looks legit\n\n| Criteria | Status | Evidence |\n|----------|--------|----------|\n| A | :white_check_mark: | [https://acme.example/pricing](https://acme.example/pricing) |\n| B | :white_check_mark: | Not found |\n\n**AI-Generated Entry:**\n- **Name:** Acme\n- **Description:** Delivers things.\n- **Category:** Service Clouds\n- **Tags:** none\n\n:warning: Will be included in PR but **requires manual verification** of criteria\n"
+  },
+  {
+    "result": {
+      "url": "https://acme.example/",
+      "company_name": "Acme",
+      "score": 2,
+      "fetch_method": "jina",
+      "criteria": [
+        {
+          "name": "A",
+          "passed": true,
+          "evidence": "x"
+        }
+      ]
+    },
+    "ai_metadata": null,
+    "markdown": "### Acme\n\n**URL:** https://acme.example/\n**Score:** 2/3 :yellow_circle: Needs Review\n\n| Criteria | Status | Evidence |\n|----------|--------|----------|\n| A | :white_check_mark: | x |\n\n:warning: Could not generate AI metadata\n"
+  }
+]

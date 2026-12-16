@@ -1,0 +1,6 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Form Co</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. <form><input name=\"x\"> Email address <button>Send</button></form></body></html>",
+  "pages": {},
+  "heads": []
+}

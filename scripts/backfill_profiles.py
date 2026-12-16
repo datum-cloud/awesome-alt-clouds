@@ -2,16 +2,15 @@
 """
 Batch driver for profile generation.
 
-Reads public/clouds.json, skips clouds that already have an MDX file,
-calls generate_cloud_profile.py for up to BATCH_SIZE clouds, then writes
-a summary report at backfill_summary.json.
+Reads the clouds from the database, skips clouds that already have a profile,
+calls generate_cloud_profile.py (which stores a draft profile in the database)
+for up to BATCH_SIZE clouds, then writes a summary report at backfill_summary.json.
 
 Env vars:
   BATCH_SIZE          — max clouds to process (default: 20)
   CATEGORY_FILTER     — only process clouds in this category (optional, exact match)
   SCORE_FILTER        — only process clouds with this score: "2", "3", or "all" (default: "3")
-  CONTENT_DIR         — path to MDX content dir (default: src/content/clouds)
-  CLOUDS_JSON         — path to clouds.json (default: public/clouds.json)
+  TURSO_DATABASE_URL / TURSO_AUTH_TOKEN — the database to read clouds from and write profiles to
   LLM_PROVIDER        — passed through to generate_cloud_profile ("claude" default, or "qwen")
   ANTHROPIC_API_KEY   — passed through to generate_cloud_profile (claude provider)
   QWEN_BASE_URL       — passed through to generate_cloud_profile (qwen provider)
@@ -22,22 +21,31 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
+from lib.clouds_repo import list_clouds
+from lib.db import Db, connect
 from lib.slugify import slugify
 
 
-def load_clouds(clouds_json_path: str) -> list[dict]:
-    with open(clouds_json_path) as f:
-        return json.load(f)
+def load_clouds(db: Db) -> list[dict]:
+    """All clouds as dicts (name/url/description/score/categories)."""
+    return [
+        {
+            "name": c.name,
+            "url": c.url,
+            "description": c.description,
+            "score": c.score,
+            "categories": [c.category],
+        }
+        for c in list_clouds(db)
+    ]
 
 
-def get_existing_slugs(content_dir: str) -> set[str]:
-    p = Path(content_dir)
-    if not p.exists():
-        return set()
-    return {f.stem for f in p.glob("*.mdx")}
+def get_existing_slugs(db: Db) -> set[str]:
+    """Slugs of clouds that already have a profile row."""
+    rows = db.execute("SELECT c.slug AS slug FROM profiles p JOIN clouds c ON c.id = p.cloud_id")
+    return {r["slug"] for r in rows}
 
 
 def select_candidates(
@@ -47,7 +55,7 @@ def select_candidates(
     score_filter: str,
     batch_size: int,
 ) -> list[dict]:
-    """Filter clouds by score/category, skip ones with existing MDX, cap at batch_size."""
+    """Filter clouds by score/category, skip ones with an existing profile, cap at batch_size."""
     candidates = []
     for cloud in clouds:
         slug = slugify(cloud["name"])
@@ -64,7 +72,7 @@ def select_candidates(
     return candidates
 
 
-def _run_generator(cloud: dict, output_path: str) -> subprocess.CompletedProcess:
+def _run_generator(cloud: dict) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env.update({
         "CLOUD_NAME": cloud["name"],
@@ -72,7 +80,6 @@ def _run_generator(cloud: dict, output_path: str) -> subprocess.CompletedProcess
         "CLOUD_SCORE": str(cloud.get("score", 3)),
         "CLOUD_CATEGORIES": ",".join(cloud.get("categories", [])),
         "CLOUD_DESCRIPTION": cloud.get("description", ""),
-        "OUTPUT_PATH": output_path,
         "DRY_RUN": "false",
     })
     return subprocess.run(
@@ -87,18 +94,17 @@ def main():
     batch_size = int(os.environ.get("BATCH_SIZE", "20"))
     category_filter = os.environ.get("CATEGORY_FILTER", "").strip() or None
     score_filter = os.environ.get("SCORE_FILTER", "3")
-    content_dir = os.environ.get("CONTENT_DIR", "src/content/clouds")
-    clouds_json = os.environ.get("CLOUDS_JSON", "public/clouds.json")
     dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
 
-    clouds = load_clouds(clouds_json)
-    existing_slugs = get_existing_slugs(content_dir)
+    db = connect()
+    clouds = load_clouds(db)
+    existing_slugs = get_existing_slugs(db)
     candidates = select_candidates(
         clouds, existing_slugs, category_filter, score_filter, batch_size
     )
 
     print(f"Total clouds:        {len(clouds)}")
-    print(f"Already have MDX:    {len(existing_slugs)}")
+    print(f"Already have profile: {len(existing_slugs)}")
     print(f"Candidates batch:    {len(candidates)} (cap {batch_size})")
     if category_filter:
         print(f"Category filter:     {category_filter}")
@@ -114,10 +120,12 @@ def main():
 
     for cloud in candidates:
         slug = slugify(cloud["name"])
-        output_path = os.path.join(content_dir, f"{slug}.mdx")
         print(f"\n--- Generating: {cloud['name']} ({slug}) ---")
 
-        result = _run_generator(cloud, output_path)
+        report_path = "profile_generation_report.json"
+        if os.path.exists(report_path):
+            os.remove(report_path)  # never pick up a previous cloud's report
+        result = _run_generator(cloud)
         print(result.stdout)
 
         if result.returncode != 0:
@@ -129,7 +137,6 @@ def main():
             })
             continue
 
-        report_path = "profile_generation_report.json"
         if os.path.exists(report_path):
             with open(report_path) as f:
                 reports.append(json.load(f))

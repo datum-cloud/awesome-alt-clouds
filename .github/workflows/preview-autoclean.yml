@@ -1,19 +1,29 @@
 name: Preview Datum Compute autoclean
 
-# Removes the preview of a branch when the branch is deleted (for example after
-# a merged PR). Deploying a preview stays manual (preview-datum.yml). Cleanup is
-# safe to run for a branch that never had a preview. `delete` runs the workflow
-# from the default branch, so this file has to be on main before it triggers.
+# Removes the preview of a branch (workload and Turso database) when the branch is
+# deleted or a pull request from it is closed (merged or not). These and a manual
+# preview-cleanup.yml run are the only ways a preview goes away: a failed deploy
+# keeps it (preview-datum.yml). Deploying a preview stays manual. Cleanup is safe
+# to run for a branch that never had a preview. `delete` and `pull_request_target`
+# run the workflow from the default branch, so this file has to be on main before
+# it triggers.
+#
+# pull_request_target runs with this repository's secrets, so this workflow must
+# never check out or run the pull request's code: it checks out the default
+# branch only and uses the head branch NAME, and only for pull requests from this
+# repository (a fork's branch name could match one of ours).
 # See docs/datum-compute-previews.md.
 on:
   delete:
+  pull_request_target:
+    types: [closed]
 
 permissions:
   contents: read
 
 # Same queue as preview-datum.yml and preview-cleanup.yml for the branch.
 concurrency:
-  group: alt-cloud-preview-${{ github.event.ref }}
+  group: alt-cloud-preview-${{ github.event_name == 'delete' && github.event.ref || github.event.pull_request.head.ref }}
   cancel-in-progress: false
 
 env:
@@ -29,21 +39,27 @@ jobs:
     # merged entry and never get a preview either.
     if: >-
       github.repository == 'datum-cloud/awesome-alt-clouds' &&
-      github.event.ref_type == 'branch' &&
-      !startsWith(github.event.ref, 'dependabot/') &&
-      !startsWith(github.event.ref, 'renovate/') &&
-      !startsWith(github.event.ref, 'submission-') &&
-      !startsWith(github.event.ref, 'graduation-')
+      (
+        (github.event_name == 'delete' && github.event.ref_type == 'branch') ||
+        (github.event_name == 'pull_request_target' &&
+          github.event.pull_request.head.repo.full_name == github.repository)
+      ) &&
+      !startsWith(github.event_name == 'delete' && github.event.ref || github.event.pull_request.head.ref, 'dependabot/') &&
+      !startsWith(github.event_name == 'delete' && github.event.ref || github.event.pull_request.head.ref, 'renovate/') &&
+      !startsWith(github.event_name == 'delete' && github.event.ref || github.event.pull_request.head.ref, 'submission-') &&
+      !startsWith(github.event_name == 'delete' && github.event.ref || github.event.pull_request.head.ref, 'graduation-')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: datum-compute-preview
     env:
       DATUM_PROJECT: ${{ vars.DATUM_PROJECT || 'datum-cloud' }}
-      PREVIEW_BRANCH: ${{ github.event.ref }}
+      PREVIEW_BRANCH: ${{ github.event_name == 'delete' && github.event.ref || github.event.pull_request.head.ref }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          # Never the pull request's code (see the header).
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Check preview names
@@ -73,3 +89,14 @@ jobs:
         run: |
           bash .github/scripts/preview.sh cleanup
           echo "Preview of \`${PREVIEW_BRANCH}\` removed (or there was none)." >> "$GITHUB_STEP_SUMMARY"
+
+      # alt-clouds-pv-<slug>, named by the same preview.sh helper as the
+      # workload. Never fails the run (a branch may never have had a database).
+      - name: Destroy the preview database
+        env:
+          TURSO_API_TOKEN: ${{ secrets.PREVIEW_TURSO_API_TOKEN }}
+          TURSO_ORG: ${{ vars.TURSO_ORG }}
+        run: |
+          bash .github/scripts/preview.sh install-turso
+          bash .github/scripts/preview.sh db-destroy
+          echo "Preview database of \`${PREVIEW_BRANCH}\` removed (or there was none)." >> "$GITHUB_STEP_SUMMARY"

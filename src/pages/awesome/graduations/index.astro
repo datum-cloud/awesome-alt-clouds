@@ -1,0 +1,79 @@
+---
+export const prerender = false;
+
+import AdminShell from "../../../components/admin/AdminShell.astro";
+import { asset } from "../../../lib/assets";
+import { STATUSES, isStatus, listGraduations, parseId } from "../../../lib/admin/queries";
+
+const statusParam = Astro.url.searchParams.get("status");
+const status = isStatus(statusParam) ? statusParam : null;
+const page = parseId(Astro.url.searchParams.get("page")) ?? 1;
+const { items, hasMore } = await listGraduations(status, Math.min(page, 10_000));
+
+const href = (p: number, s: string | null) => {
+  const q = new URLSearchParams();
+  if (s) q.set("status", s);
+  if (p > 1) q.set("page", String(p));
+  const qs = q.toString();
+  return asset(`awesome/graduations/${qs ? `?${qs}` : ""}`);
+};
+---
+
+<AdminShell title="Graduation requests" active="graduations">
+  <nav class="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
+    <a
+      href={href(1, null)}
+      class:list={["border-2 border-midnight px-2.5 py-1", !status && "bg-midnight text-paper"]}>all</a
+    >
+    {
+      STATUSES.map((s) => (
+        <a
+          href={href(1, s)}
+          class:list={["border-2 border-midnight px-2.5 py-1", status === s && "bg-midnight text-paper"]}
+        >
+          {s}
+        </a>
+      ))
+    }
+  </nav>
+  {
+    items.length === 0 ? (
+      <p class="text-sm">Nothing here.</p>
+    ) : (
+      <div class="overflow-x-auto">
+        <table class="w-full border-2 border-midnight bg-white text-left text-sm">
+          <thead class="border-b-2 border-midnight bg-mint/40">
+            <tr>
+              <th class="p-2">#</th>
+              <th class="p-2">Cloud</th>
+              <th class="p-2">Source</th>
+              <th class="p-2">Score</th>
+              <th class="p-2">Status</th>
+              <th class="p-2">Changed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((r) => (
+              <tr class="border-t border-midnight/20">
+                <td class="p-2">
+                  <a class="underline" href={asset(`awesome/graduations/${r.id}/`)}>{r.id}</a>
+                </td>
+                <td class="max-w-md break-all p-2">
+                  <a class="underline" href={asset(`awesome/graduations/${r.id}/`)}>{r.cloudName ?? "(removed)"}</a>
+                </td>
+                <td class="p-2">{r.source}</td>
+                <td class="p-2">{r.score === null ? "-" : `${r.score}/3`}</td>
+                <td class="p-2">{r.status}</td>
+                <td class="whitespace-nowrap p-2">{r.statusChangedAt ?? "-"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+  <p class="mt-4 flex gap-4 text-sm">
+    {page > 1 && <a class="underline" href={href(page - 1, status)}>Newer</a>}
+    {hasMore && <a class="underline" href={href(page + 1, status)}>Older</a>}
+  </p>
+</AdminShell>

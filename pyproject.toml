@@ -7,10 +7,8 @@ src = ["scripts", "tests"]
 select = ["E", "F", "I", "W", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-# Long issue-comment templates and README insert blocks
-"scripts/create_submission_pr.py" = ["E501"]
+# Long evaluation report templates
 "scripts/evaluate_submission.py" = ["E501"]
-"scripts/create_graduation_pr.py" = ["E501"]
 "scripts/evaluate_graduation.py" = ["E501"]
 
 [tool.ruff.format]

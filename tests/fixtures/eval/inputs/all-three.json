@@ -1,0 +1,8 @@
+{
+  "url": "https://acme.example/",
+  "html": "<html><head><title>Acme Cloud | GPUs</title></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. <a href=\"/pricing\">Pricing</a><a href=\"/signup\">Get started</a><a href=\"https://status.acme.example\">System Status</a></body></html>",
+  "pages": {
+    "https://acme.example/pricing": "<html><head></head><body>Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams. Acme builds dependable infrastructure for engineering teams.  Plans start at $20/month.</body></html>"
+  },
+  "heads": []
+}

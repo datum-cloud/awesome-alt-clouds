@@ -1,0 +1,268 @@
+---
+export const prerender = false;
+
+import AltchaWidget from "../../../components/AltchaWidget.astro";
+import AdminShell from "../../../components/admin/AdminShell.astro";
+import { asset } from "../../../lib/assets";
+
+const homeUrl = asset("");
+const apiUrl = asset("api/awesome/submissions");
+const statusBase = asset("awesome/submit/status/");
+const listBase = asset("");
+---
+
+<AdminShell title="Add a cloud" active="submit">
+  <div class="relative w-full max-w-xl border-2 border-midnight bg-white p-8 max-md:p-5">
+      <div id="form-section">
+        <p class="text-warm-stone leading-relaxed mb-8">
+          Expand the cloud atlas! Submit a service and our bot will evaluate it against our
+          <a href={`${homeUrl}#criteria`} class="text-bright-tangerine font-medium hover:opacity-80"
+            >3 criteria</a
+          >. You'll get a private status link where the evaluation report appears.
+        </p>
+
+        <div
+          class="bg-cream border border-soft-sage rounded-xl p-5 mb-6"
+        >
+          <h3 class="font-serif text-base font-semibold text-rich-earth mb-2">
+            What we look for
+          </h3>
+          <p class="text-sm leading-relaxed mb-3">Services need at least 2 of 3 criteria:</p>
+          <span
+            class="inline-block bg-clay-beige text-warm-stone px-2.5 py-1 rounded-md text-xs mr-1.5 mb-1.5"
+            >Public Pricing</span
+          >
+          <span
+            class="inline-block bg-clay-beige text-warm-stone px-2.5 py-1 rounded-md text-xs mr-1.5 mb-1.5"
+            >Self-Service Signup</span
+          >
+          <span
+            class="inline-block bg-clay-beige text-warm-stone px-2.5 py-1 rounded-md text-xs mr-1.5 mb-1.5"
+            >Status Page / SLA</span
+          >
+        </div>
+
+        <form id="submission-form" data-api={apiUrl} data-status-base={statusBase} data-list-base={listBase}>
+          <div class="mb-6">
+            <label class="block text-rich-earth font-medium mb-2 text-sm"
+              >Service URLs (up to 10)</label
+            >
+            <div id="url-inputs">
+              <input
+                type="text"
+                class="url-input w-full px-4 py-3.5 border-2 border-clay-beige rounded-xl text-base bg-cream text-charcoal focus:border-soft-sage focus:outline-none focus:ring-2 focus:ring-soft-sage/15 transition-all mb-2 placeholder:text-warm-stone/60"
+                name="url-1"
+                required
+                placeholder="https://coolcloud.io"
+              />
+            </div>
+            <button
+              type="button"
+              id="add-url-btn"
+              class="bg-transparent text-bright-tangerine border-2 border-bright-tangerine px-4 py-2 rounded-lg text-sm font-semibold mt-2 hover:bg-bright-tangerine hover:text-white hover:-translate-y-px transition-all"
+            >
+              + Add another
+            </button>
+            <p class="text-sm text-warm-stone mt-2 leading-relaxed">
+              We'll auto-generate the name, description, and category using AI
+            </p>
+          </div>
+
+          <div class="mb-6">
+            <label
+              for="notes"
+              class="block text-rich-earth font-medium mb-2 text-sm">Notes (optional)</label
+            >
+            <textarea
+              id="notes"
+              name="notes"
+              placeholder="Anything we should know about this service?"
+              class="w-full px-4 py-3.5 border-2 border-clay-beige rounded-xl text-base bg-cream text-charcoal focus:border-soft-sage focus:outline-none focus:ring-2 focus:ring-soft-sage/15 transition-all min-h-[80px] resize-y placeholder:text-warm-stone/60"
+            ></textarea>
+          </div>
+
+          <!-- Honeypot fields -->
+          <div
+            class="pointer-events-none absolute top-0 left-0 z-[-1] h-0 w-0 overflow-hidden opacity-0"
+            aria-hidden="true">
+            <label for="website">Website</label>
+            <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
+          </div>
+          <AltchaWidget />
+
+          <div
+            id="form-error"
+            role="alert"
+            class="hidden mb-4 border-2 border-midnight bg-cream p-3 text-sm"
+          >
+          </div>
+          <div id="duplicate-box" class="hidden mb-4 border-2 border-midnight bg-mint p-3 text-sm">
+          </div>
+
+          <button
+            type="submit"
+            id="submit-btn"
+            class="bg-rich-earth hover:bg-charcoal text-cream py-4 px-8 rounded-xl text-base font-semibold w-full hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:translate-y-0"
+          >
+            Submit for Review
+          </button>
+        </form>
+      </div>
+
+  </div>
+
+  <script>
+    import { altchaPayload, resetAltcha } from "../../../scripts/altcha-form";
+
+    const MAX_URLS = 10;
+    let urlCount = 1;
+
+    const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
+      document.getElementById(id) as T | null;
+
+    function ensureProtocol(url: string): string {
+      if (url && !url.startsWith("http://") && !url.startsWith("https://")) {
+        return "https://" + url;
+      }
+      return url;
+    }
+
+    function normalizeUrl(url: string): string {
+      url = ensureProtocol(url);
+      try {
+        const parsed = new URL(url);
+        parsed.hostname = parsed.hostname.toLowerCase();
+        return parsed.toString();
+      } catch {
+        return url;
+      }
+    }
+
+    function addUrlInput() {
+      if (urlCount >= MAX_URLS) return;
+      urlCount++;
+      const container = $("url-inputs");
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className =
+        "url-input w-full px-4 py-3.5 border-2 border-clay-beige rounded-xl text-base bg-cream text-charcoal focus:border-soft-sage focus:outline-none focus:ring-2 focus:ring-soft-sage/15 transition-all mb-2 placeholder:text-warm-stone/60";
+      input.name = `url-${urlCount}`;
+      input.placeholder = "https://anothercloud.dev";
+      container?.appendChild(input);
+      if (urlCount >= MAX_URLS) {
+        const btn = $("add-url-btn");
+        if (btn) btn.style.display = "none";
+      }
+    }
+
+    $("add-url-btn")?.addEventListener("click", addUrlInput);
+
+    $("url-inputs")?.addEventListener(
+      "blur",
+      (e) => {
+        const target = e.target as HTMLInputElement;
+        if (!target.classList.contains("url-input")) return;
+        const val = target.value.trim();
+        if (val) target.value = normalizeUrl(val);
+      },
+      true
+    );
+
+    function showError(message: string) {
+      const box = $("form-error");
+      if (!box) return;
+      box.textContent = message;
+      box.classList.remove("hidden");
+    }
+
+    function showDuplicate(
+      url: string,
+      cloud: { name: string; url: string; slug: string; listed: boolean; hasProfile: boolean },
+      listBase: string
+    ) {
+      const box = $("duplicate-box");
+      if (!box) return;
+      box.textContent = "";
+      const lead = document.createElement("span");
+      lead.textContent = cloud.listed
+        ? `${url} is already listed as ${cloud.name}. `
+        : `${url} was already submitted and is under review. `;
+      box.appendChild(lead);
+      const link = document.createElement("a");
+      link.className = "underline font-medium";
+      if (cloud.listed && cloud.hasProfile && cloud.slug) {
+        link.href = `${listBase}${encodeURIComponent(cloud.slug)}/`;
+        link.textContent = `View ${cloud.name}`;
+      } else if (cloud.listed) {
+        link.href = cloud.url;
+        link.rel = "noopener";
+        link.textContent = `Visit ${cloud.name}`;
+      }
+      // A pending match carries only a bare domain (never another visitor's URL): no link.
+      if (link.href) box.appendChild(link);
+      box.classList.remove("hidden");
+    }
+
+    $("submission-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget as HTMLFormElement;
+      $("form-error")?.classList.add("hidden");
+      $("duplicate-box")?.classList.add("hidden");
+
+      const urls = Array.from(document.querySelectorAll<HTMLInputElement>(".url-input"))
+        .map((input) => normalizeUrl(input.value.trim()))
+        .filter((url) => url.length > 0);
+      if (urls.length === 0) {
+        showError("Please enter at least one URL.");
+        return;
+      }
+      const altcha = altchaPayload(form);
+      if (!altcha) {
+        showError("Please wait for the verification to finish, then try again.");
+        return;
+      }
+      const notes = ($("notes") as HTMLTextAreaElement | null)?.value.trim() || undefined;
+      const website = ($("website") as HTMLInputElement | null)?.value || undefined;
+
+      const btn = $<HTMLButtonElement>("submit-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Submitting…";
+      }
+      const restore = () => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Submit for Review";
+        }
+        resetAltcha(form);
+      };
+
+      try {
+        const res = await fetch(form.dataset.api ?? "", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ urls, notes, altcha, website }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 201 && typeof data.token === "string") {
+          location.assign(`${form.dataset.statusBase}${encodeURIComponent(data.token)}`);
+          return;
+        }
+        if (res.status === 409 && data.cloud) {
+          showDuplicate(String(data.url ?? ""), data.cloud, form.dataset.listBase ?? "/");
+        } else if (res.status === 429) {
+          showError("Too many submissions from your network. Please try again in an hour.");
+        } else {
+          showError(
+            typeof data.error === "string" && res.status === 400
+              ? data.error
+              : "Something went wrong. Please try again."
+          );
+        }
+      } catch {
+        showError("Network error. Please try again.");
+      }
+      restore();
+    });
+  </script>
+</AdminShell>

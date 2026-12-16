@@ -1,5 +1,5 @@
 # Safety net when GitHub Pages still uses legacy Jekyll (branch deploy).
-# Astro output is published via deploy-pages.yml + upload-pages-artifact.
+# The Astro SSR site is deployed by deploy-datum.yml (Datum Compute); GitHub Pages is not used.
 # Exclude non-Jekyll paths so .astro front matter is not parsed as YAML.
 exclude:
   - src

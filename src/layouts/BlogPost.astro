@@ -6,6 +6,7 @@ import { iconForSlug } from "../lib/pixel-icons";
 import { formatPostDate, type BlogPost } from "../lib/blog";
 import { asset } from "../lib/assets";
 import { absoluteUrl, siteRoot } from "../lib/site-urls";
+import { jsonForScript } from "../lib/json-script";
 
 export interface Props {
   post: BlogPost;
@@ -29,7 +30,7 @@ const formattedUpdated = updatedDate ? formatPostDate(updatedDate) : undefined;
     <script
       is:inline
       type="application/ld+json"
-      set:html={JSON.stringify({
+      set:html={jsonForScript({
         "@context": "https://schema.org",
         "@type": "BlogPosting",
         headline: title,

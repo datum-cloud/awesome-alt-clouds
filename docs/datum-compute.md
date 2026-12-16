@@ -1,9 +1,9 @@
 # Deploy alt-cloud.org to Datum Compute (unikernel test)
 
-Status: **test deployment**. The site is built as a static Astro site and served from a
-unikernel workload on Datum Compute. GitHub Pages (`deploy-pages.yml`) stays the
-production deploy. **No DNS is changed**: the workload answers only on its
-generated `*.datumproxy.net` URL.
+Status: the production deploy. The site is built as an Astro SSR site and served from a
+unikernel workload on Datum Compute (the GitHub Pages deploy was removed). **This
+workflow does not manage DNS**: the workload answers on its generated
+`*.datumproxy.net` URL, and `www.alt-cloud.org` is pointed at it separately.
 
 | Item     | Value                                                              |
 | -------- | ------------------------------------------------------------------ |
@@ -24,17 +24,17 @@ Per-branch previews behind Basic Authentication (`preview-datum.yml`,
 
 ```text
 Actions -> Deploy Datum Compute
-  regenerate clouds.json / llms*.txt / watchlist.json, pnpm build   (-> dist/)
-  datumctl compute build  Dockerfile.datum  (dist/ + compute/server.js on bun-slim)
+  pnpm build, bun compute/bundle.js   (-> dist/client, dist/server/bundle.mjs)
+  datumctl compute build  Dockerfile.datum  (those + compute/server.js, http.js on bun-slim)
   push ghcr.io/datum-cloud/awesome-alt-clouds-compute:sha-<sha>-<run>
-  datumctl compute deploy --runtime-class unikernel
+  datumctl compute deploy --runtime-class unikernel --env TURSO_* --env DATA_ENV=production
   check the workload is Available, then smoke-test the URL
 ```
 
-- The site is built **outside** Docker, so the unikernel image only holds the
-  finished `dist/` and `compute/server.js`. The build needs Python, Node 26 and the
-  full git history (`dateAdded` comes from `git log -p`), none of which belong in a
-  unikernel root filesystem. `.dockerignore` keeps everything else out of the build
+- The site is built **outside** Docker, so the unikernel image only holds
+  `dist/client`, the bundled SSR handler and the server. The build needs Node 26 and
+  the dev dependencies, which do not belong in a unikernel root filesystem. Data
+  comes from Turso at request time, so the build needs no database. `.dockerignore` keeps everything else out of the build
   context.
 - Datum does not replace an instance when the image tag is unchanged, so every run
   uses a new tag (`sha-<short sha>-<run number>`).
@@ -43,44 +43,70 @@ Actions -> Deploy Datum Compute
 
 ### Triggers
 
-The workflow runs next to `deploy-pages.yml` and does not change it. Both fire on the
-same events and run in parallel as independent workflows, so one failing never blocks
-the other:
+Production deploys **only from a release**. The workflow fires on:
 
-- a push to `main` (this includes every merged submission PR),
-- a `v*` tag,
-- `workflow_dispatch` by hand (inputs: `project`, `location`).
+- a pushed `v*` tag, which is what publishing a GitHub release with a new `v*` tag
+  does (`gh release create v2.1.0 --target main --generate-notes`),
+- `workflow_dispatch` by hand from a `v*` tag (inputs: `project`, `location`), to
+  redeploy or roll back. A dispatch from any other ref, `main` included, is skipped.
 
-Pull requests build only on Pages and never deploy here.
+A merge to `main` does not deploy, and neither do pull requests (previews are a
+separate workflow).
 
 - Runs are serialised by the `datum-compute` concurrency group with
-  `cancel-in-progress: false`. A run that is waiting is replaced by a newer one, so a
-  burst of merges ends with a deploy of the latest commit.
-- Each run builds the site again (about 2.5 minutes end to end). Reusing the Pages
-  artifact would save that, but it would couple the two workflows, which is what this
-  setup avoids.
-- Neither workflow manages DNS. The Datum workload is reachable only on its generated
-  `*.datumproxy.net` URL. It has no access control of its own; to lock it, set
-  basic auth on the load balancer (`datumctl alb auth set`).
+  `cancel-in-progress: false`. A run that is waiting is replaced by a newer one, so
+  two releases in a row end with a deploy of the latest one.
+- Each run builds the site again (about 2.5 minutes end to end).
+- The workflow does not manage DNS. The workload has no access control of its own; to
+  lock it, set basic auth on the load balancer (`datumctl alb auth set`).
 
-## The static server (`compute/server.js`)
+## The server (`compute/server.js`)
 
 A small Bun server, because the unikernel root filesystem has no shell and no Node.
+The site is SSR (`output: "server"`, `@astrojs/node` in middleware mode): pages
+that list clouds read Turso at request time. `bun compute/bundle.js` folds the
+Astro handler and the npm packages it imports (including `@libsql/client/web`)
+into `dist/server/bundle.mjs`, so the image holds `dist/client`, that one file,
+`server.js` and `http.js` (about 2 MB) and no `node_modules`.
 
 - Listens on `::` port `3000`. Datum networks are IPv6 only, and an IPv4-only socket
-  starts but never answers.
-- Astro builds with `format: "directory"`, so `/foo` and `/foo/` both map to
-  `dist/foo/index.html`. Path traversal is rejected. `/healthz` answers `ok`.
-- **Compression.** Text responses (HTML, CSS, JS, JSON, XML, SVG, plain text) of at
-  least 1 KiB are compressed with brotli or gzip, whichever `Accept-Encoding` allows
-  (`q=0` is respected), with `Vary: Accept-Encoding`. Compressed bodies are cached in
-  memory (capped at 64 MiB), because `dist/` never changes while an instance runs.
-  The home page is 1.49 MB of HTML; measured locally it becomes **66.6 KB with
-  brotli and 86.8 KB with gzip**. Without this the page took 2-4 s to download.
-- **CORS.** Every response carries `Access-Control-Allow-Origin: *`, as GitHub Pages
-  does, so `clouds.json` and `llms.txt` can be fetched from other origins.
+  starts but never answers. `/healthz` answers `ok`.
+- **Static first.** GET/HEAD try `dist/client` (assets and prerendered pages: blog,
+  definitions, extension, submit, 404, rss.xml, robots.txt; `/foo` and `/foo/` map
+  to `foo/index.html`, path traversal is rejected). Everything else goes to the
+  Astro handler through `node:http`. `POST /api/*` and the CORS preflight
+  (`OPTIONS`) for `/api/graduation-requests` also go to Astro (the intake APIs and
+  the admin console's `POST /api/awesome/*`); every other method gets `405`.
+- **Compression.** Text responses of at least 1 KiB are compressed with brotli
+  (quality 5) or gzip, whichever `Accept-Encoding` allows (`q=0` is respected),
+  with `Vary: Accept-Encoding`. Static bodies are compressed once and cached in
+  memory (capped at 64 MiB). SSR bodies are compressed as a stream while Astro
+  renders, so a 1.3 MB `/list/` is never buffered whole.
+- **Caching.** `/_astro/*` immutable; static HTML `max-age=300`; other static
+  files `max-age=3600`; SSR HTML `public, max-age=300, stale-while-revalidate=3600`
+  (404s `max-age=60`) unless the route set its own (clouds.json, llms.txt, ...).
+  The data layer also keeps a 60 s in-process cache and serves the last good
+  value when Turso is unreachable.
+- **Errors.** A 5xx from the handler (e.g. Turso is down and nothing is cached
+  yet, right after a cold start) becomes a minimal page (HTML or plain text) with
+  `Cache-Control: no-store`; one request's failure never stops the process.
+- **CORS.** Responses carry `Access-Control-Allow-Origin: *`, as GitHub Pages did, so
+  `clouds.json` and `llms.txt` can be fetched from other origins. Admin paths
+  (`/awesome`, `/api/awesome`) never get it, and `/api/graduation-requests` answers
+  with the exact allowed extension origin instead (`EXTENSION_ORIGINS`).
 - **No access control.** The server does not check credentials. Basic auth is a load
   balancer setting (`datumctl alb auth set`), checked by Envoy at the edge.
+- **Runtime env** (set by `deploy-datum.yml` with `--env`): `TURSO_DATABASE_URL`
+  (secret), `TURSO_AUTH_TOKEN` (from the **read-write** secret `TURSO_AUTH_TOKEN_RW`:
+  the server now writes submissions, admin actions and rate limits),
+  `DATA_ENV=production`, `TURSO_ORG` (repository variable), plus the intake settings
+  (`ALTCHA_HMAC_KEY`, `IP_HASH_SALT`, `ADMIN_OIDC_*`, `ADMIN_EMAIL_DOMAINS`,
+  `SESSION_SECRET`, `GITHUB_DISPATCH_TOKEN`, `EXTENSION_ORIGINS`). The full list and
+  how to create each one is in
+  [the cutover runbook](./superpowers/plans/2026-11-25-db-native-intake-cutover-runbook.md).
+
+Run it locally after `pnpm build && bun compute/bundle.js`:
+`TURSO_DATABASE_URL=file:./local.db PORT=4777 bun compute/server.js`.
 
 ## One-time setup
 
@@ -92,7 +118,11 @@ A small Bun server, because the unikernel root filesystem has no shell and no No
    Actions access". GHCR creates new packages as private and visibility cannot be
    changed through the API. Set both in
    https://github.com/orgs/datum-cloud/packages/container/awesome-alt-clouds-compute/settings.
-3. Optional: the `DATUM_PROJECT` repository variable.
+3. **Turso**: repository secrets `TURSO_DATABASE_URL` (`libsql://alt-cloud-<org>.turso.io`)
+   and `TURSO_AUTH_TOKEN_RW` (`turso db tokens create alt-cloud`, read-write), and the
+   repository variable `TURSO_ORG`, plus the intake secrets/variables from the cutover
+   runbook. The workflow checks all of them before building.
+4. Optional: the `DATUM_PROJECT` repository variable.
 
 Check that Compute is enabled: `datumctl compute access --project datum-cloud`.
 
@@ -102,7 +132,8 @@ After the rollout the workflow requires, in this order:
 
 1. `GET /` returns `200` at least 3 times within 20 attempts, 15 s apart. The edge
    can answer `503` for a few minutes after an instance is replaced.
-2. `/llms.txt`, `/clouds.json`, `/robots.txt` and a category page return `200`.
+2. `/llms.txt`, `/clouds.json`, `/watchlist.json`, `/robots.txt`, `/list/` and a
+   category page return `200`.
 3. `GET /` with `Accept-Encoding: br, gzip` returns a `Content-Encoding`.
 4. `GET /clouds.json` returns `Access-Control-Allow-Origin: *`.
 
@@ -113,10 +144,7 @@ The compute plugin must be new enough for `--buildkit-host`
 export an OCI image, so use a `docker-container` BuildKit:
 
 ```bash
-python3 scripts/parse_readme_to_json.py README.md public/clouds.json
-python3 scripts/generate_llms.py public/clouds.json public/
-python3 scripts/generate_watchlist_json.py
-pnpm install --frozen-lockfile && pnpm build
+pnpm install --frozen-lockfile && pnpm build && bun compute/bundle.js
 
 docker buildx create --name dc --driver docker-container --bootstrap
 datumctl compute build --analyze \
@@ -124,10 +152,11 @@ datumctl compute build --analyze \
   --output ./uk-image.tar .          # or --push --output ghcr.io/...:<tag>
 ```
 
-Regenerating `public/clouds.json` changes a tracked file; run `git checkout
-public/clouds.json` afterwards. To try the server without Docker, copy
-`compute/server.js` next to a `dist/` folder and run
-`PORT=3000 bun server.js`.
+To try the server without Docker, run it from the repo:
+`TURSO_DATABASE_URL=file:./local.db PORT=3000 bun compute/server.js` (build
+`local.db` with `scripts/db_migrate.py` and `scripts/import_to_turso.py`), or
+point `TURSO_DATABASE_URL` at `turso dev` (`http://127.0.0.1:8080`) to exercise
+the HTTP client the image uses.
 
 ## Check the workload
 
