@@ -2,11 +2,15 @@ name: Sweep Intake
 
 # Re-dispatches intake rows that were never picked up: `queued`/`approving` rows older than
 # 10 minutes, and `evaluating` rows older than 30 minutes (crashed job) go back to `queued`.
-# Production only: previews have no cron (the admin console has a Re-dispatch button).
+# Production only (previews have the admin console's Re-dispatch button instead).
+#
+# Manual only: production runs INTAKE_RUNNER=server, where the server evaluates queued rows
+# itself and the sweep would exit without work. If production goes back to the actions
+# runner, restore the schedule, for example:
+#   schedule:
+#     - cron: "23 * * * *"
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch: {}
 
 # A sweep never needs to queue behind another one.
@@ -40,8 +44,10 @@ jobs:
         with:
           python-version: "3.15"
 
+      # requirements.txt, not a hand-picked list: sweep.py imports the intake repo, which
+      # pulls in the fetcher (beautifulsoup4) through check_duplicates.
       - name: Install dependencies
-        run: pip install requests
+        run: pip install -r requirements.txt
 
       # Always production: no payload, so target is the literal "production".
       - name: Resolve database
