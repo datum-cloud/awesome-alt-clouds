@@ -79,7 +79,7 @@ const profileJsonLd = {
     <article class="max-w-[960px] px-[60px] pt-7 pb-[60px] max-md:px-4 max-md:pt-8 max-md:pb-12">
       <a class="mb-10 inline-block font-mono text-[12px] leading-7 uppercase" href={asset("list/")}>&lt; <span class="underline">Back to list</span></a>
 
-      {cloud.status === "draft" && <DraftBanner slug={cloud.slug} />}
+      {cloud.status === "draft" && <DraftBanner />}
       {isEmerging && <EmergingBanner cloud={cloud} />}
 
       <div class="prose-content">

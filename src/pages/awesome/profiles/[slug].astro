@@ -28,6 +28,7 @@ const listed = (await loadClouds(await getDb())).some((c) => c.slug === slug);
   <aside
     id="admin-preview"
     data-api={asset(`api/awesome/profiles/${slug}`)}
+    data-regenerate={asset(`api/awesome/profiles/${slug}/regenerate`)}
     data-to={next}
     class="mb-6 flex flex-wrap items-center gap-3 border-2 border-midnight bg-mint/40 p-3 text-sm"
   >
@@ -39,9 +40,18 @@ const listed = (await loadClouds(await getDb())).some((c) => c.slug === slug);
     </span>
     <button
       type="button"
+      data-toggle
       class="border-2 border-midnight bg-white px-3 py-1 font-semibold hover:bg-mint disabled:opacity-50"
     >
       Mark {next}
+    </button>
+    <button
+      type="button"
+      data-recreate
+      title="Generate the profile again from the provider's website. Replaces every field, the text and the updates, and sets it back to draft."
+      class="border-2 border-midnight bg-white px-3 py-1 font-semibold hover:bg-mint disabled:opacity-50"
+    >
+      Recreate profile
     </button>
     <a class="underline" href={asset("awesome/profiles/?status=" + status)}>Back to profiles</a>
     <span class="w-full text-xs font-semibold" role="status" aria-live="polite" data-out></span>
@@ -53,8 +63,54 @@ const listed = (await loadClouds(await getDb())).some((c) => c.slug === slug);
   (function () {
     const bar = document.getElementById("admin-preview");
     if (!bar) return;
-    const b = bar.querySelector("button");
+    const b = bar.querySelector("[data-toggle]");
+    const r = bar.querySelector("[data-recreate]");
     const out = bar.querySelector("[data-out]");
+    // Two clicks: the first arms the button, the second (within 5 s) recreates.
+    let armed = false;
+    let disarm;
+    r.addEventListener("click", function () {
+      if (!armed) {
+        armed = true;
+        r.textContent = "Click again to replace this profile";
+        disarm = setTimeout(function () {
+          armed = false;
+          r.textContent = "Recreate profile";
+        }, 5000);
+        return;
+      }
+      clearTimeout(disarm);
+      armed = false;
+      r.disabled = true;
+      b.disabled = true;
+      r.textContent = "Recreate profile";
+      out.textContent = "Reading the provider's website and writing a new profile (up to a minute)…";
+      fetch(bar.getAttribute("data-regenerate"), { method: "POST", credentials: "same-origin" })
+        .then(function (res) {
+          return res
+            .json()
+            .catch(function () {
+              return {};
+            })
+            .then(function (data) {
+              if (res.ok) {
+                out.textContent = "New draft profile saved. Reloading…";
+                setTimeout(function () {
+                  location.reload();
+                }, 600);
+                return;
+              }
+              out.textContent = (data && data.error) || "Failed (" + res.status + "), try again.";
+              r.disabled = false;
+              b.disabled = false;
+            });
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          r.disabled = false;
+          b.disabled = false;
+        });
+    });
     b.addEventListener("click", function () {
       const to = bar.getAttribute("data-to");
       b.disabled = true;

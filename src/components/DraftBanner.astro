@@ -1,12 +1,9 @@
 ---
-export interface Props {
-  slug: string;
-}
-const { slug } = Astro.props;
-const editUrl = `https://github.com/datum-cloud/awesome-alt-clouds/edit/main/src/content/clouds/${slug}.mdx`;
+// Shown on a draft profile (public pages only show drafts on preview builds; the admin preview
+// at /awesome/profiles/<slug>/ shows them too). Profiles live in the database and are edited from
+// the admin console, so there is no source file to link to.
 ---
 
 <div class="notice" role="note" aria-label="Draft profile notice">
-  <strong>Auto-generated profile</strong> — pending human review. Found an inaccuracy?
-  <a href={editUrl} target="_blank" rel="noopener noreferrer">Edit on GitHub ↗</a>
+  <strong>Auto-generated profile</strong> — pending human review.
 </div>
