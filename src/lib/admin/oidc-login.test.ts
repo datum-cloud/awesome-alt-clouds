@@ -28,9 +28,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function login(host = SITE): Promise<Response> {
-  const url = new URL(`${host}/admin/login`);
-  return (await loginGET({ request: new Request(url), url } as never)) as Response;
+/**
+ * As in production: Astro has no allowedDomains, so it ignores the Host header when it builds
+ * the URL (always http://localhost) and the public host is only in the Host header.
+ */
+async function login(host = "www.alt-cloud.org", search = ""): Promise<Response> {
+  const url = new URL(`http://localhost/admin/login${search}`);
+  return (await loginGET({
+    request: new Request(url, { headers: { host } }),
+    url,
+  } as never)) as Response;
 }
 
 /** Run /admin/login and teach the fake IdP the nonce and PKCE challenge it sent. */
@@ -71,12 +78,19 @@ const sessionOf = (r: Response) =>
 
 describe("GET /admin/login", () => {
   it("restarts on the canonical origin, without a cookie, when opened on another host", async () => {
-    for (const host of ["https://evil.example", "https://apex.example", "http://localhost:4321"]) {
+    for (const host of ["evil.example", "alt-cloud.org", "localhost:4321"]) {
       const res = await login(host);
       expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toBe(`${SITE}/admin/login`);
+      expect(res.headers.get("location")).toBe(`${SITE}/admin/login?canonical=1`);
       expect(res.headers.get("set-cookie")).toBeNull();
     }
+  });
+
+  it("restarts at most once, so a proxy that rewrites Host cannot cause a redirect loop", async () => {
+    const res = await login("upstream.internal:3000", "?canonical=1");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toContain(`${FAKE_ISSUER}authorize`);
+    expect(res.headers.get("set-cookie")).toMatch(/^admin_oidc_tx=/);
   });
 
   it("redirects to the authorize endpoint with PKCE, state, nonce and a config-derived redirect_uri", async () => {
