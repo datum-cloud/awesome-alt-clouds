@@ -1,7 +1,7 @@
 ---
 /** Figma node 1:2046: midnight footer with three link columns and the Datum credit. */
 import { asset } from "../../lib/assets";
-import { CLOUDS_JSON, DATUM_URL, LLMS_TXT, REPO_ISSUES_URL, REPO_URL } from "../../lib/site-links";
+import { CLOUDS_JSON, DATUM_URL, LLMS_TXT, REPO_URL } from "../../lib/site-links";
 import InlineSvg from "../ui/InlineSvg.astro";
 
 const columns = [
@@ -17,7 +17,7 @@ const columns = [
   {
     title: "Contribute",
     links: [
-      { label: "Report an issue", href: REPO_ISSUES_URL },
+      { label: "Submit a cloud", href: asset("submit/") },
       { label: "Source on GitHub", href: REPO_URL },
     ],
   },
