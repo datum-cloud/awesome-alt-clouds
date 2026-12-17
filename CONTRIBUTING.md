@@ -6,9 +6,32 @@ Thanks for your interest in contributing! There are now three different things y
 
 The listings live in the **Turso database**; the website, `clouds.json`, `llms.txt` and the per-cloud profile pages read it directly. `README.md` and `WATCHLIST.md` are **rendered mirrors** that a bot commits to `main` after each change (`sync-readme.yml`), so a hand edit to their entry bullets or watchlist rows is overwritten by the next sync.
 
-To add a service, use the submission form at <https://www.alt-cloud.org/submit/>. Our bot evaluates each URL against the criteria, you get a private status page with the result, and a maintainer approves or rejects it in an admin console. No GitHub account is needed.
+### How to submit
 
-To correct or improve an existing entry (description, category, tags, a dead link), [open an issue](https://github.com/datum-cloud/awesome-alt-clouds/issues) and a maintainer will update the database. Pull requests that change entry bullets in `README.md` are not picked up. Pull requests are welcome for everything else: the website, scripts, workflows and documentation (see section 2).
+No GitHub account, issue or pull request is involved.
+
+1. Open the submission form at <https://www.alt-cloud.org/submit/> (the browser extension links to the same page) and paste one or more URLs (up to 10 per submission). Add a note if there is context the bot can't see on the site. A quick captcha keeps bots out.
+2. You get a private status page (`/submit/status/<token>`). **Bookmark it: the link is your receipt.** It refreshes while the bot works.
+3. The bot fetches each site and scores it against the three criteria below, then writes an evaluation report to your status page.
+4. A maintainer reviews the evaluation in the admin console and decides. The verdict appears on the same status page, with a reason if it was not accepted.
+
+Each URL is tracked separately and moves through these states:
+
+| Status on your page           | What it means                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| Queued / Evaluating           | The bot is working on it. No action needed.                                              |
+| Evaluated, awaiting review    | The score and report are ready; a maintainer has not decided yet.                        |
+| Evaluation failed, will retry | The bot couldn't fetch or evaluate the site; it is retried automatically.                |
+| Already listed                | The service is already in the directory (or was submitted earlier). Nothing more to do.  |
+| Being added / Approved        | A maintainer accepted it. It appears on the site and in `README.md` after the next sync. |
+| On the watchlist              | It scored 1/3 and is being tracked (see below).                                          |
+| Not accepted                  | A maintainer declined it. The reason is shown on the page.                               |
+
+The bot's score is a recommendation: the maintainer decides, and may adjust the name, description, category, tags or score before approving. A newly approved listing gets a draft profile page that a maintainer reviews before it is published.
+
+To correct an entry that carries the 🔵 badge, use the graduation flow described below.
+
+Pull requests that change entry bullets in `README.md` are not picked up, because the file is regenerated from the database. Pull requests are welcome for everything else: the website, scripts, workflows and documentation (see section 2).
 
 For reference, this is the shape of a README entry as the renderer writes it (alphabetized within each category):
 
@@ -28,14 +51,14 @@ Inclusion criteria: services must meet at least 2 of 3 — (1) transparent publi
 
 The [Watchlist](WATCHLIST.md) tracks services that show real potential but haven't crossed the qualification threshold yet.
 
-| Score | Outcome                                                                                |
+| Score | Likely verdict                                                                         |
 | ----- | -------------------------------------------------------------------------------------- |
-| 0 / 3 | Declined. No pricing, no self-service, no status page — nothing to build on.           |
+| 0 / 3 | Not accepted. No pricing, no self-service, no status page — nothing to build on.       |
 | 1 / 3 | Watchlist candidate. One signal is present; a maintainer may add it to track progress. |
-| 2 / 3 | Included once a maintainer approves it in the admin console.                           |
-| 3 / 3 | Included once a maintainer approves it in the admin console.                           |
+| 2 / 3 | Included (🟡) once a maintainer approves it.                                           |
+| 3 / 3 | Included (🟢) once a maintainer approves it.                                           |
 
-If your service lands on the watchlist, the "Criteria Needed" column shows exactly what must change. Address those gaps and re-submit, or use **Submit evidence** on <https://www.alt-cloud.org/watchlist/> to show that the missing criteria are now met.
+If your service lands on the watchlist, the "Criteria Needed" column shows exactly what must change. Address those gaps and re-submit at <https://www.alt-cloud.org/submit/>, or use **Submit evidence** on <https://www.alt-cloud.org/watchlist/> to show that the missing criteria are now met.
 
 The public watchlist page lives at `/watchlist/` and is served from the database (`WATCHLIST.md` is its rendered mirror).
 
@@ -157,6 +180,6 @@ Non-draft posts are published to `/rss.xml` automatically on every deploy.
 - The intake pipeline (form → API → Actions evaluation → admin console → approve job → README sync) lives in `src/`, `scripts/` and `.github/workflows/`. See `CLAUDE.md` for the architecture and `docs/superpowers/specs/2026-11-25-db-native-intake-design.md` for the design.
 - The Astro migration is tracked in `analysis/2026-05-19-astro-migration-rfc.md` (Phase 3 complete).
 
-For questions or suggestions, [open an issue](https://github.com/datum-cloud/awesome-alt-clouds/issues).
+For bugs in the website or scripts, [open an issue](https://github.com/datum-cloud/awesome-alt-clouds/issues). Listings are not submitted or corrected through issues.
 
 Thank you!

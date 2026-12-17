@@ -630,8 +630,8 @@ An industry-specific service that runs a regulated or specialized workload, pric
 
 ## Contributing
 
-**To submit a new service**, use the form at **[alt-cloud.org/submit](https://www.alt-cloud.org/submit/)** — the automated validation pipeline scores your submission against the three criteria, and you get a private status page with the results while a maintainer reviews it.
+**To submit a new service**, use the form at **[alt-cloud.org/submit](https://www.alt-cloud.org/submit/)** (the browser extension links to it too). No GitHub account, issue or pull request is needed. An automated pipeline scores your URL against the three criteria, you get a private status page with the evaluation report, and a maintainer approves or declines it in an admin console. The verdict, with a reason if declined, shows up on that same page. Approved services appear on the site right away and in this README after the next sync.
 
-Direct pull requests are welcome for corrections, description improvements, or categorization changes. Please follow the [contributing guide](CONTRIBUTING.md).
+This README is generated from the directory database, so pull requests that edit entries here are not picked up. Pull requests are welcome for the website, scripts and documentation: see the [contributing guide](CONTRIBUTING.md).
 
 Submissions that don't yet meet the criteria may be tracked in the [Watchlist](WATCHLIST.md) — a structured list of candidates with a clear path to qualification.
