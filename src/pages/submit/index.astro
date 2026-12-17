@@ -15,14 +15,17 @@ const listBase = asset("");
   <div class="relative w-full max-w-xl border-2 border-midnight bg-white p-8 max-md:p-5">
       <div id="form-section">
         <p class="text-warm-stone leading-relaxed mb-8">
-          Know a cloud that belongs in the directory? Submit its URL and we'll check it against the
-          <a href={criteriaUrl} class="text-bright-tangerine font-medium hover:opacity-80">three criteria</a>.
-          A maintainer makes the final call.
+          Know a cloud that belongs in the directory? Submit its URL. An automated check reads the site and looks for
+          evidence of the
+          <a href={criteriaUrl} class="text-bright-tangerine font-medium hover:opacity-80">three criteria</a>, with
+          links to what it found, and drafts the listing. A maintainer reviews that evidence and makes the final
+          decision.
         </p>
         <p class="text-warm-stone leading-relaxed mb-8">
-          <strong class="text-rich-earth">Your status page.</strong> When you submit, you land on a private page
-          at a unique link. It shows the evaluation report and, once a maintainer has reviewed it, the verdict.
-          Bookmark it: that link is the only way back to it, and nobody without it can see your submission.
+          <strong class="text-rich-earth">Your status page.</strong> When you submit, you land on a private page at a
+          unique link. It shows the check's results (which criteria it found, and where), the drafted listing, and the
+          maintainer's decision once there is one. Bookmark it: that link is the only way back, and nobody without it
+          can see your submission.
         </p>
 
         <div
@@ -68,7 +71,7 @@ const listBase = asset("");
               + Add another
             </button>
             <p class="text-sm text-warm-stone mt-2 leading-relaxed">
-              AI drafts the name, description, and category. A maintainer reviews them before anything is published.
+              AI drafts the name, description, category, and tags from the site. A maintainer reviews them before anything is published.
             </p>
           </div>
 
