@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const PAGE = "src/pages/awesome/profiles/[slug].astro";
+const PAGE = "src/pages/admin/profiles/[slug].astro";
 const read = (f: string) => readFileSync(f, "utf8");
 
-describe("admin preview of a profile (/awesome/profiles/<slug>/)", () => {
+describe("admin preview of a profile (/admin/profiles/<slug>/)", () => {
   it("exists, is never prerendered, and renders the public layout", () => {
     expect(existsSync(PAGE)).toBe(true);
     const src = read(PAGE);
@@ -22,19 +22,19 @@ describe("admin preview of a profile (/awesome/profiles/<slug>/)", () => {
 
   it("can mark the profile reviewed (or back to draft) from the preview", () => {
     const src = read(PAGE);
-    expect(src).toContain("api/awesome/profiles/");
+    expect(src).toContain("api/admin/profiles/");
     expect(src).toMatch(/status:\s*to/);
   });
 
   it("the profiles list links drafts to the preview and drops the old 'previews show drafts' claim", () => {
-    const src = read("src/pages/awesome/profiles.astro");
-    expect(src).toContain("awesome/profiles/${p.slug}/");
+    const src = read("src/pages/admin/profiles.astro");
+    expect(src).toContain("admin/profiles/${p.slug}/");
     expect(src).not.toContain("previews also show drafts");
   });
 
   it("an approved submission links to its profile preview", () => {
-    expect(read("src/pages/awesome/submissions/[id].astro")).toContain(
-      "awesome/profiles/${s.cloudSlug}/"
+    expect(read("src/pages/admin/submissions/[id].astro")).toContain(
+      "admin/profiles/${s.cloudSlug}/"
     );
   });
 });

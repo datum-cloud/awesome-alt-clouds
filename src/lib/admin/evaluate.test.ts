@@ -304,7 +304,7 @@ describe("recoverApproving", () => {
       false
     );
   });
-  it.each(["src/pages/awesome/submissions/[id].astro", "src/pages/awesome/graduations/[id].astro"])(
+  it.each(["src/pages/admin/submissions/[id].astro", "src/pages/admin/graduations/[id].astro"])(
     "%s offers the recovery button",
     (file) => {
       const src = readFileSync(file, "utf8");
@@ -376,7 +376,7 @@ describe("Evaluate controls", () => {
     );
   });
 
-  it.each(["src/pages/awesome/submissions/[id].astro", "src/pages/awesome/graduations/[id].astro"])(
+  it.each(["src/pages/admin/submissions/[id].astro", "src/pages/admin/graduations/[id].astro"])(
     "%s gates its Evaluate button on showEvaluate",
     (file) => {
       const src = readFileSync(file, "utf8");
@@ -386,7 +386,7 @@ describe("Evaluate controls", () => {
   );
 
   it("the queue page gates 'Evaluate all queued' on server mode", () => {
-    const src = readFileSync("src/pages/awesome/index.astro", "utf8");
+    const src = readFileSync("src/pages/admin/index.astro", "utf8");
     expect(src).toMatch(/intakeRunnerMode\(/);
     expect(src).toMatch(/Evaluate all queued/);
   });

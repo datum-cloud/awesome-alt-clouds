@@ -15,9 +15,9 @@ const redirects = {
   ...Object.fromEntries(
     Object.entries(legacyCategoryRedirects).map(([from, to]) => [from, withBase(to)])
   ),
-  // The submission form moved behind the admin login.
-  "/submit": withBase("/awesome/submit/"),
-  "/submit/status/[token]": withBase("/awesome/submit/status/[token]"),
+  // The submission form briefly lived under /awesome/submit; keep those links working.
+  "/awesome/submit": withBase("/submit/"),
+  "/awesome/submit/status/[token]": withBase("/submit/status/[token]"),
 };
 
 // SSR: pages read clouds/profiles/watchlist from Turso at request time (src/lib/data/).

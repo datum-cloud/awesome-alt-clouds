@@ -1,0 +1,18 @@
+---
+import Base from "../../layouts/Base.astro";
+
+interface Props {
+  title: string;
+  noindex?: boolean;
+}
+const { title, noindex = false } = Astro.props;
+---
+
+<Base title={title} description="Submit a cloud to alt-cloud.org" noindex={noindex} showCompareTray={false}>
+  <div class="legacy-page bg-paper text-midnight">
+    <div class="mx-auto w-full max-w-6xl px-4 py-8">
+      <h1 class="mb-6 text-2xl font-extrabold">{title}</h1>
+      <slot />
+    </div>
+  </div>
+</Base>

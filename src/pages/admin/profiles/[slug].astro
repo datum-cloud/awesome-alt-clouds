@@ -1,0 +1,141 @@
+---
+// Admin-only preview of a cloud profile exactly as the public page renders it, including drafts
+// and unpublished clouds (which /<slug>/ answers 404 for). Auth, no-store and noindex come from
+// the /admin/* middleware.
+export const prerender = false;
+
+import CloudDetail from "../../../layouts/CloudDetail.astro";
+import { asset } from "../../../lib/assets";
+import { loadClouds } from "../../../lib/data/clouds";
+import { getDb } from "../../../lib/db";
+import { getProfile, mergeCloudWithProfile } from "../../../lib/profile";
+
+const slug = Astro.params.slug ?? "";
+const [clouds, profile] = await Promise.all([
+  getDb().then((db) => loadClouds(db, { includeHidden: true })),
+  getProfile(slug),
+]);
+const cloud = clouds.find((c) => c.slug === slug);
+if (!cloud || !profile) return new Response(null, { status: 404 });
+
+const merged = mergeCloudWithProfile(cloud, profile);
+const status = profile.data.status ?? "draft";
+const next = status === "draft" ? "reviewed" : "draft";
+const listed = (await loadClouds(await getDb())).some((c) => c.slug === slug);
+---
+
+<CloudDetail cloud={merged} updates={profile.data.updates}>
+  <aside
+    id="admin-preview"
+    data-api={asset(`api/admin/profiles/${slug}`)}
+    data-regenerate={asset(`api/admin/profiles/${slug}/regenerate`)}
+    data-to={next}
+    class="mb-6 flex flex-wrap items-center gap-3 border-2 border-midnight bg-mint/40 p-3 text-sm"
+  >
+    <strong>Admin preview</strong>
+    <span>
+      Profile is <b>{status}</b>{
+        status === "draft" ? " (not on the public site)" : ""
+      }{!listed && "; the cloud itself is unpublished"}.
+    </span>
+    <button
+      type="button"
+      data-toggle
+      class="border-2 border-midnight bg-white px-3 py-1 font-semibold hover:bg-mint disabled:opacity-50"
+    >
+      Mark {next}
+    </button>
+    <button
+      type="button"
+      data-recreate
+      title="Generate the profile again from the provider's website. Replaces every field, the text and the updates, and sets it back to draft."
+      class="border-2 border-midnight bg-white px-3 py-1 font-semibold hover:bg-mint disabled:opacity-50"
+    >
+      Recreate profile
+    </button>
+    <a class="underline" href={asset("admin/profiles/?status=" + status)}>Back to profiles</a>
+    <span class="w-full text-xs font-semibold" role="status" aria-live="polite" data-out></span>
+  </aside>
+  <Fragment set:html={profile.bodyHtml} />
+</CloudDetail>
+
+<script is:inline>
+  (function () {
+    const bar = document.getElementById("admin-preview");
+    if (!bar) return;
+    const b = bar.querySelector("[data-toggle]");
+    const r = bar.querySelector("[data-recreate]");
+    const out = bar.querySelector("[data-out]");
+    // Two clicks: the first arms the button, the second (within 5 s) recreates.
+    let armed = false;
+    let disarm;
+    r.addEventListener("click", function () {
+      if (!armed) {
+        armed = true;
+        r.textContent = "Click again to replace this profile";
+        disarm = setTimeout(function () {
+          armed = false;
+          r.textContent = "Recreate profile";
+        }, 5000);
+        return;
+      }
+      clearTimeout(disarm);
+      armed = false;
+      r.disabled = true;
+      b.disabled = true;
+      r.textContent = "Recreate profile";
+      out.textContent = "Reading the provider's website and writing a new profile (up to a minute)…";
+      fetch(bar.getAttribute("data-regenerate"), { method: "POST", credentials: "same-origin" })
+        .then(function (res) {
+          return res
+            .json()
+            .catch(function () {
+              return {};
+            })
+            .then(function (data) {
+              if (res.ok) {
+                out.textContent = "New draft profile saved. Reloading…";
+                setTimeout(function () {
+                  location.reload();
+                }, 600);
+                return;
+              }
+              out.textContent = (data && data.error) || "Failed (" + res.status + "), try again.";
+              r.disabled = false;
+              b.disabled = false;
+            });
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          r.disabled = false;
+          b.disabled = false;
+        });
+    });
+    b.addEventListener("click", function () {
+      const to = bar.getAttribute("data-to");
+      b.disabled = true;
+      out.textContent = "Working…";
+      fetch(bar.getAttribute("data-api"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: to }),
+      })
+        .then(function (res) {
+          if (res.ok) {
+            out.textContent = "Done. Reloading…";
+            setTimeout(function () {
+              location.reload();
+            }, 600);
+            return;
+          }
+          out.textContent = "Failed (" + res.status + "), try again.";
+          b.disabled = false;
+        })
+        .catch(function () {
+          out.textContent = "Network error, try again.";
+          b.disabled = false;
+        });
+    });
+  })();
+</script>

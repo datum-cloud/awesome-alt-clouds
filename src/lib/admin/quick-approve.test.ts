@@ -21,17 +21,17 @@ describe("quickApprovable (the Approve button on the submissions list)", () => {
   );
 
   it("the list page renders the button from quickApprovable and posts an approve with no overrides", () => {
-    const src = readFileSync("src/pages/awesome/submissions/index.astro", "utf8");
+    const src = readFileSync("src/pages/admin/submissions/index.astro", "utf8");
     expect(src).toContain("quickApprovable(r)");
     expect(src).toContain('data-action="approve"');
-    expect(src).toContain("api/awesome/submissions/");
+    expect(src).toContain("api/admin/submissions/");
     expect(src).toMatch(/action:\s*"approve",\s*overrides:\s*\{\}/);
   });
 });
 
 describe("Evaluate on the submissions list", () => {
   it("is offered by the same rule as the detail page (showEvaluate) and posts the evaluate action", () => {
-    const src = readFileSync("src/pages/awesome/submissions/index.astro", "utf8");
+    const src = readFileSync("src/pages/admin/submissions/index.astro", "utf8");
     expect(src).toContain("showEvaluate(r)");
     expect(src).toContain('data-action="evaluate"');
   });
@@ -46,7 +46,7 @@ describe("quickWatchlistable (the Watchlist button on the submissions list)", ()
   });
 
   it("the list page renders it, and a Review link for every evaluated row", () => {
-    const src = readFileSync("src/pages/awesome/submissions/index.astro", "utf8");
+    const src = readFileSync("src/pages/admin/submissions/index.astro", "utf8");
     expect(src).toContain("quickWatchlistable(r)");
     expect(src).toContain('data-action="watchlist"');
     expect(src).toMatch(/r\.status === "evaluated" &&[\s\S]*?Review/);

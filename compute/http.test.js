@@ -63,12 +63,12 @@ describe("staticCandidates", () => {
     expect(staticCandidates(root, "/a%00.html")).toBeNull();
     // admin paths never resolve to a static file
     for (const p of [
-      "/awesome",
-      "/awesome/",
-      "/awesome/x.html",
-      "/api/awesome/a",
-      "/AWESOME/index",
-      "/%61wesome/x",
+      "/admin",
+      "/admin/",
+      "/admin/x.html",
+      "/api/admin/a",
+      "/ADMIN/index",
+      "/%61dmin/x",
     ])
       expect(staticCandidates(root, p)).toBeNull();
     expect(staticCandidates(root, "/%E0%A4%A")).toBeNull();
@@ -215,32 +215,36 @@ describe("admin auth startup guard", () => {
 
 describe("admin paths and CORS", () => {
   it.each([
-    "/awesome",
-    "/awesome/",
-    "/awesome/login",
-    "/api/awesome/x",
-    "/AWESOME/x",
-    "/awesome%2Flogin",
-    "/%61wesome/x",
-    "//awesome/x",
-    "/foo/../awesome/x",
-    "/api/awesome%2fx",
+    "/admin",
+    "/admin/",
+    "/admin/login",
+    "/api/admin/x",
+    "/ADMIN/x",
+    "/admin%2Flogin",
+    "/%61dmin/x",
+    "//admin/x",
+    "/foo/../admin/x",
+    "/api/admin%2fx",
     "/%zz",
   ])("%s is admin", (p) => expect(isAdminPath(p)).toBe(true));
-  it.each(["/", "/clouds.json", "/awesomeness/", "/api/submissions", "/list/awesome"])(
-    "%s is public",
-    (p) => expect(isAdminPath(p)).toBe(false)
-  );
+  it.each([
+    "/",
+    "/clouds.json",
+    "/awesomeness/",
+    "/administrator/",
+    "/api/submissions",
+    "/list/admin",
+  ])("%s is public", (p) => expect(isAdminPath(p)).toBe(false));
   it("no wildcard ACAO on admin targets, wildcard elsewhere", () => {
-    expect(corsHeadersFor("/awesome/?x=1")).toEqual({});
-    expect(corsHeadersFor("/api/awesome/logout")).toEqual({});
+    expect(corsHeadersFor("/admin/?x=1")).toEqual({});
+    expect(corsHeadersFor("/api/admin/logout")).toEqual({});
     expect(corsHeadersFor("/clouds.json")).toEqual({ "Access-Control-Allow-Origin": "*" });
   });
   it("wrapDynamicResponse strips ACAO from admin responses, even an endpoint-set one", async () => {
     const base = await serve(
-      astroLike(302, { location: "/awesome/login", "access-control-allow-origin": "*" }, [])
+      astroLike(302, { location: "/admin/login", "access-control-allow-origin": "*" }, [])
     );
-    const res = await request(base + "/awesome/");
+    const res = await request(base + "/admin/");
     expect(res.status).toBe(302);
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
   });
@@ -249,7 +253,7 @@ describe("admin paths and CORS", () => {
       res.statusCode = 500;
       res.end("x");
     });
-    const res = await request(base + "/api/awesome/x");
+    const res = await request(base + "/api/admin/x");
     expect(res.status).toBe(500);
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
   });
@@ -274,7 +278,7 @@ describe("route-owned CORS (/api/graduation-requests, for the browser extension)
       "/api/submissions",
       `${G}/x`,
       `${G}x`,
-      "/api/awesome/graduations/1",
+      "/api/admin/graduations/1",
       "/%zz",
     ]) {
       expect(isRouteOwnedCors(p), p).toBe(false);
@@ -291,7 +295,7 @@ describe("route-owned CORS (/api/graduation-requests, for the browser extension)
     expect(isRoutedToHandler("OPTIONS", `${G}/`)).toBe(true);
     expect(isRoutedToHandler("OPTIONS", "/api/submissions")).toBe(false);
     expect(isRoutedToHandler("OPTIONS", "/")).toBe(false);
-    expect(isRoutedToHandler("OPTIONS", "/api/awesome/submissions/1")).toBe(false);
+    expect(isRoutedToHandler("OPTIONS", "/api/admin/submissions/1")).toBe(false);
     expect(isRoutedToHandler("OPTIONS", `${G}/x`)).toBe(false);
     expect(isRoutedToHandler("OPTIONS", "/API/graduation-requests")).toBe(false); // strict
     expect(isRoutedToHandler("OPTIONS", "/api/graduation%2Drequests")).toBe(false);

@@ -16,8 +16,8 @@ export type AdminContext = { request: Request };
 export type Admin = { login: string };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const OPEN_PATHS = new Set(["/awesome/login", "/awesome/callback", "/awesome/signed-out"]);
-export const SIGNED_OUT_PATH = "/awesome/signed-out";
+const OPEN_PATHS = new Set(["/admin/login", "/admin/callback", "/admin/signed-out"]);
+export const SIGNED_OUT_PATH = "/admin/signed-out";
 
 /**
  * The site origin from server config, never from the request's Host. An
@@ -35,7 +35,7 @@ export function siteOrigin(): string {
 
 /** The redirect_uri sent to JumpCloud: built from server config only. */
 export function callbackUrl(): string {
-  return `${siteOrigin()}/awesome/callback`;
+  return `${siteOrigin()}/admin/callback`;
 }
 
 export type AuthMode = "oidc" | "preview" | "refused";
@@ -72,13 +72,13 @@ function normalize(pathname: string, resolveDots = true): string | null {
 }
 
 /**
- * "open": exactly /awesome/login or /awesome/callback as written (no decoding,
+ * "open": exactly /admin/login or /admin/callback as written (no decoding,
  * no trailing slash, no case folding). "protected": anything that normalises
- * into /awesome or /api/awesome. Everything unmatched under those is protected.
+ * into /admin or /api/admin. Everything unmatched under those is protected.
  */
 export function classifyPath(pathname: string): "public" | "open" | "protected" {
   if (OPEN_PATHS.has(pathname)) return "open";
-  const re = /^\/(api\/)?awesome(\/|$)/;
+  const re = /^\/(api\/)?admin(\/|$)/;
   const resolved = normalize(pathname);
   const literal = normalize(pathname, false);
   if (resolved === null || literal === null) return "protected";
@@ -131,7 +131,7 @@ function previewActor(request: Request, expected: string): Admin | null {
 }
 
 /**
- * Authenticate an /awesome/* or /api/awesome/* request. Returns the admin, or a
+ * Authenticate an /admin/* or /api/admin/* request. Returns the admin, or a
  * Response to send: 302 to login (pages) / 401 (api), 403 (not allowlisted or bad
  * Origin on a state-changing request), 503 (auth misconfigured: fail closed).
  */
@@ -150,7 +150,7 @@ export function requireAdmin(context: AdminContext): Admin | Response {
   if (mode === "preview") {
     const expected = previewCredentialsHash();
     if (!expected) return deny(503, "Admin auth is not available");
-    // Signed out on this browser: the cached Basic credentials are ignored until /awesome/login.
+    // Signed out on this browser: the cached Basic credentials are ignored until /admin/login.
     if (getCookie(request.headers.get("cookie"), SIGNED_OUT_COOKIE) === "1") {
       return isApi(pathname)
         ? deny(401, "Unauthorized")
@@ -169,7 +169,7 @@ export function requireAdmin(context: AdminContext): Admin | Response {
     if (!session) {
       return isApi(pathname)
         ? deny(401, "Unauthorized")
-        : new Response(null, { status: 302, headers: { Location: "/awesome/login" } });
+        : new Response(null, { status: 302, headers: { Location: "/admin/login" } });
     }
     // Re-checked on every request, so narrowing ADMIN_EMAIL_DOMAINS takes effect on redeploy.
     if (!emailInDomains(session.email, emailDomains())) return deny(403, "Forbidden");

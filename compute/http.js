@@ -7,7 +7,7 @@ import { createBrotliCompress, createGzip, constants as zlib } from "node:zlib";
 export const CORS_ORIGIN = "*";
 
 /**
- * True for the admin console (/awesome/*) and its API (/api/awesome/*). Matched
+ * True for the admin console (/admin/*) and its API (/api/admin/*). Matched
  * on the lower-cased, percent-decoded path so odd spellings are caught too;
  * anything undecodable counts as admin (fail closed).
  */
@@ -25,7 +25,7 @@ export function isAdminPath(pathname) {
     else if (seg !== "" && seg !== ".") out.push(seg);
   }
   p = `/${out.join("/")}`;
-  return /^\/(api\/)?awesome(\/|$)/.test(p);
+  return /^\/(api\/)?admin(\/|$)/.test(p);
 }
 
 /**
@@ -153,7 +153,7 @@ export function requestPathname(target) {
  * `format: "directory"`, so /foo and /foo/ map to foo/index.html.
  */
 export function staticCandidates(root, pathname) {
-  // Admin pages are dynamic and never static files (a prerendered /awesome/... file would be
+  // Admin pages are dynamic and never static files (a prerendered /admin/... file would be
   // served without the Astro-side session check and its no-store headers).
   if (isAdminPath(pathname)) return null;
   let decoded;

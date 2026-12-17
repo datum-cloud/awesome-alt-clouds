@@ -20,7 +20,7 @@
 //   DATA_ENV=preview every `public` becomes `private` (previews are behind auth).
 // - Every response carries `Access-Control-Allow-Origin: *`, so clouds.json and
 //   llms.txt stay readable from other origins, EXCEPT the admin console
-//   (/awesome/*, /api/awesome/*), which never gets a CORS header, and
+//   (/admin/*, /api/admin/*), which never gets a CORS header, and
 //   /api/graduation-requests, whose route sets its own origin-specific CORS headers
 //   (never overwritten, no wildcard added).
 // - A 5xx from the handler (e.g. the database is unreachable and nothing is

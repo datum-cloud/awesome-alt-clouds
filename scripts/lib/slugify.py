@@ -56,5 +56,6 @@ RESERVED_SLUGS = frozenset(
         "sitemap-index.xml",
         "healthz",
         "awesome",
+        "admin",
     }
 )

@@ -8,7 +8,7 @@ vi.mock("../intake/dispatch", () => ({
   dispatch: (...a: unknown[]) => dispatchMock(...a),
 }));
 
-import { POST } from "../../pages/api/awesome/submissions/[id]";
+import { POST } from "../../pages/api/admin/submissions/[id]";
 
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
@@ -46,7 +46,7 @@ function call(id: string | number, body: unknown, opts: CallOpts = {}) {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo@datum.net");
   if (opts.origin !== null) headers.origin = opts.origin ?? SITE;
-  const request = new Request(`${SITE}/api/awesome/submissions/${id}`, {
+  const request = new Request(`${SITE}/api/admin/submissions/${id}`, {
     method: "POST",
     headers,
     body: opts.raw ?? JSON.stringify(body),

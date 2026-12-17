@@ -10,7 +10,7 @@ vi.mock("../intake/dispatch", () => ({
   dispatch: (...a: unknown[]) => dispatchMock(...a),
 }));
 
-import { POST } from "../../pages/api/awesome/profiles/[slug]";
+import { POST } from "../../pages/api/admin/profiles/[slug]";
 
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
@@ -59,7 +59,7 @@ function call(
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (opts.login !== null) headers.cookie = cookie(opts.login ?? "octo@datum.net");
   if (opts.origin !== null) headers.origin = opts.origin ?? SITE;
-  const request = new Request(`${SITE}/api/awesome/profiles/${slug}`, {
+  const request = new Request(`${SITE}/api/admin/profiles/${slug}`, {
     method: "POST",
     headers,
     body: opts.raw ?? JSON.stringify(body),
@@ -71,7 +71,7 @@ const profile = async () =>
     .rows[0];
 const audits = async () => (await t.client.execute("SELECT * FROM audit_log ORDER BY id")).rows;
 
-describe("POST /api/awesome/profiles/[slug]", () => {
+describe("POST /api/admin/profiles/[slug]", () => {
   it("profile toggle writes audit and invalidates cache", async () => {
     // prime the in-process cache with the draft state
     expect((await getProfile("turbo"))?.data.status).toBe("draft");

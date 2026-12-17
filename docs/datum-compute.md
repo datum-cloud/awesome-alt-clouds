@@ -76,7 +76,7 @@ into `dist/server/bundle.mjs`, so the image holds `dist/client`, that one file,
   to `foo/index.html`, path traversal is rejected). Everything else goes to the
   Astro handler through `node:http`. `POST /api/*` and the CORS preflight
   (`OPTIONS`) for `/api/graduation-requests` also go to Astro (the intake APIs and
-  the admin console's `POST /api/awesome/*`); every other method gets `405`.
+  the admin console's `POST /api/admin/*`); every other method gets `405`.
 - **Compression.** Text responses of at least 1 KiB are compressed with brotli
   (quality 5) or gzip, whichever `Accept-Encoding` allows (`q=0` is respected),
   with `Vary: Accept-Encoding`. Static bodies are compressed once and cached in
@@ -92,7 +92,7 @@ into `dist/server/bundle.mjs`, so the image holds `dist/client`, that one file,
   `Cache-Control: no-store`; one request's failure never stops the process.
 - **CORS.** Responses carry `Access-Control-Allow-Origin: *`, as GitHub Pages did, so
   `clouds.json` and `llms.txt` can be fetched from other origins. Admin paths
-  (`/awesome`, `/api/awesome`) never get it, and `/api/graduation-requests` answers
+  (`/admin`, `/api/admin`) never get it, and `/api/graduation-requests` answers
   with the exact allowed extension origin instead (`EXTENSION_ORIGINS`).
 - **No access control.** The server does not check credentials. Basic auth is a load
   balancer setting (`datumctl alb auth set`), checked by Envoy at the edge.

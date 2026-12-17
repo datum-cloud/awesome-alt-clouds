@@ -1,7 +1,7 @@
 /**
  * Admin actions on a graduation request (approve / reject / reevaluate): validation, state
  * transitions (CAS + audit in one batch via `transition`) and best-effort dispatch. The route
- * (src/pages/api/awesome/graduations/[id].ts) only parses the request and maps results to HTTP.
+ * (src/pages/api/admin/graduations/[id].ts) only parses the request and maps results to HTTP.
  * Same shape as ./submissions.ts.
  */
 import { getDb } from "../db";

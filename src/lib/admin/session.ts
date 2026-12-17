@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SESSION_COOKIE = "admin_session";
-/** Login transaction (state, nonce, PKCE verifier) between /awesome/login and /awesome/callback. */
+/** Login transaction (state, nonce, PKCE verifier) between /admin/login and /admin/callback. */
 export const TX_COOKIE = "admin_oidc_tx";
 /** Spec (2026-12-08 JumpCloud OIDC): 24 hours. The signed payload carries `exp`, so the server enforces it too. */
 export const SESSION_TTL_SECONDS = 24 * 60 * 60;
@@ -125,7 +125,7 @@ export function clearSessionCookieHeader(url: URL): string {
 }
 /**
  * Preview only: Basic Auth credentials stay cached in the browser, so logout cannot end them.
- * This marker makes the console treat the browser as signed out until /awesome/login clears it.
+ * This marker makes the console treat the browser as signed out until /admin/login clears it.
  * It can only deny access, never grant it.
  */
 export const SIGNED_OUT_COOKIE = "admin_signed_out";
@@ -135,7 +135,7 @@ export function signedOutCookieHeader(url: URL): string {
 export function clearSignedOutCookieHeader(url: URL): string {
   return cookieHeader(SIGNED_OUT_COOKIE, "", 0, url, "/");
 }
-export const TX_PATH = "/awesome/callback";
+export const TX_PATH = "/admin/callback";
 export function txCookieHeader(value: string, url: URL): string {
   return cookieHeader(TX_COOKIE, value, TX_TTL_SECONDS, url, TX_PATH);
 }
