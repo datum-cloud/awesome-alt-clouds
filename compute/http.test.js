@@ -227,10 +227,14 @@ describe("admin paths and CORS", () => {
     "/api/admin%2fx",
     "/%zz",
   ])("%s is admin", (p) => expect(isAdminPath(p)).toBe(true));
-  it.each(["/", "/clouds.json", "/awesomeness/", "/administrator/", "/api/submissions", "/list/admin"])(
-    "%s is public",
-    (p) => expect(isAdminPath(p)).toBe(false)
-  );
+  it.each([
+    "/",
+    "/clouds.json",
+    "/awesomeness/",
+    "/administrator/",
+    "/api/submissions",
+    "/list/admin",
+  ])("%s is public", (p) => expect(isAdminPath(p)).toBe(false));
   it("no wildcard ACAO on admin targets, wildcard elsewhere", () => {
     expect(corsHeadersFor("/admin/?x=1")).toEqual({});
     expect(corsHeadersFor("/api/admin/logout")).toEqual({});

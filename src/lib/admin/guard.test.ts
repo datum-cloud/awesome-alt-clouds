@@ -300,8 +300,9 @@ describe("classifyPath", () => {
     "//admin/x",
     "/admin/callback/",
   ])("%s is protected", (p) => expect(classifyPath(p)).toBe("protected"));
-  it.each(["/", "/list/", "/api/graduation-requests", "/awesomeness", "/administrator"])("%s is public", (p) =>
-    expect(classifyPath(p)).toBe("public")
+  it.each(["/", "/list/", "/api/graduation-requests", "/awesomeness", "/administrator"])(
+    "%s is public",
+    (p) => expect(classifyPath(p)).toBe("public")
   );
 });
 

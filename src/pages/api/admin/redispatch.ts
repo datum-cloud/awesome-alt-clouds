@@ -49,10 +49,7 @@ export const POST: APIRoute = async ({ request }) => {
     const r = await redispatch(table, Number(raw), admin.login);
     return json(r.status, r.body);
   } catch (e) {
-    console.error(
-      "POST /api/admin/redispatch failed",
-      e instanceof Error ? e.message : "unknown"
-    );
+    console.error("POST /api/admin/redispatch failed", e instanceof Error ? e.message : "unknown");
     return json(500, { error: "Something went wrong, try again later" });
   }
 };

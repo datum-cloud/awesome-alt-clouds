@@ -92,10 +92,7 @@ export const POST: APIRoute = async ({ request, params }) => {
         return respond(await reevaluate(row, admin.login));
     }
   } catch (e) {
-    console.error(
-      "POST /api/admin/submissions failed",
-      e instanceof Error ? e.message : "unknown"
-    );
+    console.error("POST /api/admin/submissions failed", e instanceof Error ? e.message : "unknown");
     return json(500, { error: "Something went wrong, try again later" });
   }
 };
