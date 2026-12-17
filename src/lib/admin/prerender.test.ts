@@ -12,7 +12,7 @@ function files(dir: string): string[] {
 }
 
 describe("admin routes are never prerendered", () => {
-  const roots = ["src/pages/awesome", "src/pages/api/awesome"];
+  const roots = ["src/pages/admin", "src/pages/api/admin"];
   const routes = roots
     .flatMap((r) => files(join(process.cwd(), r)))
     .filter((f) => /\.(astro|ts)$/.test(f));

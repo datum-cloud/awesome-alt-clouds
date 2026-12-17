@@ -155,7 +155,7 @@ short time between the rollout and the policy reaching the edge.
   whose base path (`/awesome-alt-clouds/`) would break on a root URL. Basic auth
   keeps crawlers out.
 - **Intake pipeline.** A preview runs the whole intake flow (submit form, graduation
-  API, `/awesome` admin console) against its own database. It gets Cloudflare's
+  API, `/admin` admin console) against its own database. It gets Cloudflare's
   a per-deploy ALTCHA signing key, its own `IP_HASH_SALT` and dispatch token, and no
   `SESSION_SECRET`/OAuth settings: the Basic Auth in front is the admin login
   (`ADMIN_AUTH_MODE=preview`, actor `preview:<user>`). Dispatched Actions jobs run the

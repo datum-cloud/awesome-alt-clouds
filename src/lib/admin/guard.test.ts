@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertAdminAuthMode, assertAdminSiteOrigin } from "../db-guard";
 import { classifyPath, handleAdminRequest, requireAdmin } from "./guard";
 import { signSession } from "./session";
-import { POST as logoutPOST } from "../../pages/api/awesome/logout";
+import { POST as logoutPOST } from "../../pages/api/admin/logout";
 
 // Login and callback (the JumpCloud flow) are tested in oidc-login.test.ts.
 const SITE = "https://www.alt-cloud.org";
@@ -30,7 +30,7 @@ describe("requireAdmin (oidc mode)", () => {
   it("the retired GitHub mode refuses at request time (503) and at startup", () => {
     vi.stubEnv("ADMIN_AUTH_MODE", "oauth");
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { cookie: sessionFor("octo@datum.net") } }),
+      request: req("/admin/", { headers: { cookie: sessionFor("octo@datum.net") } }),
     }) as Response;
     expect(r.status).toBe(503);
     expect(() => assertAdminAuthMode("oauth", "production")).toThrow(/ADMIN_AUTH_MODE/);
@@ -40,45 +40,45 @@ describe("requireAdmin (oidc mode)", () => {
   it("re-checks the email domain on every request, so narrowing ADMIN_EMAIL_DOMAINS locks a live session out", () => {
     const cookie = sessionFor("octo@datum.net");
     vi.stubEnv("ADMIN_EMAIL_DOMAINS", "datum.io");
-    const r = requireAdmin({ request: req("/awesome/", { headers: { cookie } }) }) as Response;
+    const r = requireAdmin({ request: req("/admin/", { headers: { cookie } }) }) as Response;
     expect(r.status).toBe(403);
   });
   it("rejects a pre-OIDC GitHub session cookie with a login redirect", () => {
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { cookie: "admin_session=eyJsb2dpbiI6Im9jdG8ifQ.x" } }),
+      request: req("/admin/", { headers: { cookie: "admin_session=eyJsb2dpbiI6Im9jdG8ifQ.x" } }),
     }) as Response;
     expect(r.status).toBe(302);
   });
   it("302 to login for pages without a cookie", () => {
-    const r = requireAdmin({ request: req("/awesome/") }) as Response;
+    const r = requireAdmin({ request: req("/admin/") }) as Response;
     expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("/awesome/login");
+    expect(r.headers.get("location")).toBe("/admin/login");
   });
   it("requireAdmin 401 without cookie on api", () => {
-    const r = requireAdmin({ request: req("/api/awesome/x") }) as Response;
+    const r = requireAdmin({ request: req("/api/admin/x") }) as Response;
     expect(r.status).toBe(401);
   });
   it("accepts a staff session (domain match is case-insensitive); the email is the actor", () => {
     expect(
       requireAdmin({
-        request: req("/awesome/", { headers: { cookie: sessionFor("OCTO@Datum.net") } }),
+        request: req("/admin/", { headers: { cookie: sessionFor("OCTO@Datum.net") } }),
       })
     ).toEqual({ login: "OCTO@Datum.net" });
   });
   it("requireAdmin 403 for a session from another domain", () => {
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { cookie: sessionFor("mallory@evil.example") } }),
+      request: req("/admin/", { headers: { cookie: sessionFor("mallory@evil.example") } }),
     }) as Response;
     expect(r.status).toBe(403);
   });
   it("an empty ADMIN_EMAIL_DOMAINS falls back to datum.net, never to 'anyone'", () => {
     vi.stubEnv("ADMIN_EMAIL_DOMAINS", "");
     const ok = requireAdmin({
-      request: req("/awesome/", { headers: { cookie: sessionFor("octo@datum.net") } }),
+      request: req("/admin/", { headers: { cookie: sessionFor("octo@datum.net") } }),
     });
     expect(ok).toEqual({ login: "octo@datum.net" });
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { cookie: sessionFor("mallory@evil.example") } }),
+      request: req("/admin/", { headers: { cookie: sessionFor("mallory@evil.example") } }),
     }) as Response;
     expect(r.status).toBe(403);
   });
@@ -87,12 +87,12 @@ describe("requireAdmin (oidc mode)", () => {
     const cookie = sessionFor("octo@datum.net");
     for (const origin of ["https://evil.example", "null", "https://www.alt-cloud.org.evil.com"]) {
       const r = requireAdmin({
-        request: req("/api/awesome/x", { ...base, headers: { cookie, origin } }),
+        request: req("/api/admin/x", { ...base, headers: { cookie, origin } }),
       }) as Response;
       expect(r.status).toBe(403);
     }
     const none = requireAdmin({
-      request: req("/api/awesome/x", { ...base, headers: { cookie } }),
+      request: req("/api/admin/x", { ...base, headers: { cookie } }),
     }) as Response;
     expect(none.status).toBe(403);
   });
@@ -100,10 +100,10 @@ describe("requireAdmin (oidc mode)", () => {
     const cookie = sessionFor("octo@datum.net");
     expect(
       requireAdmin({
-        request: req("/api/awesome/x", { method: "POST", headers: { cookie, origin: SITE } }),
+        request: req("/api/admin/x", { method: "POST", headers: { cookie, origin: SITE } }),
       })
     ).toEqual({ login: "octo@datum.net" });
-    const spoofed = new Request("https://evil.example/api/awesome/x", {
+    const spoofed = new Request("https://evil.example/api/admin/x", {
       method: "POST",
       headers: { cookie, origin: "https://evil.example" },
     });
@@ -111,7 +111,7 @@ describe("requireAdmin (oidc mode)", () => {
   });
   it("fails closed (503) without a valid SESSION_SECRET", () => {
     vi.stubEnv("SESSION_SECRET", "short");
-    const r = requireAdmin({ request: req("/awesome/") }) as Response;
+    const r = requireAdmin({ request: req("/admin/") }) as Response;
     expect(r.status).toBe(503);
     expect(["", undefined]).not.toContain(r.headers.get("location"));
   });
@@ -129,7 +129,7 @@ describe("requireAdmin (preview mode)", () => {
   it("preview mode uses basic-auth user as actor", () => {
     vi.stubEnv("ADMIN_PREVIEW_CREDENTIALS_SHA256", sha256("alice:a:b"));
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { authorization: basic("alice", "a:b") } }),
+      request: req("/admin/", { headers: { authorization: basic("alice", "a:b") } }),
     });
     expect(r).toEqual({ login: "preview:alice" });
   });
@@ -143,20 +143,20 @@ describe("requireAdmin (preview mode)", () => {
       { "x-forwarded-user": "alice", "x-user": "alice" },
     ];
     for (const headers of cases) {
-      const r = requireAdmin({ request: req("/awesome/", { headers }) }) as Response;
+      const r = requireAdmin({ request: req("/admin/", { headers }) }) as Response;
       expect(r.status).toBe(401);
     }
   });
   it("checks the password itself, so a made-up Basic user never gets in", () => {
     for (const authorization of [basic("nobody", "wrong"), basic("alice", "wrong"), basic("bob")]) {
       const r = requireAdmin({
-        request: req("/awesome/", { headers: { authorization } }),
+        request: req("/admin/", { headers: { authorization } }),
       }) as Response;
       expect(r.status).toBe(401);
     }
   });
   it("a 401 asks the browser for the Basic credentials", () => {
-    const r = requireAdmin({ request: req("/awesome/") }) as Response;
+    const r = requireAdmin({ request: req("/admin/") }) as Response;
     expect(r.status).toBe(401);
     expect(r.headers.get("www-authenticate")).toMatch(/^Basic realm="[^"]+"/);
   });
@@ -164,7 +164,7 @@ describe("requireAdmin (preview mode)", () => {
     for (const v of ["", "not-hex", sha256("alice:pw").slice(1)]) {
       vi.stubEnv("ADMIN_PREVIEW_CREDENTIALS_SHA256", v);
       const r = requireAdmin({
-        request: req("/awesome/", { headers: { authorization: basic("alice") } }),
+        request: req("/admin/", { headers: { authorization: basic("alice") } }),
       }) as Response;
       expect(r.status).toBe(503);
     }
@@ -172,7 +172,7 @@ describe("requireAdmin (preview mode)", () => {
   it("still checks Origin on POST", () => {
     const authorization = basic("alice");
     const bad = requireAdmin({
-      request: req("/api/awesome/x", {
+      request: req("/api/admin/x", {
         method: "POST",
         headers: { authorization, origin: "https://evil.example" },
       }),
@@ -180,7 +180,7 @@ describe("requireAdmin (preview mode)", () => {
     expect(bad.status).toBe(403);
     expect(
       requireAdmin({
-        request: req("/api/awesome/x", {
+        request: req("/api/admin/x", {
           method: "POST",
           headers: { authorization, origin: SITE },
         }),
@@ -190,7 +190,7 @@ describe("requireAdmin (preview mode)", () => {
   it("preview mode refused when DATA_ENV=production (request time and startup)", () => {
     vi.stubEnv("DATA_ENV", "production");
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { authorization: basic("alice") } }),
+      request: req("/admin/", { headers: { authorization: basic("alice") } }),
     }) as Response;
     expect(r.status).toBe(503);
     expect(() => assertAdminAuthMode("preview", "production")).toThrow();
@@ -201,7 +201,7 @@ describe("requireAdmin (preview mode)", () => {
   it("an unknown ADMIN_AUTH_MODE fails closed", () => {
     vi.stubEnv("ADMIN_AUTH_MODE", "bogus");
     const r = requireAdmin({
-      request: req("/awesome/", { headers: { authorization: basic("alice") } }),
+      request: req("/admin/", { headers: { authorization: basic("alice") } }),
     }) as Response;
     expect(r.status).toBe(503);
   });
@@ -210,7 +210,7 @@ describe("requireAdmin (preview mode)", () => {
 describe("ADMIN_SITE_ORIGIN validation", () => {
   const post = (origin: string | null) =>
     requireAdmin({
-      request: req("/api/awesome/x", {
+      request: req("/api/admin/x", {
         method: "POST",
         headers: { cookie: sessionFor("octo@datum.net"), ...(origin === null ? {} : { origin }) },
       }),
@@ -222,7 +222,7 @@ describe("ADMIN_SITE_ORIGIN validation", () => {
     (v) => {
       vi.stubEnv("DATA_ENV", "preview");
       vi.stubEnv("ADMIN_SITE_ORIGIN", v);
-      expect(status(requireAdmin({ request: req("/awesome/") }))).toBe(503);
+      expect(status(requireAdmin({ request: req("/admin/") }))).toBe(503);
       expect(status(post("null"))).toBe(503);
       expect(() => assertAdminSiteOrigin(v, "preview")).toThrow();
     }
@@ -239,7 +239,7 @@ describe("ADMIN_SITE_ORIGIN validation", () => {
       vi.stubEnv("DATA_ENV", env);
       vi.stubEnv("ADMIN_SITE_ORIGIN", "http://x.example");
       expect(() => assertAdminSiteOrigin("http://x.example", env)).toThrow();
-      expect(status(requireAdmin({ request: req("/awesome/") }))).toBe(503);
+      expect(status(requireAdmin({ request: req("/admin/") }))).toBe(503);
     }
     for (const env of ["local", ""]) {
       vi.stubEnv("DATA_ENV", env);
@@ -276,31 +276,31 @@ describe("ADMIN_SITE_ORIGIN validation", () => {
 });
 
 describe("classifyPath", () => {
-  it.each(["/awesome/login", "/awesome/callback", "/awesome/signed-out"])("%s is open", (p) =>
+  it.each(["/admin/login", "/admin/callback", "/admin/signed-out"])("%s is open", (p) =>
     expect(classifyPath(p)).toBe("open")
   );
   it.each([
-    "/awesome/",
-    "/awesome",
-    "/awesome//login",
-    "/awesome/login/",
-    "/awesome/login/..",
-    "/awesome/login/../x",
-    "/awesome/%2e%2e/login",
-    "/awesome/%6cogin",
-    "/AWESOME/login",
-    "/Awesome/Login",
-    "/awesome%2Flogin",
-    "/awesome/login%2F",
-    "/awesome\\login",
-    "/api/awesome/login",
-    "/api/awesome/anything",
-    "/api/awesome/submissions",
-    "/x/../awesome/login/",
-    "//awesome/x",
-    "/awesome/callback/",
+    "/admin/",
+    "/admin",
+    "/admin//login",
+    "/admin/login/",
+    "/admin/login/..",
+    "/admin/login/../x",
+    "/admin/%2e%2e/login",
+    "/admin/%6cogin",
+    "/ADMIN/login",
+    "/Admin/Login",
+    "/admin%2Flogin",
+    "/admin/login%2F",
+    "/admin\\login",
+    "/api/admin/login",
+    "/api/admin/anything",
+    "/api/admin/submissions",
+    "/x/../admin/login/",
+    "//admin/x",
+    "/admin/callback/",
   ])("%s is protected", (p) => expect(classifyPath(p)).toBe("protected"));
-  it.each(["/", "/list/", "/api/graduation-requests", "/awesomeness"])("%s is public", (p) =>
+  it.each(["/", "/list/", "/api/graduation-requests", "/awesomeness", "/administrator"])("%s is public", (p) =>
     expect(classifyPath(p)).toBe("public")
   );
 });
@@ -322,9 +322,9 @@ describe("handleAdminRequest (middleware logic)", () => {
     expect(next).toHaveBeenCalled();
   });
   it("redirects and 401s carry no-store and noindex; next is not called", async () => {
-    const page = await handleAdminRequest(ctx("/awesome/"), next);
+    const page = await handleAdminRequest(ctx("/admin/"), next);
     expect(page.status).toBe(302);
-    const api = await handleAdminRequest(ctx("/api/awesome/x"), next);
+    const api = await handleAdminRequest(ctx("/api/admin/x"), next);
     expect(api.status).toBe(401);
     for (const r of [page, api]) {
       expect(r.headers.get("cache-control")).toBe("private, no-store");
@@ -333,7 +333,7 @@ describe("handleAdminRequest (middleware logic)", () => {
     expect(next).not.toHaveBeenCalled();
   });
   it("authenticated requests reach next, locals.admin is set, headers added", async () => {
-    const c = ctx("/awesome/", { cookie: sessionFor("octo@datum.net") });
+    const c = ctx("/admin/", { cookie: sessionFor("octo@datum.net") });
     const r = await handleAdminRequest(c, next);
     expect(next).toHaveBeenCalled();
     expect(c.locals.admin).toEqual({ login: "octo@datum.net" });
@@ -341,12 +341,12 @@ describe("handleAdminRequest (middleware logic)", () => {
     expect(r.headers.get("x-robots-tag")).toMatch(/noindex/);
   });
   it("login/callback skip auth but still get the headers", async () => {
-    const r = await handleAdminRequest(ctx("/awesome/login"), next);
+    const r = await handleAdminRequest(ctx("/admin/login"), next);
     expect(next).toHaveBeenCalled();
     expect(r.headers.get("cache-control")).toBe("private, no-store");
   });
   it("bypass attempts are protected", async () => {
-    for (const p of ["/awesome//login", "/awesome/login/", "/AWESOME/x"]) {
+    for (const p of ["/admin//login", "/admin/login/", "/ADMIN/x"]) {
       next.mockClear();
       const r = await handleAdminRequest(ctx(p), next);
       expect(r.status).toBe(302);
@@ -357,16 +357,16 @@ describe("handleAdminRequest (middleware logic)", () => {
 
 describe("logout", () => {
   const logout = () =>
-    logoutPOST({ url: new URL(`${SITE}/api/awesome/logout`) } as never) as Response;
+    logoutPOST({ url: new URL(`${SITE}/api/admin/logout`) } as never) as Response;
   it("clears the session cookie and lands on the signed-out page, not login (303)", () => {
     const r = logout();
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe("/awesome/signed-out");
+    expect(r.headers.get("location")).toBe("/admin/signed-out");
     expect(r.headers.get("set-cookie")).toMatch(/admin_session=;.*Max-Age=0/);
     expect(r.headers.get("set-cookie")).not.toMatch(/admin_signed_out=1/);
   });
   it("the signed-out page is open", () => {
-    expect(classifyPath("/awesome/signed-out")).toBe("open");
+    expect(classifyPath("/admin/signed-out")).toBe("open");
   });
 });
 
@@ -381,29 +381,29 @@ describe("logout (preview mode)", () => {
     );
   });
   it("sets the signed-out marker", () => {
-    const r = logoutPOST({ url: new URL(`${SITE}/api/awesome/logout`) } as never) as Response;
-    expect(r.headers.get("location")).toBe("/awesome/signed-out");
+    const r = logoutPOST({ url: new URL(`${SITE}/api/admin/logout`) } as never) as Response;
+    expect(r.headers.get("location")).toBe("/admin/signed-out");
     expect(r.headers.get("set-cookie")).toMatch(/admin_signed_out=1;.*HttpOnly/);
   });
   it("with the marker, cached Basic credentials no longer open the console", () => {
     const headers = { authorization: basic, cookie: "admin_signed_out=1" };
-    const page = requireAdmin({ request: req("/awesome/", { headers }) }) as Response;
+    const page = requireAdmin({ request: req("/admin/", { headers }) }) as Response;
     expect(page.status).toBe(302);
-    expect(page.headers.get("location")).toBe("/awesome/signed-out");
+    expect(page.headers.get("location")).toBe("/admin/signed-out");
     expect(page.headers.get("www-authenticate")).toBeNull();
-    const api = requireAdmin({ request: req("/api/awesome/logout", { headers }) }) as Response;
+    const api = requireAdmin({ request: req("/api/admin/logout", { headers }) }) as Response;
     expect(api.status).toBe(401);
     expect(
-      requireAdmin({ request: req("/awesome/", { headers: { authorization: basic } }) })
+      requireAdmin({ request: req("/admin/", { headers: { authorization: basic } }) })
     ).toEqual({
       login: "preview:alice",
     });
   });
   it("login clears the marker and goes back to the console", async () => {
-    const { GET } = await import("../../pages/awesome/login");
-    const r = (await GET({ url: new URL(`${SITE}/awesome/login`) } as never)) as Response;
+    const { GET } = await import("../../pages/admin/login");
+    const r = (await GET({ url: new URL(`${SITE}/admin/login`) } as never)) as Response;
     expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("/awesome/");
+    expect(r.headers.get("location")).toBe("/admin/");
     expect(r.headers.get("set-cookie")).toMatch(/admin_signed_out=;.*Max-Age=0/);
   });
 });

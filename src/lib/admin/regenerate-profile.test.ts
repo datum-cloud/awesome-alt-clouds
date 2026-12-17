@@ -12,7 +12,7 @@ vi.mock("../intake/approve/profile", async (orig) => ({
   buildProfile: (...a: unknown[]) => buildMock(...a),
 }));
 
-import { POST } from "../../pages/api/awesome/profiles/[slug]/regenerate";
+import { POST } from "../../pages/api/admin/profiles/[slug]/regenerate";
 
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
@@ -69,7 +69,7 @@ const cookie = () =>
 function call(slug: string, opts: { login?: boolean; origin?: string } = {}) {
   const headers: Record<string, string> = { origin: opts.origin ?? SITE };
   if (opts.login !== false) headers.cookie = cookie();
-  const request = new Request(`${SITE}/api/awesome/profiles/${slug}/regenerate`, {
+  const request = new Request(`${SITE}/api/admin/profiles/${slug}/regenerate`, {
     method: "POST",
     headers,
   });
@@ -77,7 +77,7 @@ function call(slug: string, opts: { login?: boolean; origin?: string } = {}) {
 }
 const row = async (sql: string) => (await t.client.execute({ sql, args: [cloudId] })).rows;
 
-describe("POST /api/awesome/profiles/[slug]/regenerate", () => {
+describe("POST /api/admin/profiles/[slug]/regenerate", () => {
   it("replaces the profile and its updates, back to draft, with an audit row holding the old one", async () => {
     expect((await getProfile("turbo"))?.data.tagline).toBe("Old"); // prime the cache
     const res = await call("turbo");

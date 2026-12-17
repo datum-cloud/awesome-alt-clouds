@@ -12,9 +12,9 @@ vi.mock("../intake/dispatch", () => ({
   dispatch: (...a: unknown[]) => dispatchMock(...a),
 }));
 
-import { POST as evaluatePOST } from "../../pages/api/awesome/evaluate";
-import { POST as redispatchPOST } from "../../pages/api/awesome/redispatch";
-import { POST as submissionPOST } from "../../pages/api/awesome/submissions/[id]";
+import { POST as evaluatePOST } from "../../pages/api/admin/evaluate";
+import { POST as redispatchPOST } from "../../pages/api/admin/redispatch";
+import { POST as submissionPOST } from "../../pages/api/admin/submissions/[id]";
 
 const SITE = "https://www.alt-cloud.org";
 let t: TestDb;
@@ -63,12 +63,12 @@ async function queued(): Promise<number> {
   return Number(r.rows[0].id);
 }
 
-describe("POST /api/awesome/evaluate", () => {
+describe("POST /api/admin/evaluate", () => {
   it("evaluates the queued rows of a table", async () => {
     await queued();
     await queued();
     const res = await evaluatePOST({
-      request: req("/api/awesome/evaluate", { table: "submissions" }),
+      request: req("/api/admin/evaluate", { table: "submissions" }),
     } as unknown as Ctx<typeof evaluatePOST>);
     expect(res.status).toBe(200);
     expect((await res.json()).results).toHaveLength(2);
@@ -77,25 +77,25 @@ describe("POST /api/awesome/evaluate", () => {
 
   it("rejects an unknown table", async () => {
     const res = await evaluatePOST({
-      request: req("/api/awesome/evaluate", { table: "clouds" }),
+      request: req("/api/admin/evaluate", { table: "clouds" }),
     } as unknown as Ctx<typeof evaluatePOST>);
     expect(res.status).toBe(400);
   });
 
   it("requires an admin and the site origin", async () => {
     const res = await evaluatePOST({
-      request: req("/api/awesome/evaluate", { table: "submissions" }, "https://evil.example"),
+      request: req("/api/admin/evaluate", { table: "submissions" }, "https://evil.example"),
     } as unknown as Ctx<typeof evaluatePOST>);
     expect(res.status).toBe(403);
     expect(evaluateMock).not.toHaveBeenCalled();
   });
 });
 
-describe("POST /api/awesome/submissions/<id> action=evaluate", () => {
+describe("POST /api/admin/submissions/<id> action=evaluate", () => {
   it("runs the evaluation and answers the new status", async () => {
     const id = await queued();
     const res = await submissionPOST({
-      request: req(`/api/awesome/submissions/${id}`, { action: "evaluate" }),
+      request: req(`/api/admin/submissions/${id}`, { action: "evaluate" }),
       params: { id: String(id) },
     } as unknown as Ctx<typeof submissionPOST>);
     expect(res.status).toBe(200);
@@ -107,7 +107,7 @@ describe("Re-dispatch in server mode", () => {
   it("is refused: nothing to dispatch when the server runs intake", async () => {
     const id = await queued();
     const res = await redispatchPOST({
-      request: req("/api/awesome/redispatch", { table: "submissions", id }),
+      request: req("/api/admin/redispatch", { table: "submissions", id }),
     } as unknown as Ctx<typeof redispatchPOST>);
     expect(res.status).toBe(409);
     expect(dispatchMock).not.toHaveBeenCalled();

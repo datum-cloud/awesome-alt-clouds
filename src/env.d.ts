@@ -6,7 +6,7 @@ declare const __SITE_BLOCK_BOTS__: boolean;
 
 declare namespace App {
   interface Locals {
-    /** Set by src/middleware.ts on /awesome/* and /api/awesome/* once requireAdmin passes. */
+    /** Set by src/middleware.ts on /admin/* and /api/admin/* once requireAdmin passes. */
     admin?: { login: string };
   }
 }

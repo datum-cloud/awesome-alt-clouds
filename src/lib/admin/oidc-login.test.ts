@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET as callbackGET } from "../../pages/awesome/callback";
-import { GET as loginGET } from "../../pages/awesome/login";
+import { GET as callbackGET } from "../../pages/admin/callback";
+import { GET as loginGET } from "../../pages/admin/login";
 import { FAKE_ISSUER, type FakeIdp, createFakeIdp } from "./fake-idp";
 import { resetOidcCache } from "./oidc";
 import { SESSION_TTL_SECONDS, readSession } from "./session";
@@ -29,11 +29,11 @@ afterEach(() => {
 });
 
 async function login(host = SITE): Promise<Response> {
-  const url = new URL(`${host}/awesome/login`);
+  const url = new URL(`${host}/admin/login`);
   return (await loginGET({ request: new Request(url), url } as never)) as Response;
 }
 
-/** Run /awesome/login and teach the fake IdP the nonce and PKCE challenge it sent. */
+/** Run /admin/login and teach the fake IdP the nonce and PKCE challenge it sent. */
 async function startLogin() {
   const res = await login();
   expect(res.status).toBe(302);
@@ -47,7 +47,7 @@ async function startLogin() {
 }
 
 async function callback(qs: string, cookie?: string): Promise<Response> {
-  const url = new URL(`${SITE}/awesome/callback?${qs}`);
+  const url = new URL(`${SITE}/admin/callback?${qs}`);
   const request = new Request(url, { headers: cookie ? { cookie } : {} });
   return (await callbackGET({ request, url } as never)) as Response;
 }
@@ -69,7 +69,7 @@ const sessionOf = (r: Response) =>
     ?.split(";")[0]
     .slice("admin_session=".length);
 
-describe("GET /awesome/login", () => {
+describe("GET /admin/login", () => {
   it("redirects to the authorize endpoint with PKCE, state, nonce and a config-derived redirect_uri", async () => {
     const res = await login("https://evil.example");
     expect(res.status).toBe(302);
@@ -79,14 +79,14 @@ describe("GET /awesome/login", () => {
     expect(p.get("response_type")).toBe("code");
     expect(p.get("client_id")).toBe("cid");
     expect(p.get("scope")).toBe("openid email profile");
-    expect(p.get("redirect_uri")).toBe(`${SITE}/awesome/callback`);
+    expect(p.get("redirect_uri")).toBe(`${SITE}/admin/callback`);
     expect(p.get("code_challenge_method")).toBe("S256");
     for (const k of ["state", "nonce", "code_challenge"]) {
       expect(p.get(k)!.length).toBeGreaterThanOrEqual(43);
     }
     const cookie = res.headers.get("set-cookie")!;
     expect(cookie).toMatch(/^admin_oidc_tx=/);
-    for (const a of ["HttpOnly", "SameSite=Lax", "Secure", "Path=/awesome/callback", "Max-Age=600"])
+    for (const a of ["HttpOnly", "SameSite=Lax", "Secure", "Path=/admin/callback", "Max-Age=600"])
       expect(cookie).toContain(a);
     // The verifier and the client secret never leave the server in the clear.
     expect(cookie).not.toContain("csecret");
@@ -117,12 +117,12 @@ describe("GET /awesome/login", () => {
   });
 });
 
-describe("GET /awesome/callback", () => {
-  it("sets a 24h session for a staff member and redirects to /awesome/", async () => {
+describe("GET /admin/callback", () => {
+  it("sets a 24h session for a staff member and redirects to /admin/", async () => {
     const { state, cookie } = await startLogin();
     const r = await callback(`code=abc&state=${state}`, cookie);
     expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("/awesome/");
+    expect(r.headers.get("location")).toBe("/admin/");
     const cookies = r.headers.getSetCookie();
     const session = cookies.find((c) => c.startsWith("admin_session="))!;
     for (const a of ["HttpOnly", "SameSite=Lax", "Secure", `Max-Age=${SESSION_TTL_SECONDS}`])
@@ -138,7 +138,7 @@ describe("GET /awesome/callback", () => {
     const form = new URLSearchParams(tokenCall.body);
     expect(form.get("grant_type")).toBe("authorization_code");
     expect(form.get("code")).toBe("abc");
-    expect(form.get("redirect_uri")).toBe(`${SITE}/awesome/callback`);
+    expect(form.get("redirect_uri")).toBe(`${SITE}/admin/callback`);
     expect(form.get("code_verifier")).toBeTruthy();
     expect(form.get("client_secret")).toBeNull();
     expect(tokenCall.headers.get("authorization")).toBe(
@@ -230,7 +230,7 @@ describe("GET /awesome/callback", () => {
       `code=abc&state=${state}&next=https://evil.example&redirect=//evil`,
       cookie
     );
-    expect(r.headers.get("location")).toBe("/awesome/");
+    expect(r.headers.get("location")).toBe("/admin/");
   });
   it("logs the outcome without codes or tokens", async () => {
     const warn = vi.mocked(console.warn);

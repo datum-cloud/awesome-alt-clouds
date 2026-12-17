@@ -8,7 +8,7 @@ name: Preview Datum Compute
 # gives a fresh copy. A failed run never removes the preview (it applies basic auth
 # again and reports a preview it cannot confirm behind it).
 # The preview also runs the intake pipeline against its own database: the submit
-# form, graduation API and the /awesome admin console (Basic Authentication in
+# form, graduation API and the /admin admin console (Basic Authentication in
 # front, ADMIN_AUTH_MODE=preview, no JumpCloud login). The ALTCHA bot check signs its
 # challenges with a key generated per deploy. Dispatched Actions jobs run the default branch's
 # workflows (see the cutover runbook), so merge phase 2 to main before testing
@@ -444,12 +444,12 @@ jobs:
             # untyped POSTs without Sec-Fetch-Site, and would answer 403 before our guard runs.
             curl -s -o /dev/null -m 15 -w '%{http_code}' -X POST -u "$PREVIEW_BASIC_AUTH" \
               -H "Content-Type: application/json" -d '{}' \
-              -H "Origin: $1" "${PREVIEW_URL}/api/awesome/logout" || true
+              -H "Origin: $1" "${PREVIEW_URL}/api/admin/logout" || true
           }
           code=000
           for i in $(seq 1 24); do
             code="$(probe "$ORIGIN")"
-            echo "attempt ${i}: POST /api/awesome/logout with the preview origin -> ${code}"
+            echo "attempt ${i}: POST /api/admin/logout with the preview origin -> ${code}"
             [ "$code" = 303 ] && break
             [ "$code" = 403 ] && [ "$i" -ge 6 ] && break
             sleep 15
@@ -459,7 +459,7 @@ jobs:
             exit 1
           fi
           evil="$(probe https://evil.example)"
-          echo "POST /api/awesome/logout with a foreign origin -> ${evil}"
+          echo "POST /api/admin/logout with a foreign origin -> ${evil}"
           [ "$evil" = 403 ] || { echo "::error::a foreign Origin got ${evil}, expected 403"; exit 1; }
 
       - name: Confirm basic auth

@@ -114,8 +114,8 @@ describe("session", () => {
     expect(readLoginTx(session)).toBeNull();
   });
   it("transaction cookie is scoped to the callback path", () => {
-    const h = txCookieHeader("v", new URL("https://www.alt-cloud.org/awesome/login"));
-    for (const a of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/awesome/callback", "Max-Age=600"])
+    const h = txCookieHeader("v", new URL("https://www.alt-cloud.org/admin/login"));
+    for (const a of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/admin/callback", "Max-Age=600"])
       expect(h).toContain(a);
   });
   it("safeEqual handles unequal lengths without throwing", () => {
@@ -124,7 +124,7 @@ describe("session", () => {
     expect(safeEqual("", "")).toBe(true);
   });
   it("cookie attributes", () => {
-    const h = sessionCookieHeader("v", new URL("https://www.alt-cloud.org/awesome/"));
+    const h = sessionCookieHeader("v", new URL("https://www.alt-cloud.org/admin/"));
     expect(h).toContain(`${SESSION_COOKIE}=v`);
     for (const a of [
       "HttpOnly",

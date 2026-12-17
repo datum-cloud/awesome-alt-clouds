@@ -2,7 +2,7 @@
  * Admin actions on watchlist candidates: triage of submitted evidence (accept / dismiss) and
  * "promote" (queue a prefilled submission for the candidate's URL). Every write inserts its
  * `audit_log` row in the SAME `db.batch` as the data change. The route
- * (src/pages/api/awesome/watchlist/[id].ts) only parses the request and maps results to HTTP.
+ * (src/pages/api/admin/watchlist/[id].ts) only parses the request and maps results to HTTP.
  */
 import { getDb } from "../db";
 import { dispatch } from "../intake/dispatch";

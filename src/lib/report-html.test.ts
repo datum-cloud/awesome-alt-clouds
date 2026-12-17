@@ -43,9 +43,9 @@ describe("renderReportHtml (the evaluation report in the admin console)", () => 
     expect(REPORT_CLASS).toContain("table-fixed");
     expect(REPORT_CLASS).toContain("[overflow-wrap:anywhere]");
     for (const f of [
-      "src/pages/awesome/submissions/[id].astro",
-      "src/pages/awesome/graduations/[id].astro",
-      "src/pages/awesome/submit/status/[token].astro",
+      "src/pages/admin/submissions/[id].astro",
+      "src/pages/admin/graduations/[id].astro",
+      "src/pages/submit/status/[token].astro",
       "src/pages/graduate/status/[token].astro",
     ]) {
       const src = readFileSync(f, "utf8");

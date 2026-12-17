@@ -11,7 +11,7 @@ vi.mock("../intake/dispatch", () => ({
   dispatch: (...a: unknown[]) => dispatchMock(...a),
 }));
 
-import { POST } from "../../pages/api/awesome/submissions/[id]";
+import { POST } from "../../pages/api/admin/submissions/[id]";
 import { getSubmissionDetail, listSubmissions } from "./queries";
 
 const SITE = "https://www.alt-cloud.org";
@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 function call(id: number, action: string) {
-  const request = new Request(`${SITE}/api/awesome/submissions/${id}`, {
+  const request = new Request(`${SITE}/api/admin/submissions/${id}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -174,8 +174,8 @@ describe("admin views show the cloud's visibility", () => {
 
   it("both submission pages offer Unpublish / Publish", () => {
     for (const f of [
-      "src/pages/awesome/submissions/index.astro",
-      "src/pages/awesome/submissions/[id].astro",
+      "src/pages/admin/submissions/index.astro",
+      "src/pages/admin/submissions/[id].astro",
     ]) {
       const src = readFileSync(f, "utf8");
       expect(src).toContain('"unpublish"');

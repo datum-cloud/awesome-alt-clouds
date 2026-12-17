@@ -48,6 +48,7 @@ export const RESERVED_SLUGS = new Set<string>([
   "sitemap-index.xml",
   "healthz",
   "awesome",
+  "admin",
 ]);
 
 /** Canonical slug derivation. Lowercase, alphanumeric, dash-separated. */

@@ -9,13 +9,13 @@ interface Props {
 const { title, active } = Astro.props;
 const admin = (Astro.locals as { admin?: { login: string } }).admin;
 const links = [
-  ["queue", "Queue", "awesome/"],
-  ["submissions", "Submissions", "awesome/submissions/"],
-  ["graduations", "Graduations", "awesome/graduations/"],
-  ["watchlist", "Watchlist", "awesome/watchlist/"],
-  ["profiles", "Profiles", "awesome/profiles/"],
-  ["audit", "Audit log", "awesome/audit/"],
-  ["submit", "Submit", "awesome/submit/"],
+  ["queue", "Queue", "admin/"],
+  ["submissions", "Submissions", "admin/submissions/"],
+  ["graduations", "Graduations", "admin/graduations/"],
+  ["watchlist", "Watchlist", "admin/watchlist/"],
+  ["profiles", "Profiles", "admin/profiles/"],
+  ["audit", "Audit log", "admin/audit/"],
+  ["submit", "Submit", "submit/"],
 ] as const;
 ---
 
@@ -36,7 +36,7 @@ const links = [
             ))
           }
         </nav>
-        <form method="post" action={asset("api/awesome/logout")} class="ml-auto text-sm">
+        <form method="post" action={asset("api/admin/logout")} class="ml-auto text-sm">
           {admin && <span class="mr-3 text-midnight/70">{admin.login}</span>}
           <button type="submit" class="underline underline-offset-4">Sign out</button>
         </form>

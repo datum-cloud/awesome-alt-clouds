@@ -10,8 +10,9 @@ export async function GET() {
     : [
         "User-agent: *",
         "Allow: /",
-        "Disallow: /awesome/",
-        "Disallow: /api/awesome/",
+        "Disallow: /admin/",
+        "Disallow: /api/admin/",
+        "Disallow: /submit/status/",
         "",
         `Sitemap: ${absoluteUrl("sitemap-index.xml")}`,
       ];

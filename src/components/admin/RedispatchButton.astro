@@ -1,6 +1,6 @@
 ---
 // Re-dispatch for a stuck row. Production has the sweep cron, so the button is shown only in
-// preview (DATA_ENV=preview); the API (/api/awesome/redispatch) itself works in both.
+// preview (DATA_ENV=preview); the API (/api/admin/redispatch) itself works in both.
 import { asset } from "../../lib/assets";
 import { canRedispatch } from "../../lib/admin/redispatch";
 import { intakeRunnerMode } from "../../lib/intake/mode";
@@ -24,7 +24,7 @@ const show =
     <div
       id="redispatch"
       class="mb-6 text-sm"
-      data-api={asset("api/awesome/redispatch")}
+      data-api={asset("api/admin/redispatch")}
       data-table={table}
       data-id={id}
     >

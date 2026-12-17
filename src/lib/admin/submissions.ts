@@ -1,7 +1,7 @@
 /**
  * Admin actions on a submission (approve / reject / watchlist / reevaluate): validation,
  * state transitions (CAS + audit in one batch via `transition`) and best-effort dispatch.
- * The route (src/pages/api/awesome/submissions/[id].ts) only parses the request and maps
+ * The route (src/pages/api/admin/submissions/[id].ts) only parses the request and maps
  * results to HTTP.
  */
 import { getDb } from "../db";
