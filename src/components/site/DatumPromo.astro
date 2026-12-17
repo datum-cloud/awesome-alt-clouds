@@ -1,7 +1,7 @@
 ---
 /** Rail footer on the List frames: Datum credit, Contribute on GitHub. */
 import { asset } from "../../lib/assets";
-import { DATUM_URL, REPO_URL } from "../../lib/site-links";
+import { DATUM_URL } from "../../lib/site-links";
 import InlineSvg from "../ui/InlineSvg.astro";
 
 const row = "min-h-[82px] border-t-2 border-midnight short:min-h-[60px]";
@@ -15,13 +15,13 @@ const row = "min-h-[82px] border-t-2 border-midnight short:min-h-[60px]";
     <div class="text-halo flex flex-col gap-2 text-sm [--halo:4px]">
       <p>Brought to you by <a href={DATUM_URL} class="underline">Datum</a></p>
       <p class="opacity-80 short:hidden">
-        A directory of alternative cloud providers. Help us keep it growing by suggesting a
-        provider or updating a listing.
+        A directory of alternative cloud providers. Help us keep it growing by submitting a
+        provider we're missing.
       </p>
     </div>
   </div>
-  <a class={`btn btn--outline btn--block ${row}`} href={REPO_URL} target="_blank" rel="noopener noreferrer">
-    <span class="btn__label">Contribute on GitHub</span><span aria-hidden="true">↗</span>
+  <a class={`btn btn--outline btn--block ${row}`} href={asset("submit/")}>
+    <span class="btn__label">Submit a cloud</span><span aria-hidden="true">→</span>
   </a>
 </div>
 

@@ -10,7 +10,7 @@ export const prerender = true;
 import questionMint from "../../assets/pixel/question-mint.svg?raw";
 import SidebarShell from "../../components/site/SidebarShell.astro";
 import Base from "../../layouts/Base.astro";
-import { REPO_URL } from "../../lib/site-links";
+import { asset } from "../../lib/assets";
 import { absoluteUrl } from "../../lib/site-urls";
 import { CATEGORIES, CATEGORY_DEFINITIONS, WORKLOAD_TAG_FAMILIES, tagLabel } from "../../lib/taxonomy";
 
@@ -104,8 +104,8 @@ const families = Object.entries(WORKLOAD_TAG_FAMILIES).map(([family, tags]) => (
       </ul>
 
       <p class="mt-10">
-        <a class="btn btn--dark btn--lg text-white no-underline hover:bg-[#1d3352]" href={REPO_URL} target="_blank" rel="noopener noreferrer">
-          <span class="btn__label">Contribute on GitHub</span><span aria-hidden="true">↗</span>
+        <a class="btn btn--dark btn--lg text-white no-underline hover:bg-[#1d3352]" href={asset("submit/")}>
+          <span class="btn__label">Submit a cloud</span><span aria-hidden="true">→</span>
         </a>
       </p>
     </article>
