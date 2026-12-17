@@ -70,8 +70,17 @@ const sessionOf = (r: Response) =>
     .slice("admin_session=".length);
 
 describe("GET /admin/login", () => {
+  it("restarts on the canonical origin, without a cookie, when opened on another host", async () => {
+    for (const host of ["https://evil.example", "https://apex.example", "http://localhost:4321"]) {
+      const res = await login(host);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe(`${SITE}/admin/login`);
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+  });
+
   it("redirects to the authorize endpoint with PKCE, state, nonce and a config-derived redirect_uri", async () => {
-    const res = await login("https://evil.example");
+    const res = await login();
     expect(res.status).toBe(302);
     const loc = new URL(res.headers.get("location")!);
     expect(loc.origin + loc.pathname).toBe(`${FAKE_ISSUER}authorize`);
