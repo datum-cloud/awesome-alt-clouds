@@ -1,12 +1,13 @@
 /** Shared navigation + outbound links for the site chrome (header, footer, promos). */
 import { asset } from "./assets";
 
-export type NavKey = "list" | "definitions" | "blog";
+export type NavKey = "list" | "definitions" | "blog" | "submit";
 
 export const NAV_ITEMS: { key: NavKey; label: string; href: string }[] = [
   { key: "list", label: "The List", href: asset("list/") },
   { key: "definitions", label: "Definitions", href: asset("definitions/") },
   { key: "blog", label: "Blog", href: asset("blog/") },
+  { key: "submit", label: "Submit", href: asset("submit/") },
 ];
 
 export const REPO_URL = "https://github.com/datum-cloud/awesome-alt-clouds";
