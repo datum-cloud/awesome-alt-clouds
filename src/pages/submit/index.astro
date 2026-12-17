@@ -5,7 +5,7 @@ import AltchaWidget from "../../components/AltchaWidget.astro";
 import SubmitShell from "../../components/site/SubmitShell.astro";
 import { asset } from "../../lib/assets";
 
-const homeUrl = asset("");
+const criteriaUrl = asset("definitions/#criteria");
 const apiUrl = asset("api/submissions");
 const statusBase = asset("submit/status/");
 const listBase = asset("");
@@ -15,10 +15,14 @@ const listBase = asset("");
   <div class="relative w-full max-w-xl border-2 border-midnight bg-white p-8 max-md:p-5">
       <div id="form-section">
         <p class="text-warm-stone leading-relaxed mb-8">
-          Expand the cloud atlas! Submit a service and our bot will evaluate it against our
-          <a href={`${homeUrl}#criteria`} class="text-bright-tangerine font-medium hover:opacity-80"
-            >3 criteria</a
-          >. You'll get a private status link where the evaluation report appears.
+          Know a cloud that belongs in the directory? Submit its URL and we'll check it against the
+          <a href={criteriaUrl} class="text-bright-tangerine font-medium hover:opacity-80">three criteria</a>.
+          A maintainer makes the final call.
+        </p>
+        <p class="text-warm-stone leading-relaxed mb-8">
+          <strong class="text-rich-earth">Your status page.</strong> When you submit, you land on a private page
+          at a unique link. It shows the evaluation report and, once a maintainer has reviewed it, the verdict.
+          Bookmark it: that link is the only way back to it, and nobody without it can see your submission.
         </p>
 
         <div
@@ -27,7 +31,7 @@ const listBase = asset("");
           <h3 class="font-serif text-base font-semibold text-rich-earth mb-2">
             What we look for
           </h3>
-          <p class="text-sm leading-relaxed mb-3">Services need at least 2 of 3 criteria:</p>
+          <p class="text-sm leading-relaxed mb-3">A service needs to meet at least 2 of these 3 criteria:</p>
           <span
             class="inline-block bg-clay-beige text-warm-stone px-2.5 py-1 rounded-md text-xs mr-1.5 mb-1.5"
             >Public Pricing</span
@@ -64,7 +68,7 @@ const listBase = asset("");
               + Add another
             </button>
             <p class="text-sm text-warm-stone mt-2 leading-relaxed">
-              We'll auto-generate the name, description, and category using AI
+              AI drafts the name, description, and category. A maintainer reviews them before anything is published.
             </p>
           </div>
 
@@ -76,7 +80,7 @@ const listBase = asset("");
             <textarea
               id="notes"
               name="notes"
-              placeholder="Anything we should know about this service?"
+              placeholder="Anything the reviewer should know about this service?"
               class="w-full px-4 py-3.5 border-2 border-clay-beige rounded-xl text-base bg-cream text-charcoal focus:border-soft-sage focus:outline-none focus:ring-2 focus:ring-soft-sage/15 transition-all min-h-[80px] resize-y placeholder:text-warm-stone/60"
             ></textarea>
           </div>
