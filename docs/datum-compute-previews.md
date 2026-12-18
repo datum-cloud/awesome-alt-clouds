@@ -125,7 +125,7 @@ command in `preview.sh` refuses `alt-cloud` (production) and any name outside
 
 Basic auth is the same pair of resources the console creates: a Secret
 `<workload>-basic-auth` with one `.htpasswd` line (`user:{SHA}<base64 sha1>`)
-and an Envoy Gateway `SecurityPolicy` on `Gateway/<workload>`. `datumctl` 0.23
+and an Envoy Gateway `SecurityPolicy` on `HTTPRoute/<workload>`. `datumctl` 0.23
 has no auth flag on `compute deploy`, so `preview.sh auth` applies them with
 `datumctl apply` right after the deploy. A brand-new workload is public for the
 short time between the rollout and the policy reaching the edge.
