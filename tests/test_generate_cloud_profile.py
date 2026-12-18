@@ -113,3 +113,26 @@ def test_call_claude_without_text_blocks_returns_empty(monkeypatch):
     # A stand-in module: the SDK is imported inside the function and need not be installed.
     monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=FakeClient))
     assert gcp._call_claude_for_profile("prompt") == ("", True)
+
+
+def test_call_claude_disables_thinking(monkeypatch):
+    """The profile is a fixed-format summary: the request turns thinking off (claude-sonnet-5)."""
+    from types import SimpleNamespace
+
+    sent = {}
+
+    def create(**kwargs):
+        sent.update(kwargs)
+        return SimpleNamespace(
+            stop_reason="end_turn", content=[SimpleNamespace(type="text", text="ok")]
+        )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.messages = SimpleNamespace(create=create)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=FakeClient))
+    gcp._call_claude_for_profile("prompt")
+    assert sent["model"] == gcp.CLAUDE_MODEL
+    assert sent["thinking"] == {"type": "disabled"}

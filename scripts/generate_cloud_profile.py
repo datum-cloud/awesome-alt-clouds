@@ -205,6 +205,10 @@ def _call_claude_for_profile(user_prompt: str) -> tuple[str, bool]:
     message = client.messages.create(
         model=CLAUDE_MODEL,
         max_tokens=PROFILE_MAX_TOKENS,
+        # A fixed-format summary: thinking adds cost and eats the token budget. Mirrors
+        # src/lib/intake/approve/profile.ts. Re-check when CLAUDE_MODEL changes (Claude Sonnet 5.5
+        # and Opus 5.5 reject "disabled").
+        thinking={"type": "disabled"},
         system=PROFILE_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user_prompt}],
     )
