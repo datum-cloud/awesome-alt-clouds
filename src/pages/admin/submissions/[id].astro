@@ -67,7 +67,7 @@ const button =
         <p class="mt-2">
           Cloud id: {s.cloudId}
           {s.cloudHidden !== null && <> · {s.cloudHidden ? "unpublished (hidden from the public site and README)" : "published"}</>}
-          {s.cloudSlug && <> · <a class="underline" href={asset(`admin/profiles/${s.cloudSlug}/`)}>Preview profile</a></>}
+          {s.cloudSlug && <> · <a class="underline" href={asset(`admin/profiles/${s.cloudSlug}/`)}>Preview profile</a> · <a class="underline" href={asset(`admin/profiles/${s.cloudSlug}/edit/`)}>Edit cloud &amp; profile</a></>}
         </p>
       )
     }

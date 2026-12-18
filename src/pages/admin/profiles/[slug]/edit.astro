@@ -1,0 +1,389 @@
+---
+// Manual edit of a cloud (README fields) and its profile; reached from the Submissions and
+// Profiles lists. Works for any cloud, with or without a profile, hidden ones included. Auth,
+// no-store and noindex come from the /admin/* middleware.
+export const prerender = false;
+
+import AdminShell from "../../../../components/admin/AdminShell.astro";
+import { asset } from "../../../../lib/assets";
+import { EDIT_LIMITS, loadCloudForEdit } from "../../../../lib/admin/cloud-edit";
+import { PRICING_MODELS } from "../../../../lib/intake/approve/profile";
+import { README_LIMITS } from "../../../../lib/readme-text";
+import {
+  CATEGORIES,
+  CROSS_CUTTING_TAGS,
+  REGION_TAG_PREFIX,
+  WORKLOAD_TAG_FAMILIES,
+  tagLabel,
+} from "../../../../lib/taxonomy";
+
+const slug = Astro.params.slug ?? "";
+const c = /^[a-z0-9][a-z0-9-]{0,99}$/.test(slug) ? await loadCloudForEdit(slug) : null;
+if (!c) return new Response(null, { status: 404 });
+
+const p = c.profile;
+const tags = new Set(c.cloud.tags);
+const regionCodes = c.cloud.tags
+  .filter((t) => t.startsWith(REGION_TAG_PREFIX))
+  .map((t) => t.slice(REGION_TAG_PREFIX.length))
+  .join(", ");
+const tagGroups: [string, readonly string[]][] = [
+  ...Object.entries(WORKLOAD_TAG_FAMILIES).map(
+    ([family, list]) => [`Workload: ${family}`, list] as [string, readonly string[]]
+  ),
+  ["Cross-cutting", CROSS_CUTTING_TAGS],
+];
+const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm";
+const label = "block text-sm font-semibold";
+const button =
+  "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
+---
+
+<AdminShell title={`Edit ${c.cloud.name}`} active="profiles">
+  <div class="mb-4 flex flex-wrap items-center gap-3 text-sm">
+    <h1 class="text-xl font-bold">Edit {c.cloud.name}</h1>
+    {p && <a class="underline" href={asset(`admin/profiles/${c.slug}/`)}>Preview profile</a>}
+    <a class="underline" href={asset(`admin/profiles/?status=${p ? p.status : "missing"}`)}>Back to profiles</a>
+  </div>
+  <dl class="mb-6 grid gap-x-6 gap-y-1 border-2 border-midnight bg-white p-3 text-sm sm:grid-cols-[auto_1fr]">
+    <dt class="font-semibold">Slug</dt><dd>{c.slug} <span class="text-midnight/70">(kept when the name changes)</span></dd>
+    <dt class="font-semibold">URL</dt><dd class="break-all"><a class="underline" href={c.url} rel="noopener noreferrer" target="_blank">{c.url}</a></dd>
+    <dt class="font-semibold">Score</dt><dd>{c.score}/3{c.unverified && " · 🔵 Emerging & Unverified"}{c.hidden && " · unpublished"}</dd>
+    <dt class="font-semibold">Profile</dt>
+    <dd>
+      {p ? p.status : "none yet: saving any profile field below creates a draft, or generate one"}
+      {
+        !p && (
+          <button type="button" class={`${button} ml-2`} data-generate data-api={asset(`api/admin/profiles/${c.slug}/regenerate`)}>
+            Generate profile
+          </button>
+        )
+      }
+    </dd>
+  </dl>
+
+  <form
+    id="edit"
+    class="grid gap-6"
+    data-api={asset(`api/admin/profiles/${c.slug}/edit`)}
+    data-done={asset(p ? `admin/profiles/${c.slug}/` : `admin/profiles/${c.slug}/edit/`)}
+    novalidate
+  >
+    <input type="hidden" name="cloudUpdatedAt" value={c.updatedAt} />
+    <input type="hidden" name="profileUpdatedAt" value={p?.updatedAt ?? ""} />
+
+    <fieldset class="grid gap-4 border-2 border-midnight bg-white p-4">
+      <legend class="px-1 font-bold">Listing (README, /list/)</legend>
+      <p class="text-xs text-midnight/70">Saving a change here re-renders README.md.</p>
+      <label class={label}>Name
+        <input class={field} name="name" value={c.cloud.name} maxlength={README_LIMITS.name} required />
+        <span class="text-xs font-normal text-red-700" data-err="name"></span>
+      </label>
+      <label class={label}>Description
+        <textarea class={field} name="description" rows="2" maxlength={README_LIMITS.description} required>{c.cloud.description}</textarea>
+        <span class="text-xs font-normal text-red-700" data-err="description"></span>
+      </label>
+      <label class={label}>Category
+        <select class={field} name="category">
+          {CATEGORIES.map((cat) => <option value={cat} selected={cat === c.cloud.category}>{cat}</option>)}
+        </select>
+        <span class="text-xs font-normal text-red-700" data-err="category"></span>
+      </label>
+      <div>
+        <p class={label}>Tags <span class="font-normal text-midnight/70">(workload tags only on Workload Clouds, at most 4; at most 8 tags)</span></p>
+        <div class="mt-2 grid gap-3 sm:grid-cols-2">
+          {
+            tagGroups.map(([group, list]) => (
+              <div>
+                <p class="text-xs font-semibold uppercase">{group}</p>
+                <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  {list.map((t) => (
+                    <label class="flex items-center gap-1 text-sm">
+                      <input type="checkbox" name="tag" value={t} checked={tags.has(t)} />
+                      {tagLabel(t)}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))
+          }
+        </div>
+        <label class={`${label} mt-3`}>Region codes <span class="font-normal text-midnight/70">(comma separated, e.g. de, eu, ch)</span>
+          <input class={field} name="regionTags" value={regionCodes} />
+        </label>
+        <span class="text-xs text-red-700" data-err="tags"></span>
+      </div>
+    </fieldset>
+
+    <fieldset class="grid gap-4 border-2 border-midnight bg-white p-4 sm:grid-cols-2">
+      <legend class="px-1 font-bold">Profile</legend>
+      <label class={`${label} sm:col-span-2`}>Tagline
+        <input class={field} name="tagline" value={p?.tagline ?? ""} maxlength={EDIT_LIMITS.tagline} />
+        <span class="text-xs font-normal text-red-700" data-err="tagline"></span>
+      </label>
+      <label class={label}>Headquarters
+        <input class={field} name="headquarters" value={p?.headquarters ?? ""} maxlength={EDIT_LIMITS.headquarters} />
+        <span class="text-xs font-normal text-red-700" data-err="headquarters"></span>
+      </label>
+      <label class={label}>Founded year
+        <input class={field} name="foundedYear" inputmode="numeric" value={p?.foundedYear ?? ""} />
+        <span class="text-xs font-normal text-red-700" data-err="foundedYear"></span>
+      </label>
+      <label class={label}>Pricing model
+        <select class={field} name="pricingModel">
+          <option value="" selected={!p?.pricingModel}>(unknown)</option>
+          {PRICING_MODELS.map((m) => <option value={m} selected={p?.pricingModel === m}>{m}</option>)}
+        </select>
+        <span class="text-xs font-normal text-red-700" data-err="pricingModel"></span>
+      </label>
+      <label class={label}>Open source
+        <select class={field} name="openSource">
+          <option value="" selected={p?.openSource == null}>(unknown)</option>
+          <option value="yes" selected={p?.openSource === true}>yes</option>
+          <option value="no" selected={p?.openSource === false}>no</option>
+        </select>
+        <span class="text-xs font-normal text-red-700" data-err="openSource"></span>
+      </label>
+      <label class={`${label} sm:col-span-2`}>Logo URL
+        <input class={field} name="logo" type="url" value={p?.logo ?? ""} />
+        <span class="text-xs font-normal text-red-700" data-err="logo"></span>
+      </label>
+      <label class={label}>Regions <span class="font-normal text-midnight/70">(one per line)</span>
+        <textarea class={field} name="regions" rows="4">{(p?.regions ?? []).join("\n")}</textarea>
+        <span class="text-xs font-normal text-red-700" data-err="regions"></span>
+      </label>
+      <label class={label}>Services <span class="font-normal text-midnight/70">(one per line)</span>
+        <textarea class={field} name="services" rows="4">{(p?.services ?? []).join("\n")}</textarea>
+        <span class="text-xs font-normal text-red-700" data-err="services"></span>
+      </label>
+      {
+        (["website", "github", "x", "linkedin"] as const).map((k) => (
+          <label class={label}>
+            {k === "x" ? "X" : k[0].toUpperCase() + k.slice(1)} URL
+            <input class={field} name={`socials.${k}`} type="url" value={p?.socials[k] ?? ""} />
+            <span class="text-xs font-normal text-red-700" data-err={`socials.${k}`}></span>
+          </label>
+        ))
+      }
+      <label class={`${label} sm:col-span-2`}>Body (Markdown)
+        <textarea class={`${field} font-mono`} name="bodyMd" rows="18" maxlength={EDIT_LIMITS.bodyMd}>{p?.bodyMd ?? ""}</textarea>
+        <span class="text-xs font-normal text-red-700" data-err="bodyMd"></span>
+      </label>
+    </fieldset>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <button type="submit" class="border-2 border-midnight bg-mint px-4 py-2 font-bold disabled:opacity-50">Save</button>
+      <span class="text-sm font-semibold" role="status" aria-live="polite" data-out></span>
+    </div>
+  </form>
+
+  <section
+    id="danger"
+    class="mt-10 grid gap-3 border-2 border-red-700 bg-white p-4 text-sm"
+    data-api={asset(`api/admin/profiles/${c.slug}/delete`)}
+    data-done={asset("admin/profiles/")}
+    data-slug={c.slug}
+    data-updated={c.updatedAt}
+  >
+    <h2 class="font-bold text-red-700">Delete cloud</h2>
+    <p>
+      Removes <b>{c.cloud.name}</b> permanently: its listing, tags, profile and provider updates.
+      It disappears from /list/, its page, /clouds.json and README.md. The submission that
+      approved it stays in the history. To only hide it from the public site, use Unpublish on the
+      submission instead.
+    </p>
+    <label class={label}>
+      Type <code class="bg-paper px-1">{c.slug}</code> to confirm
+      <input class={`${field} max-w-sm`} name="confirm" autocomplete="off" spellcheck="false" />
+    </label>
+    <div class="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        data-delete
+        disabled
+        class="border-2 border-red-700 bg-red-700 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        Delete cloud permanently
+      </button>
+      <span class="font-semibold" role="status" aria-live="polite" data-out></span>
+    </div>
+  </section>
+</AdminShell>
+
+<script is:inline>
+  (function () {
+    const form = document.getElementById("edit");
+    if (!form) return;
+    const out = form.querySelector("[data-out]");
+    const save = form.querySelector("button[type=submit]");
+    const val = (n) => form.elements.namedItem(n).value;
+    const lines = (n) =>
+      val(n)
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+    function payload() {
+      const tags = Array.from(form.querySelectorAll("input[name=tag]:checked")).map((i) => i.value);
+      val("regionTags")
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+        .forEach((code) => tags.push("region:" + code));
+      const os = val("openSource");
+      return {
+        cloudUpdatedAt: val("cloudUpdatedAt"),
+        profileUpdatedAt: val("profileUpdatedAt") || null,
+        name: val("name"),
+        description: val("description"),
+        category: val("category"),
+        tags: tags,
+        tagline: val("tagline"),
+        headquarters: val("headquarters"),
+        foundedYear: val("foundedYear").trim() || null,
+        pricingModel: val("pricingModel") || null,
+        openSource: os === "yes" ? true : os === "no" ? false : null,
+        logo: val("logo"),
+        regions: lines("regions"),
+        services: lines("services"),
+        socials: {
+          website: val("socials.website"),
+          github: val("socials.github"),
+          x: val("socials.x"),
+          linkedin: val("socials.linkedin"),
+        },
+        bodyMd: val("bodyMd"),
+      };
+    }
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      form.querySelectorAll("[data-err]").forEach((el) => (el.textContent = ""));
+      save.disabled = true;
+      out.textContent = "Saving…";
+      fetch(form.getAttribute("data-api"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload()),
+      })
+        .then((res) =>
+          res.json().then(
+            (j) => ({ ok: res.ok, status: res.status, body: j }),
+            () => ({ ok: false, status: res.status, body: {} })
+          )
+        )
+        .then((r) => {
+          if (r.ok) {
+            out.textContent = r.body.changed ? "Saved. Opening…" : "Nothing changed.";
+            if (r.body.changed) setTimeout(() => location.assign(form.getAttribute("data-done")), 500);
+            save.disabled = false;
+            return;
+          }
+          const msg = String(r.body.error || "request failed");
+          const slot = r.body.field && form.querySelector('[data-err="' + r.body.field + '"]');
+          if (slot) {
+            slot.textContent = msg;
+            slot.scrollIntoView({ block: "center" });
+          }
+          out.textContent = "Failed (" + r.status + "): " + msg;
+          save.disabled = false;
+        })
+        .catch(() => {
+          out.textContent = "Network error, try again.";
+          save.disabled = false;
+        });
+    });
+
+    // Delete the cloud: enabled only once the slug is typed.
+    const danger = document.getElementById("danger");
+    if (danger) {
+      const input = danger.querySelector("input[name=confirm]");
+      const del = danger.querySelector("[data-delete]");
+      const dout = danger.querySelector("[data-out]");
+      const slug = danger.getAttribute("data-slug");
+      input.addEventListener("input", () => {
+        del.disabled = input.value.trim() !== slug;
+      });
+      del.addEventListener("click", function () {
+        del.disabled = true;
+        save.disabled = true;
+        dout.textContent = "Deleting…";
+        fetch(danger.getAttribute("data-api"), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            confirm: input.value.trim(),
+            cloudUpdatedAt: danger.getAttribute("data-updated"),
+          }),
+        })
+          .then((res) =>
+            res
+              .json()
+              .catch(() => ({}))
+              .then((j) => {
+                if (res.ok) {
+                  dout.textContent = "Deleted. Back to profiles…";
+                  setTimeout(() => location.assign(danger.getAttribute("data-done")), 700);
+                  return;
+                }
+                dout.textContent = (j && j.error) || "Failed (" + res.status + "), try again.";
+                del.disabled = input.value.trim() !== slug;
+                save.disabled = false;
+              })
+          )
+          .catch(() => {
+            dout.textContent = "Network error, try again.";
+            del.disabled = input.value.trim() !== slug;
+            save.disabled = false;
+          });
+      });
+    }
+
+    // Generate the first profile (two clicks: the first arms the button).
+    const gen = document.querySelector("[data-generate]");
+    if (gen) {
+      let armed = false;
+      let disarm;
+      gen.addEventListener("click", function () {
+        if (!armed) {
+          armed = true;
+          gen.textContent = "Click again to generate";
+          disarm = setTimeout(() => {
+            armed = false;
+            gen.textContent = "Generate profile";
+          }, 5000);
+          return;
+        }
+        clearTimeout(disarm);
+        gen.disabled = true;
+        save.disabled = true;
+        gen.textContent = "Generating… (up to a minute)";
+        fetch(gen.getAttribute("data-api"), { method: "POST", credentials: "same-origin" })
+          .then((res) =>
+            res
+              .json()
+              .catch(() => ({}))
+              .then((j) => {
+                if (res.ok) {
+                  gen.textContent = "Done. Reloading…";
+                  setTimeout(() => location.reload(), 500);
+                  return;
+                }
+                gen.textContent = (j && j.error) || "Failed (" + res.status + "), try again";
+                gen.disabled = false;
+                save.disabled = false;
+                armed = false;
+              })
+          )
+          .catch(() => {
+            gen.textContent = "Network error, try again";
+            gen.disabled = false;
+            save.disabled = false;
+            armed = false;
+          });
+      });
+    }
+  })();
+</script>

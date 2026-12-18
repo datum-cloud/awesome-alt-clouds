@@ -122,6 +122,60 @@ describe("POST /api/admin/profiles/[slug]/regenerate", () => {
     expect(await row("SELECT * FROM audit_log WHERE target_id = ?")).toHaveLength(0);
   });
 
+  it("a cloud without a profile (any score) gets its first draft profile and updates", async () => {
+    const r = await t.client.execute(
+      "INSERT INTO clouds (slug, name, url, description, score, category) VALUES ('bare','Bare','https://bare.example/','Rents servers.',2,'Infrastructure Clouds') RETURNING id"
+    );
+    const bareId = Number(r.rows[0].id);
+    const res = await call("bare");
+    expect(res.status).toBe(200);
+    expect(buildMock).toHaveBeenCalledWith(expect.objectContaining({ name: "Bare", score: 2 }));
+    const p = (
+      await t.client.execute({ sql: "SELECT * FROM profiles WHERE cloud_id = ?", args: [bareId] })
+    ).rows;
+    expect(p).toHaveLength(1);
+    expect(p[0].status).toBe("draft");
+    expect(p[0].tagline).toBe("Fresh tagline");
+    const updates = await t.client.execute({
+      sql: "SELECT title FROM profile_updates WHERE cloud_id = ?",
+      args: [bareId],
+    });
+    expect(updates.rows.map((u) => u.title)).toEqual(["New"]);
+    const [audit] = (
+      await t.client.execute({ sql: "SELECT * FROM audit_log WHERE target_id = ?", args: [bareId] })
+    ).rows;
+    expect(audit.action).toBe("profile.regenerate");
+    expect(JSON.parse(String(audit.payload)).previous).toBeNull();
+    expect((await getProfile("bare"))?.data.tagline).toBe("Fresh tagline");
+  });
+
+  it("a first profile created meanwhile wins: 409, the generated one is not written", async () => {
+    const r = await t.client.execute(
+      "INSERT INTO clouds (slug, name, url, description, score, category) VALUES ('bare','Bare','https://bare.example/','Rents servers.',2,'Infrastructure Clouds') RETURNING id"
+    );
+    const bareId = Number(r.rows[0].id);
+    buildMock.mockImplementation(async () => {
+      await t.client.execute({
+        sql: "INSERT INTO profiles (cloud_id, status, tagline) VALUES (?, 'draft', 'Manual')",
+        args: [bareId],
+      });
+      return fresh;
+    });
+    expect((await call("bare")).status).toBe(409);
+    const p = (
+      await t.client.execute({
+        sql: "SELECT tagline FROM profiles WHERE cloud_id = ?",
+        args: [bareId],
+      })
+    ).rows;
+    expect(p[0].tagline).toBe("Manual");
+    const updates = await t.client.execute({
+      sql: "SELECT * FROM profile_updates WHERE cloud_id = ?",
+      args: [bareId],
+    });
+    expect(updates.rows).toHaveLength(0);
+  });
+
   it("502 and no write when generation fails", async () => {
     buildMock.mockResolvedValue(null);
     expect((await call("turbo")).status).toBe(502);

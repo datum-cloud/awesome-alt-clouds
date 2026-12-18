@@ -14,7 +14,7 @@ on:
       score_filter:
         description: "Only generate for clouds with this score: 2, 3, or all"
         required: false
-        default: "3"
+        default: "all"
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

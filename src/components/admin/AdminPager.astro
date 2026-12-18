@@ -1,0 +1,60 @@
+---
+/** Numbered paging for an admin list: "51–100 of 432" plus First/Prev, page numbers, Next/Last. */
+import { pageCount, pageList } from "../../lib/admin/paging";
+
+interface Props {
+  page: number;
+  total: number;
+  pageSize: number;
+  /** URL of page `p`, keeping the list's filters and search. */
+  href: (p: number) => string;
+  label?: string;
+}
+const { page, total, pageSize, href, label = "Pages" } = Astro.props;
+const pages = pageCount(total, pageSize);
+const from = total === 0 ? 0 : Math.min((page - 1) * pageSize + 1, total);
+const to = Math.min(page * pageSize, total);
+const link = "border-2 border-midnight bg-white px-2.5 py-1 hover:bg-mint";
+const off = "border-2 border-midnight/30 px-2.5 py-1 text-midnight/40";
+---
+
+{total > 0 && (<nav class="mt-4 flex flex-wrap items-center gap-2 text-sm" aria-label={label}>
+  <span class="mr-2">
+    {from}–{to} of {total}
+  </span>
+  {
+    pages > 1 && (
+      <>
+        {page > 1 ? <a class={link} href={href(1)}>First</a> : <span class={off}>First</span>}
+        {page > 1 ? (
+          <a class={link} href={href(page - 1)} rel="prev">
+            Prev
+          </a>
+        ) : (
+          <span class={off}>Prev</span>
+        )}
+        {pageList(Math.min(page, pages), pages).map((p) =>
+          p === "…" ? (
+            <span class="px-1">…</span>
+          ) : p === page ? (
+            <span class="border-2 border-midnight bg-midnight px-2.5 py-1 text-paper" aria-current="page">
+              {p}
+            </span>
+          ) : (
+            <a class={link} href={href(p)}>
+              {p}
+            </a>
+          )
+        )}
+        {page < pages ? (
+          <a class={link} href={href(page + 1)} rel="next">
+            Next
+          </a>
+        ) : (
+          <span class={off}>Next</span>
+        )}
+        {page < pages ? <a class={link} href={href(pages)}>Last</a> : <span class={off}>Last</span>}
+      </>
+    )
+  }
+</nav>)}
