@@ -41,6 +41,26 @@ describe("callClaude", () => {
     });
   });
 
+  it("sends thinking: disabled only when asked", async () => {
+    const fetchImpl = vi.fn(async () => reply([{ type: "text", text: "ok" }]));
+    await callClaude(
+      { ...req, model: "claude-sonnet-5", thinking: "disabled" },
+      { fetchImpl, sleep: noSleep }
+    );
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).thinking).toEqual({ type: "disabled" });
+  });
+
+  it("ignores thinking blocks in the reply", async () => {
+    const fetchImpl = vi.fn(async () =>
+      reply([
+        { type: "thinking", thinking: "", signature: "s" },
+        { type: "text", text: "answer" },
+      ])
+    );
+    expect((await callClaude(req, { fetchImpl, sleep: noSleep })).text).toBe("answer");
+  });
+
   it("retries a 429 once and then succeeds", async () => {
     const sleep = vi.fn(async () => {});
     const fetchImpl = vi

@@ -205,12 +205,18 @@ def _call_claude_for_profile(user_prompt: str) -> tuple[str, bool]:
     message = client.messages.create(
         model=CLAUDE_MODEL,
         max_tokens=PROFILE_MAX_TOKENS,
+        # A fixed-format summary: thinking adds cost and eats the token budget. Mirrors
+        # src/lib/intake/approve/profile.ts. Re-check when CLAUDE_MODEL changes (Claude Sonnet 5.5
+        # and Opus 5.5 reject "disabled").
+        thinking={"type": "disabled"},
         system=PROFILE_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user_prompt}],
     )
 
     truncated = message.stop_reason == "max_tokens"
-    raw_text = (message.content[0].text if message.content else "").strip()
+    # The model may think first (adaptive thinking is on by default), so content can start
+    # with a `thinking` block: read only the text blocks, as src/lib/intake/evaluate/llm.ts does.
+    raw_text = "".join(b.text for b in message.content if b.type == "text").strip()
     return raw_text, truncated
 
 

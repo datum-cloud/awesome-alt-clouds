@@ -15,6 +15,12 @@ export interface ClaudeRequest {
   system?: string;
   prompt: string;
   maxTokens: number;
+  /**
+   * `"disabled"` sends `thinking: {type: "disabled"}`. Omitted, the model's default applies
+   * (adaptive thinking on claude-sonnet-5). Only for models that accept it: Claude Sonnet 5.5
+   * and Opus 5.5 reject `disabled` with a 400.
+   */
+  thinking?: "disabled";
   signal?: AbortSignal;
 }
 
@@ -52,6 +58,7 @@ export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps = {}): Pro
     model: req.model,
     max_tokens: req.maxTokens,
     ...(req.system ? { system: req.system } : {}),
+    ...(req.thinking ? { thinking: { type: req.thinking } } : {}),
     messages: [{ role: "user", content: req.prompt }],
   });
 

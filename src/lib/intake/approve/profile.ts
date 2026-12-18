@@ -242,6 +242,10 @@ export async function buildProfile(
       system: PROFILE_SYSTEM_PROMPT,
       prompt,
       maxTokens: PROFILE_MAX_TOKENS,
+      // A fixed-format summary: thinking adds cost and eats the 2048-token budget. Mirrors
+      // scripts/generate_cloud_profile.py. Re-check when PROFILE_MODEL changes (Sonnet 5.5 and
+      // Opus 5.5 reject "disabled").
+      thinking: "disabled",
       signal: controller.signal,
     });
     return profileRowFromMdx(stripOuterCodeFences(text.trim()));
