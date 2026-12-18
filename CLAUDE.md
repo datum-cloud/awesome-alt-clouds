@@ -95,7 +95,7 @@ Maintainer: /admin  (JumpCloud OIDC, Datum staff only)  ->  /admin/submissions/<
 
 Actions (approve-submission.yml -> scripts/approve_submission.py)
    approving -> approved + cloud + tags + DRAFT profile in ONE atomic batch  ->  dispatch `data-changed`
-Actions (sync-readme.yml, on `data-changed` + nightly; 1h read-only token minted per run)  ->  render_readme.py / render_watchlist.py -> bot commit to main
+Actions (sync-readme.yml, on `data-changed` + nightly; 1d read-only token minted per run)  ->  render_readme.py / render_watchlist.py -> bot commit to main
 ```
 
 - **State machine**: `queued -> evaluating -> evaluated|duplicate|failed`, `evaluated -> approving|rejected|watchlisted|queued`, `approving -> approved|evaluated`, `failed -> queued`; `approved/rejected/duplicate/watchlisted` are terminal. One table, mirrored in `src/lib/intake/status.ts` and `scripts/lib/intake_status.py` (sync test `tests/test_intake_status_sync.py`). Every change is a compare-and-set (`UPDATE ... WHERE status = <src>`) plus an `audit_log` row, in one batch.

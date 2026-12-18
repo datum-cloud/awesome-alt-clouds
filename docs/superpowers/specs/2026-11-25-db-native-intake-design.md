@@ -150,7 +150,7 @@ A preview behaves like production against its own DB. These are the only differe
 | --- | --- | --- |
 | Database | `alt-clouds` | `alt-clouds-pv-<slug>` |
 | Dispatch payload | `{ target: "production", … }` | `{ target: "preview", db: "alt-clouds-pv-<slug>", … }` |
-| Actions job DB credentials | secret `TURSO_AUTH_TOKEN_RW` | minted in the job: `turso db tokens create <db> --expiration 1h` via `TURSO_API_TOKEN`, only if `db` matches `^alt-clouds-pv-[a-z0-9-]{1,40}$` and `turso db show` finds it |
+| Actions job DB credentials | secret `TURSO_AUTH_TOKEN_RW` | minted in the job: `turso db tokens create <db> --expiration 1d` via `TURSO_API_TOKEN`, only if `db` matches `^alt-clouds-pv-[a-z0-9-]{1,40}$` and `turso db show` finds it |
 | `data-changed` → `sync-readme.yml` | yes | **never** (README/WATCHLIST mirror prod only) |
 | Sweep cron | yes | no; the admin console has a **Re-dispatch** button for stuck rows |
 | Admin auth | GitHub OAuth + `ADMIN_GITHUB_LOGINS` | `ADMIN_AUTH_MODE=preview` (+ `ADMIN_SITE_ORIGIN` = the preview's own https origin, set by `preview-datum.yml` in a second deploy pass): trusts the load balancer's Basic Auth that already protects previews, and the actor is `preview:<basic-auth user>`. One OAuth app can't serve per-branch hostnames. |
