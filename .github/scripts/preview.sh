@@ -155,7 +155,7 @@ credentials() {
 }
 
 cmd_self_test() {
-  local a long
+  local a long token_command
   a="$(slug_for "feat/foo")"
   [ "$a" = "$(slug_for "feat/foo")" ] || die "slug is not stable"
   [ "$a" = "$(slug_for "refs/heads/feat/foo")" ] || die "refs/heads/ was not stripped"
@@ -187,6 +187,15 @@ cmd_self_test() {
   ! (PREVIEW_DB_NAME="${DB_PREFIX}x; rm" current_db) > /dev/null 2>&1 || die "PREVIEW_DB_NAME allowed an invalid name"
   ! (PREVIEW_DB_TOKEN_EXPIRY="1h; x" PREVIEW_DB_NAME="${DB_PREFIX}ok" cmd_db_token) > /dev/null 2>&1 ||
     die "a malformed token expiry was accepted"
+  ! (PREVIEW_DB_TOKEN_EXPIRY="1h" PREVIEW_DB_NAME="${DB_PREFIX}ok" cmd_db_token) > /dev/null 2>&1 ||
+    die "an hourly token expiry was accepted"
+  token_command="$(
+    turso_ready() { :; }
+    turso() { printf '%s\n' "$*"; }
+    PREVIEW_DB_TOKEN_EXPIRY="1d" PREVIEW_DB_NAME="${DB_PREFIX}ok" cmd_db_token
+  )"
+  [ "$token_command" = "db tokens create ${DB_PREFIX}ok --expiration 1d" ] ||
+    die "a one-day token expiry was not passed to the Turso CLI"
   # Every command that changes or destroys Datum resources must refuse production
   # (and anything outside the preview prefix) BEFORE it calls datumctl. datumctl and
   # turso are stubbed to exit 97 here, so a regression fails the test instead of
@@ -474,7 +483,7 @@ cmd_db_url() {
 
 # Prints a new token for the preview database, masked in the job log first.
 # PREVIEW_DB_TOKEN_DAYS sets the expiry (default 30); PREVIEW_DB_TOKEN_EXPIRY (for example
-# 1h) overrides it with a Turso duration, for short-lived job tokens.
+# 1d) overrides it with a Turso duration in days, for short-lived job tokens.
 cmd_db_token() {
   local db token days="${PREVIEW_DB_TOKEN_DAYS:-30}" expiry="${PREVIEW_DB_TOKEN_EXPIRY:-}"
   db="$(current_db)" || exit 1
@@ -482,7 +491,7 @@ cmd_db_token() {
     '' | *[!0-9]*) die "PREVIEW_DB_TOKEN_DAYS must be a number of days" ;;
   esac
   if [ -n "$expiry" ]; then
-    printf '%s' "$expiry" | grep -qE '^[0-9]{1,3}[hd]$' || die "PREVIEW_DB_TOKEN_EXPIRY must look like 1h or 7d"
+    printf '%s' "$expiry" | grep -qE '^[0-9]{1,3}d$' || die "PREVIEW_DB_TOKEN_EXPIRY must be in days (for example 1d or 7d)"
   else
     expiry="${days}d"
   fi

@@ -44,7 +44,7 @@ jobs:
           ref: main
           token: ${{ steps.app-token.outputs.token }}
 
-      # A read-only token minted for this run (1h) with the platform token, so the job
+      # A read-only token minted for this run (1d, the CLI minimum) with the platform token, so the job
       # never holds a write credential and no long-lived read-only secret has to exist.
       - name: Read-only database token
         env:
@@ -58,7 +58,7 @@ jobs:
           bash .github/scripts/preview.sh install-turso
           turso="$RUNNER_TEMP/turso-bin/turso"
           "$turso" org switch "$TURSO_ORG" > /dev/null
-          token="$("$turso" db tokens create alt-cloud --read-only --expiration 1h)"
+          token="$("$turso" db tokens create alt-cloud --read-only --expiration 1d)"
           [ -n "$token" ] || { echo "::error::could not create a read-only token for alt-cloud"; exit 1; }
           echo "::add-mask::$token"
           echo "TURSO_AUTH_TOKEN=$token" >> "$GITHUB_ENV"
