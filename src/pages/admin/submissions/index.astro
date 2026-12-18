@@ -3,20 +3,24 @@ export const prerender = false;
 
 import AdminShell from "../../../components/admin/AdminShell.astro";
 import { asset } from "../../../lib/assets";
-import { STATUSES, isStatus, listSubmissions, parseId } from "../../../lib/admin/queries";
+import AdminPager from "../../../components/admin/AdminPager.astro";
+import { PAGE_SIZE, STATUSES, isStatus, listSubmissions, parseId } from "../../../lib/admin/queries";
 import { showEvaluate } from "../../../lib/admin/evaluate";
 import { quickApprovable, quickWatchlistable } from "../../../lib/admin/submissions";
+import { parseQuery } from "../../../lib/admin/search";
 
 const statusParam = Astro.url.searchParams.get("status");
 const status = isStatus(statusParam) ? statusParam : null;
+const q = parseQuery(Astro.url.searchParams.get("q"));
 const page = parseId(Astro.url.searchParams.get("page")) ?? 1;
-const { items, hasMore } = await listSubmissions(status, Math.min(page, 10_000));
+const { items, total } = await listSubmissions(status, Math.min(page, 10_000), q);
 
 const href = (p: number, s: string | null) => {
-  const q = new URLSearchParams();
-  if (s) q.set("status", s);
-  if (p > 1) q.set("page", String(p));
-  const qs = q.toString();
+  const params = new URLSearchParams();
+  if (s) params.set("status", s);
+  if (q) params.set("q", q);
+  if (p > 1) params.set("page", String(p));
+  const qs = params.toString();
   return asset(`admin/submissions/${qs ? `?${qs}` : ""}`);
 };
 ---
@@ -38,9 +42,25 @@ const href = (p: number, s: string | null) => {
       ))
     }
   </nav>
+  <form method="get" class="mb-4 flex flex-wrap gap-2 text-sm" role="search">
+    {status && <input type="hidden" name="status" value={status} />}
+    <input
+      type="search"
+      name="q"
+      value={q ?? ""}
+      maxlength="100"
+      placeholder="Search name, URL or #id"
+      aria-label="Search submissions"
+      class="min-w-64 border-2 border-midnight bg-white px-2 py-1"
+    />
+    <button type="submit" class="border-2 border-midnight bg-white px-2.5 py-1 font-semibold hover:bg-mint">
+      Search
+    </button>
+    {q && <a class="self-center underline" href={href(1, status)}>Clear</a>}
+  </form>
   {
     items.length === 0 ? (
-      <p class="text-sm">Nothing here.</p>
+      <p class="text-sm">Nothing here{q && <> matching “{q}”</>}.</p>
     ) : (
       <div class="overflow-x-auto">
         <table class="w-full border-2 border-midnight bg-white text-left text-sm">
@@ -106,6 +126,14 @@ const href = (p: number, s: string | null) => {
                       Review
                     </a>
                   )}
+                  {r.cloudSlug && (
+                    <a
+                      class="inline-block border-2 border-midnight bg-white px-2.5 py-1 font-bold"
+                      href={asset(`admin/profiles/${r.cloudSlug}/edit/`)}
+                    >
+                      Edit
+                    </a>
+                  )}
                   {r.status === "approved" && r.cloudHidden !== null && (
                     <button
                       type="button"
@@ -125,10 +153,7 @@ const href = (p: number, s: string | null) => {
       </div>
     )
   }
-  <p class="mt-4 flex gap-4 text-sm">
-    {page > 1 && <a class="underline" href={href(page - 1, status)}>Newer</a>}
-    {hasMore && <a class="underline" href={href(page + 1, status)}>Older</a>}
-  </p>
+  <AdminPager page={page} total={total} pageSize={PAGE_SIZE} href={(p) => href(p, status)} />
 </AdminShell>
 
 <script is:inline>

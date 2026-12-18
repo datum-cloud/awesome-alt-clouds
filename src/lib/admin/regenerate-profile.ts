@@ -14,6 +14,7 @@ import { getDb } from "../db";
 import {
   PRICING_MODELS,
   buildProfile as defaultBuildProfile,
+  upsertDraftProfileStmts,
   type ProfileRow,
   type ServiceInput,
 } from "../intake/approve/profile";
@@ -40,25 +41,29 @@ export async function regenerateProfile(
     sql:
       "SELECT c.id, c.name, c.url, c.score, c.category, c.description, p.status, p.tagline," +
       " p.headquarters, p.founded_year, p.pricing_model, p.open_source, p.logo, p.regions," +
-      " p.services, p.socials, p.body_md, p.updated_at" +
-      " FROM clouds c JOIN profiles p ON p.cloud_id = c.id WHERE c.slug = ?",
+      " p.services, p.socials, p.body_md, p.updated_at, p.cloud_id AS p_id" +
+      " FROM clouds c LEFT JOIN profiles p ON p.cloud_id = c.id WHERE c.slug = ?",
     args: [slug],
   });
   if (!rows.length) return { ok: false, status: 404, error: "Not found" };
   const cur = rows[0];
+  const profileFor = () =>
+    (deps.buildProfile ?? ((s: ServiceInput) => defaultBuildProfile(s)))({
+      name: String(cur.name),
+      url: String(cur.url),
+      score: Number(cur.score),
+      category: String(cur.category ?? ""),
+      description: String(cur.description ?? ""),
+    });
   const cloudId = Number(cur.id);
+  // A cloud without a profile (any score) gets its first draft the same way.
+  if (cur.p_id == null) return createProfile(db, slug, cloudId, String(cur.url), actor, profileFor);
   const updates = await db.execute({
     sql: "SELECT date, kind, title, body, url FROM profile_updates WHERE cloud_id = ? ORDER BY id",
     args: [cloudId],
   });
 
-  const profile = await (deps.buildProfile ?? ((s: ServiceInput) => defaultBuildProfile(s)))({
-    name: String(cur.name),
-    url: String(cur.url),
-    score: Number(cur.score),
-    category: String(cur.category ?? ""),
-    description: String(cur.description ?? ""),
-  });
+  const profile = await profileFor();
   if (!profile) {
     return { ok: false, status: 502, error: "Could not generate a profile, try again" };
   }
@@ -127,6 +132,54 @@ export async function regenerateProfile(
           ` SELECT ?, ?, ?, ?, ?, ? WHERE ${guard}`,
         args: [cloudId, u.date, u.kind, u.title, u.body, u.url ?? null, payload],
       })),
+    ],
+    "write"
+  );
+  const won = await db.execute({
+    sql: "SELECT 1 FROM audit_log WHERE target_type = 'profile' AND target_id = ? AND payload = ?",
+    args: [cloudId, payload],
+  });
+  if (!won.rows.length) {
+    return { ok: false, status: 409, error: "The profile changed meanwhile, reload and try again" };
+  }
+  invalidate("profiles");
+  return { ok: true, slug };
+}
+
+/**
+ * First profile of a cloud that has none: the approve job's insert (`upsertDraftProfileStmts`,
+ * which never overwrites), guarded by the audit row, which is only written while the cloud still
+ * has no profile. A profile created meanwhile (another Generate, a manual edit) wins: 409.
+ */
+async function createProfile(
+  db: Awaited<ReturnType<typeof getDb>>,
+  slug: string,
+  cloudId: number,
+  url: string,
+  actor: string,
+  profileFor: () => Promise<ProfileRow | null>
+): Promise<RegenerateResult> {
+  const profile = await profileFor();
+  if (!profile) return { ok: false, status: 502, error: "Could not generate a profile, try again" };
+  const ts = now();
+  const payload = JSON.stringify({
+    slug,
+    nonce: randomUUID().replaceAll("-", ""),
+    previous: null,
+  });
+  await db.batch(
+    [
+      {
+        sql:
+          "INSERT INTO audit_log (actor, action, target_type, target_id, payload, created_at)" +
+          " SELECT ?, 'profile.regenerate', 'profile', ?, ?, ?" +
+          " WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE cloud_id = ?)",
+        args: [actor, cloudId, payload, ts, cloudId],
+      },
+      ...upsertDraftProfileStmts(profile, url, {
+        sql: "EXISTS (SELECT 1 FROM audit_log WHERE payload = ?)",
+        args: [payload],
+      }),
     ],
     "write"
   );

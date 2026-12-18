@@ -9,7 +9,7 @@ for up to BATCH_SIZE clouds, then writes a summary report at backfill_summary.js
 Env vars:
   BATCH_SIZE          — max clouds to process (default: 20)
   CATEGORY_FILTER     — only process clouds in this category (optional, exact match)
-  SCORE_FILTER        — only process clouds with this score: "2", "3", or "all" (default: "3")
+  SCORE_FILTER        — only process clouds with this score: "2", "3", or "all" (default: "all")
   TURSO_DATABASE_URL / TURSO_AUTH_TOKEN — the database to read clouds from and write profiles to
   LLM_PROVIDER        — passed through to generate_cloud_profile ("claude" default, or "qwen")
   ANTHROPIC_API_KEY   — passed through to generate_cloud_profile (claude provider)
@@ -29,9 +29,11 @@ from lib.slugify import slugify
 
 
 def load_clouds(db: Db) -> list[dict]:
-    """All clouds as dicts (name/url/description/score/categories)."""
+    """All clouds as dicts (slug/name/url/description/score/categories)."""
     return [
         {
+            # The stored slug, not slugify(name): it survives a rename in the admin console.
+            "slug": c.slug or slugify(c.name),
             "name": c.name,
             "url": c.url,
             "description": c.description,
@@ -58,7 +60,7 @@ def select_candidates(
     """Filter clouds by score/category, skip ones with an existing profile, cap at batch_size."""
     candidates = []
     for cloud in clouds:
-        slug = slugify(cloud["name"])
+        slug = cloud.get("slug") or slugify(cloud["name"])
         if slug in existing_slugs:
             continue
         if score_filter != "all" and str(cloud.get("score", 0)) != score_filter:
@@ -74,14 +76,16 @@ def select_candidates(
 
 def _run_generator(cloud: dict) -> subprocess.CompletedProcess:
     env = os.environ.copy()
-    env.update({
-        "CLOUD_NAME": cloud["name"],
-        "CLOUD_URL": cloud["url"],
-        "CLOUD_SCORE": str(cloud.get("score", 3)),
-        "CLOUD_CATEGORIES": ",".join(cloud.get("categories", [])),
-        "CLOUD_DESCRIPTION": cloud.get("description", ""),
-        "DRY_RUN": "false",
-    })
+    env.update(
+        {
+            "CLOUD_NAME": cloud["name"],
+            "CLOUD_URL": cloud["url"],
+            "CLOUD_SCORE": str(cloud.get("score", 3)),
+            "CLOUD_CATEGORIES": ",".join(cloud.get("categories", [])),
+            "CLOUD_DESCRIPTION": cloud.get("description", ""),
+            "DRY_RUN": "false",
+        }
+    )
     return subprocess.run(
         [sys.executable, os.path.join(os.path.dirname(__file__), "generate_cloud_profile.py")],
         env=env,
@@ -93,7 +97,7 @@ def _run_generator(cloud: dict) -> subprocess.CompletedProcess:
 def main():
     batch_size = int(os.environ.get("BATCH_SIZE", "20"))
     category_filter = os.environ.get("CATEGORY_FILTER", "").strip() or None
-    score_filter = os.environ.get("SCORE_FILTER", "3")
+    score_filter = os.environ.get("SCORE_FILTER", "all") or "all"
     dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
 
     db = connect()
@@ -112,14 +116,14 @@ def main():
 
     if dry_run:
         for c in candidates:
-            print(f"  Would generate: {slugify(c['name'])} ({c['name']})")
+            print(f"  Would generate: {c.get('slug') or slugify(c['name'])} ({c['name']})")
         return
 
     reports: list[dict] = []
     failed: list[dict] = []
 
     for cloud in candidates:
-        slug = slugify(cloud["name"])
+        slug = cloud.get("slug") or slugify(cloud["name"])
         print(f"\n--- Generating: {cloud['name']} ({slug}) ---")
 
         report_path = "profile_generation_report.json"
@@ -130,11 +134,13 @@ def main():
 
         if result.returncode != 0:
             print(f"FAILED: {result.stderr}")
-            failed.append({
-                "name": cloud["name"],
-                "slug": slug,
-                "error": result.stderr[-500:],
-            })
+            failed.append(
+                {
+                    "name": cloud["name"],
+                    "slug": slug,
+                    "error": result.stderr[-500:],
+                }
+            )
             continue
 
         if os.path.exists(report_path):

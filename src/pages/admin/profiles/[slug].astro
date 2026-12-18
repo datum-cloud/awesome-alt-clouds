@@ -53,6 +53,10 @@ const listed = (await loadClouds(await getDb())).some((c) => c.slug === slug);
     >
       Recreate profile
     </button>
+    <a
+      class="border-2 border-midnight bg-white px-3 py-1 font-semibold hover:bg-mint"
+      href={asset(`admin/profiles/${slug}/edit/`)}>Edit</a
+    >
     <a class="underline" href={asset("admin/profiles/?status=" + status)}>Back to profiles</a>
     <span class="w-full text-xs font-semibold" role="status" aria-live="polite" data-out></span>
   </aside>

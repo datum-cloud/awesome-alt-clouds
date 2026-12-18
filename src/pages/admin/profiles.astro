@@ -3,15 +3,23 @@ export const prerender = false;
 
 import AdminShell from "../../components/admin/AdminShell.astro";
 import { asset } from "../../lib/assets";
-import { parseId } from "../../lib/admin/queries";
-import { listProfiles } from "../../lib/admin/profiles";
+import AdminPager from "../../components/admin/AdminPager.astro";
+import { PAGE_SIZE, parseId } from "../../lib/admin/queries";
+import { PROFILE_TABS, isProfileTab, listProfiles } from "../../lib/admin/profiles";
+import { parseQuery } from "../../lib/admin/search";
 
-const status = Astro.url.searchParams.get("status") === "reviewed" ? "reviewed" : "draft";
+const tabParam = Astro.url.searchParams.get("status");
+const status = isProfileTab(tabParam) ? tabParam : "draft";
+const q = parseQuery(Astro.url.searchParams.get("q"));
 const page = Math.min(parseId(Astro.url.searchParams.get("page")) ?? 1, 10_000);
-const { items, hasMore } = await listProfiles(status, page);
+const { items, total } = await listProfiles(status, page, q);
 const next = status === "draft" ? "reviewed" : "draft";
-const href = (p: number, s: string) =>
-  asset(`admin/profiles/?status=${s}${p > 1 ? `&page=${p}` : ""}`);
+const href = (p: number, s: string) => {
+  const qs = new URLSearchParams({ status: s });
+  if (q) qs.set("q", q);
+  if (p > 1) qs.set("page", String(p));
+  return asset(`admin/profiles/?${qs.toString()}`);
+};
 const button =
   "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
 ---
@@ -19,16 +27,30 @@ const button =
 <AdminShell title="Profiles" active="profiles">
   <nav class="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
     {
-      ["draft", "reviewed"].map((s) => (
+      PROFILE_TABS.map((s) => (
         <a
           href={href(1, s)}
           class:list={["border-2 border-midnight px-2.5 py-1", status === s && "bg-midnight text-paper"]}
         >
-          {s}
+          {s === "missing" ? "no profile" : s}
         </a>
       ))
     }
   </nav>
+  <form method="get" class="mb-4 flex flex-wrap gap-2 text-sm" role="search">
+    <input type="hidden" name="status" value={status} />
+    <input
+      type="search"
+      name="q"
+      value={q ?? ""}
+      maxlength="100"
+      placeholder="Search name or slug"
+      aria-label="Search profiles"
+      class="min-w-64 border-2 border-midnight bg-white px-2 py-1"
+    />
+    <button type="submit" class={button}>Search</button>
+    {q && <a class="self-center underline" href={href(1, status)}>Clear</a>}
+  </form>
   <p class="mb-3 text-sm">
     Profile pages are public only when reviewed. Click a name to preview the page (drafts
     included) before marking it reviewed. Each server instance refreshes within about a minute,
@@ -37,28 +59,42 @@ const button =
   </p>
   {
     items.length === 0 ? (
-      <p class="text-sm">No {status} profiles.</p>
+      <p class="text-sm">
+        {status === "missing" ? "Every cloud has a profile" : `No ${status} profiles`}
+        {q && <> matching “{q}”</>}.
+      </p>
     ) : (
       <ul id="profiles" data-api={asset("api/admin/profiles/")} class="grid gap-2">
         {items.map((p) => (
           <li class="flex flex-wrap items-center gap-3 border-2 border-midnight bg-white p-3 text-sm">
-            <a class="font-semibold underline underline-offset-4" href={asset(`admin/profiles/${p.slug}/`)}>{p.name}</a>
+            <a
+              class="font-semibold underline underline-offset-4"
+              href={asset(p.status ? `admin/profiles/${p.slug}/` : `admin/profiles/${p.slug}/edit/`)}
+            >
+              {p.name}
+            </a>
             {p.status === "reviewed" && <a class="underline underline-offset-4" href={asset(`${p.slug}/`)}>public page</a>}
             <span class="text-midnight/70">{p.slug}</span>
-            <span class="text-midnight/70">updated {p.updatedAt}</span>
-            <button type="button" class={`${button} ml-auto`} data-slug={p.slug} data-to={next}>
-              Mark {next}
-            </button>
+            <span class="text-midnight/70">{p.score}/3</span>
+            {p.hidden && <span class="font-bold">unpublished</span>}
+            {p.updatedAt && <span class="text-midnight/70">updated {p.updatedAt}</span>}
+            <a class={`${button} ml-auto`} href={asset(`admin/profiles/${p.slug}/edit/`)}>Edit</a>
+            {p.status ? (
+              <button type="button" class={button} data-slug={p.slug} data-to={next}>
+                Mark {next}
+              </button>
+            ) : (
+              <button type="button" class={button} data-generate={p.slug}>
+                Generate profile
+              </button>
+            )}
             <span class="w-full text-xs font-semibold" role="status" aria-live="polite" data-out></span>
           </li>
         ))}
       </ul>
     )
   }
-  <p class="mt-4 flex gap-4 text-sm">
-    {page > 1 && <a class="underline underline-offset-4" href={href(page - 1, status)}>Previous</a>}
-    {hasMore && <a class="underline underline-offset-4" href={href(page + 1, status)}>Next</a>}
-  </p>
+  <AdminPager page={page} total={total} pageSize={PAGE_SIZE} href={(p) => href(p, status)} />
 </AdminShell>
 
 <script is:inline>
@@ -92,6 +128,44 @@ const button =
             }
             out.textContent = "Failed (" + r.status + "): " + String(r.body.error || "request failed");
             b.disabled = false;
+          })
+          .catch(function () {
+            out.textContent = "Network error, try again.";
+            b.disabled = false;
+          });
+      });
+    });
+    // Generate a first profile for a cloud without one (two clicks: the first arms the button).
+    list.querySelectorAll("button[data-generate]").forEach(function (b) {
+      let armed = false;
+      let disarm;
+      b.addEventListener("click", function () {
+        const out = b.closest("li").querySelector("[data-out]");
+        if (!armed) {
+          armed = true;
+          b.textContent = "Click again to generate";
+          disarm = setTimeout(function () { armed = false; b.textContent = "Generate profile"; }, 5000);
+          return;
+        }
+        clearTimeout(disarm);
+        armed = false;
+        b.disabled = true;
+        b.textContent = "Generate profile";
+        out.textContent = "Reading the provider's website and writing a draft (up to a minute)…";
+        fetch(api + encodeURIComponent(b.getAttribute("data-generate")) + "/regenerate", {
+          method: "POST",
+          credentials: "same-origin",
+        })
+          .then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (j) {
+              if (res.ok) {
+                out.textContent = "Draft profile saved. Reloading…";
+                setTimeout(function () { location.reload(); }, 600);
+                return;
+              }
+              out.textContent = (j && j.error) || "Failed (" + res.status + "), try again.";
+              b.disabled = false;
+            });
           })
           .catch(function () {
             out.textContent = "Network error, try again.";

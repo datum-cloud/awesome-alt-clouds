@@ -1,6 +1,7 @@
 /** Read queries for the admin console pages. */
 import { getDb } from "../db";
 import { TRANSITIONS, type Status } from "../intake/status";
+import { idFromQuery, likePattern } from "./search";
 
 export const STATUSES = Object.keys(TRANSITIONS) as Status[];
 export const PAGE_SIZE = 50;
@@ -35,22 +36,41 @@ export interface SubmissionListItem {
   statusChangedAt: string | null;
   /** Whether the linked cloud is unpublished; null when the submission has no cloud. */
   cloudHidden: boolean | null;
+  /** Slug of the linked cloud (approved submissions), else null. */
+  cloudSlug: string | null;
 }
 
 export async function listSubmissions(
   status: Status | null,
-  page: number
-): Promise<{ items: SubmissionListItem[]; hasMore: boolean }> {
+  page: number,
+  q: string | null = null
+): Promise<{ items: SubmissionListItem[]; hasMore: boolean; total: number }> {
   const db = await getDb();
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (status) {
+    where.push("s.status = ?");
+    args.push(status);
+  }
+  if (q) {
+    const like = likePattern(q);
+    where.push("(s.name LIKE ? ESCAPE '\\' OR s.url LIKE ? ESCAPE '\\' OR s.id = ?)");
+    args.push(like, like, idFromQuery(q) ?? -1);
+  }
+  const whereSql = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+  const count = await db.execute({
+    sql: `SELECT count(*) AS n FROM submissions s${whereSql}`,
+    args,
+  });
   // One extra row tells whether there is a next page.
   const { rows } = await db.execute({
     sql:
       "SELECT s.id AS id, s.url AS url, s.name AS name, s.score AS score, s.status AS status," +
-      " s.status_changed_at AS status_changed_at, c.hidden AS hidden" +
+      " s.status_changed_at AS status_changed_at, c.hidden AS hidden, c.slug AS slug" +
       " FROM submissions s LEFT JOIN clouds c ON c.id = s.cloud_id" +
-      (status ? " WHERE s.status = ?" : "") +
+      whereSql +
       " ORDER BY s.id DESC LIMIT ? OFFSET ?",
-    args: [...(status ? [status] : []), PAGE_SIZE + 1, (page - 1) * PAGE_SIZE],
+    args: [...args, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE],
   });
   const items = rows.slice(0, PAGE_SIZE).map((r) => ({
     id: Number(r.id),
@@ -60,8 +80,9 @@ export async function listSubmissions(
     status: String(r.status),
     statusChangedAt: r.status_changed_at == null ? null : String(r.status_changed_at),
     cloudHidden: r.hidden == null ? null : Number(r.hidden) === 1,
+    cloudSlug: r.slug == null ? null : String(r.slug),
   }));
-  return { items, hasMore: rows.length > PAGE_SIZE };
+  return { items, hasMore: rows.length > PAGE_SIZE, total: Number(count.rows[0].n) };
 }
 
 export interface SubmissionDetail extends SubmissionListItem {
