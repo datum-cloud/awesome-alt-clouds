@@ -176,6 +176,38 @@ const button =
       <span class="text-sm font-semibold" role="status" aria-live="polite" data-out></span>
     </div>
   </form>
+
+  <section
+    id="danger"
+    class="mt-10 grid gap-3 border-2 border-red-700 bg-white p-4 text-sm"
+    data-api={asset(`api/admin/profiles/${c.slug}/delete`)}
+    data-done={asset("admin/profiles/")}
+    data-slug={c.slug}
+    data-updated={c.updatedAt}
+  >
+    <h2 class="font-bold text-red-700">Delete cloud</h2>
+    <p>
+      Removes <b>{c.cloud.name}</b> permanently: its listing, tags, profile and provider updates.
+      It disappears from /list/, its page, /clouds.json and README.md. The submission that
+      approved it stays in the history. To only hide it from the public site, use Unpublish on the
+      submission instead.
+    </p>
+    <label class={label}>
+      Type <code class="bg-paper px-1">{c.slug}</code> to confirm
+      <input class={`${field} max-w-sm`} name="confirm" autocomplete="off" spellcheck="false" />
+    </label>
+    <div class="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        data-delete
+        disabled
+        class="border-2 border-red-700 bg-red-700 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        Delete cloud permanently
+      </button>
+      <span class="font-semibold" role="status" aria-live="polite" data-out></span>
+    </div>
+  </section>
 </AdminShell>
 
 <script is:inline>
@@ -262,6 +294,52 @@ const button =
           save.disabled = false;
         });
     });
+
+    // Delete the cloud: enabled only once the slug is typed.
+    const danger = document.getElementById("danger");
+    if (danger) {
+      const input = danger.querySelector("input[name=confirm]");
+      const del = danger.querySelector("[data-delete]");
+      const dout = danger.querySelector("[data-out]");
+      const slug = danger.getAttribute("data-slug");
+      input.addEventListener("input", () => {
+        del.disabled = input.value.trim() !== slug;
+      });
+      del.addEventListener("click", function () {
+        del.disabled = true;
+        save.disabled = true;
+        dout.textContent = "Deleting…";
+        fetch(danger.getAttribute("data-api"), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            confirm: input.value.trim(),
+            cloudUpdatedAt: danger.getAttribute("data-updated"),
+          }),
+        })
+          .then((res) =>
+            res
+              .json()
+              .catch(() => ({}))
+              .then((j) => {
+                if (res.ok) {
+                  dout.textContent = "Deleted. Back to profiles…";
+                  setTimeout(() => location.assign(danger.getAttribute("data-done")), 700);
+                  return;
+                }
+                dout.textContent = (j && j.error) || "Failed (" + res.status + "), try again.";
+                del.disabled = input.value.trim() !== slug;
+                save.disabled = false;
+              })
+          )
+          .catch(() => {
+            dout.textContent = "Network error, try again.";
+            del.disabled = input.value.trim() !== slug;
+            save.disabled = false;
+          });
+      });
+    }
 
     // Generate the first profile (two clicks: the first arms the button).
     const gen = document.querySelector("[data-generate]");

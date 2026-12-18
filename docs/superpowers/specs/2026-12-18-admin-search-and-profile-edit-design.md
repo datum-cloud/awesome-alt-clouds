@@ -113,3 +113,14 @@ a stale `updated_at`, no-op save. `prerender.test.ts` covers the new routes auto
 
 Exact form layout/styling (follow the admin pages' existing Tailwind utilities), helper/module
 names, the length caps' exact numbers.
+
+### Delete cloud (added after review)
+
+A maintainer can remove a cloud permanently from the edit page (danger zone, type the slug to
+enable the button). Unlike Unpublish, nothing stays: the cloud row, its tags, profile, provider
+updates and closed graduation requests are deleted, `submissions.cloud_id` is cleared (the
+submission's history stays), `data-changed` re-renders README.md. Refused while a graduation
+request is open (a running job would lose its cloud) or when the cloud changed since the page
+was shown. One CAS-first batch with a `cloud.delete` audit row holding the whole cloud, so a
+mistake can be restored by hand. `src/lib/admin/delete-cloud.ts`,
+`POST /api/admin/profiles/<slug>/delete`.
