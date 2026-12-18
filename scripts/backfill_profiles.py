@@ -162,6 +162,10 @@ def main():
         print("Failed clouds:")
         for item in failed:
             print(f"  - {item['name']}: {item['error'][:100]}")
+        if not reports:
+            # Nothing at all was generated: a broken setup (missing dependency, bad key), not a
+            # few flaky sites. Fail the run so it does not show green.
+            sys.exit(1)
 
 
 if __name__ == "__main__":

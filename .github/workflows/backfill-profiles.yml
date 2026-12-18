@@ -33,8 +33,10 @@ jobs:
         with:
           python-version: "3.15"
 
+      # The full runtime set: generate_cloud_profile.py imports lib.profiles_repo, which needs
+      # pyyaml. A hand-picked list here drifted once already (every cloud failed on `import yaml`).
       - name: Install dependencies
-        run: pip install anthropic openai requests beautifulsoup4
+        run: pip install -r requirements.txt
 
       - name: Run backfill
         env:
