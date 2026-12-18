@@ -15,10 +15,10 @@ const q = parseQuery(Astro.url.searchParams.get("q"));
 const page = parseId(Astro.url.searchParams.get("page")) ?? 1;
 const { items, total } = await listSubmissions(status, Math.min(page, 10_000), q);
 
-const href = (p: number, s: string | null) => {
+const href = (p: number, s: string | null, query: string | null = q) => {
   const params = new URLSearchParams();
   if (s) params.set("status", s);
-  if (q) params.set("q", q);
+  if (query) params.set("q", query);
   if (p > 1) params.set("page", String(p));
   const qs = params.toString();
   return asset(`admin/submissions/${qs ? `?${qs}` : ""}`);
@@ -56,7 +56,7 @@ const href = (p: number, s: string | null) => {
     <button type="submit" class="border-2 border-midnight bg-white px-2.5 py-1 font-semibold hover:bg-mint">
       Search
     </button>
-    {q && <a class="self-center underline" href={href(1, status)}>Clear</a>}
+    {q && <a class="self-center underline" href={href(1, status, null)}>Clear</a>}
   </form>
   {
     items.length === 0 ? (
@@ -91,6 +91,7 @@ const href = (p: number, s: string | null) => {
                 </td>
                 <td class="whitespace-nowrap p-2">{r.statusChangedAt ?? "-"}</td>
                 <td class="p-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
                   {showEvaluate(r) && (
                     <button
                       type="button"
@@ -122,7 +123,7 @@ const href = (p: number, s: string | null) => {
                     </button>
                   )}
                   {r.status === "evaluated" && (
-                    <a class="ml-1 underline" href={asset(`admin/submissions/${r.id}/`)}>
+                    <a class="underline" href={asset(`admin/submissions/${r.id}/`)}>
                       Review
                     </a>
                   )}
@@ -144,7 +145,8 @@ const href = (p: number, s: string | null) => {
                       {r.cloudHidden ? "Publish" : "Unpublish"}
                     </button>
                   )}
-                  <span class="block text-xs" data-out aria-live="polite" />
+                  <span class="w-full text-xs empty:hidden" data-out aria-live="polite" />
+                  </div>
                 </td>
               </tr>
             ))}

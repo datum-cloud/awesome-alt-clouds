@@ -14,9 +14,9 @@ const q = parseQuery(Astro.url.searchParams.get("q"));
 const page = Math.min(parseId(Astro.url.searchParams.get("page")) ?? 1, 10_000);
 const { items, total } = await listProfiles(status, page, q);
 const next = status === "draft" ? "reviewed" : "draft";
-const href = (p: number, s: string) => {
+const href = (p: number, s: string, query: string | null = q) => {
   const qs = new URLSearchParams({ status: s });
-  if (q) qs.set("q", q);
+  if (query) qs.set("q", query);
   if (p > 1) qs.set("page", String(p));
   return asset(`admin/profiles/?${qs.toString()}`);
 };
@@ -49,7 +49,7 @@ const button =
       class="min-w-64 border-2 border-midnight bg-white px-2 py-1"
     />
     <button type="submit" class={button}>Search</button>
-    {q && <a class="self-center underline" href={href(1, status)}>Clear</a>}
+    {q && <a class="self-center underline" href={href(1, status, null)}>Clear</a>}
   </form>
   <p class="mb-3 text-sm">
     Profile pages are public only when reviewed. Click a name to preview the page (drafts
