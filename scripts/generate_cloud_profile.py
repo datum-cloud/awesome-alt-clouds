@@ -210,7 +210,9 @@ def _call_claude_for_profile(user_prompt: str) -> tuple[str, bool]:
     )
 
     truncated = message.stop_reason == "max_tokens"
-    raw_text = (message.content[0].text if message.content else "").strip()
+    # The model may think first (adaptive thinking is on by default), so content can start
+    # with a `thinking` block: read only the text blocks, as src/lib/intake/evaluate/llm.ts does.
+    raw_text = "".join(b.text for b in message.content if b.type == "text").strip()
     return raw_text, truncated
 
 

@@ -70,3 +70,46 @@ def test_build_profile_returns_none_on_failure(monkeypatch, failure):
 def test_build_profile_returns_none_on_unparseable_output(monkeypatch):
     monkeypatch.setattr(gcp, "generate_profile", _fake_generate("no frontmatter here"))
     assert gcp.build_profile(SERVICE) is None
+
+
+def test_call_claude_reads_text_blocks_after_thinking(monkeypatch):
+    """A response that starts with a thinking block (adaptive thinking) yields its text blocks."""
+    from types import SimpleNamespace
+
+    response = SimpleNamespace(
+        stop_reason="end_turn",
+        content=[
+            SimpleNamespace(type="thinking", thinking="", signature="sig"),
+            SimpleNamespace(type="text", text="---\ntagline: A\n---\n"),
+            SimpleNamespace(type="text", text="Body.\n"),
+        ],
+    )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.messages = SimpleNamespace(create=lambda **_kw: response)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    # A stand-in module: the SDK is imported inside the function and need not be installed.
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=FakeClient))
+    text, truncated = gcp._call_claude_for_profile("prompt")
+    assert text == "---\ntagline: A\n---\nBody."
+    assert truncated is False
+
+
+def test_call_claude_without_text_blocks_returns_empty(monkeypatch):
+    from types import SimpleNamespace
+
+    response = SimpleNamespace(
+        stop_reason="max_tokens",
+        content=[SimpleNamespace(type="thinking", thinking="", signature="sig")],
+    )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.messages = SimpleNamespace(create=lambda **_kw: response)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    # A stand-in module: the SDK is imported inside the function and need not be installed.
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=FakeClient))
+    assert gcp._call_claude_for_profile("prompt") == ("", True)
