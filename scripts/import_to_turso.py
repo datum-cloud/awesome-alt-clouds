@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""One-shot importer: README.md, MDX profiles, WATCHLIST.md and GitHub submission
-issues -> the Turso (libSQL) database.
+"""Importer: clouds (the live clouds.json), MDX profiles, WATCHLIST.md and GitHub submission
+issues -> the Turso (libSQL) database. Used to seed a local database; `--readme PATH` still
+imports the legacy list-format README.
 
 Usage:
-  python scripts/import_to_turso.py [--skip-submissions] [--dry-run] [--require-dates]
+  python scripts/import_to_turso.py [--skip-submissions] [--dry-run] [--clouds-json SRC | --readme PATH]
   python scripts/import_to_turso.py --open-issues-only [--dry-run] [--notify-issues]
 
 `--open-issues-only` is the phase-2 cutover step: it skips everything above and turns each
@@ -17,7 +18,7 @@ scripts/lib/db.py). `--dry-run` imports into a throwaway in-memory database and
 prints the counts, so the real data can be checked without touching anything
 (it ignores $DATA_ENV / $TURSO_DATABASE_URL entirely).
 
-dateAdded is rebuilt from the README's git history. When git is missing, the
+With `--readme`, dateAdded is rebuilt from the README's git history. When git is missing, the
 clone is shallow, or more than 5% of entries end up without a date, a loud
 warning goes to stderr; `--require-dates` turns that into a failure (exit 1,
 nothing written). Run the production import from a full clone with it.
@@ -62,6 +63,7 @@ from lib.watchlist_repo import WatchlistRow, upsert_watchlist  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "db" / "migrations"
 DEFAULT_REPO = "datum-cloud/awesome-alt-clouds"
+DEFAULT_CLOUDS_URL = "https://www.alt-cloud.org/clouds.json"
 GITHUB_API = "https://api.github.com"
 PER_PAGE = 100
 MAX_UNDATED = 0.05
@@ -331,6 +333,24 @@ def import_clouds(db: Db, readme_path: Path, require_dates: bool = False) -> int
     if require_dates:
         _raise_all("dateAdded problems (--require-dates)", warnings)
 
+    return import_cloud_entries(db, entries)
+
+
+def load_clouds_json(source: str) -> list[dict]:
+    """Entries from a clouds.json document: a file path or an http(s) URL."""
+    if re.match(r"^https?://", source):
+        resp = requests.get(source, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+    else:
+        data = json.loads(Path(source).read_text(encoding="utf-8"))
+    if not isinstance(data, list) or not all(isinstance(e, dict) for e in data):
+        raise ValueError(f"{source}: expected a JSON array of cloud objects")
+    return data
+
+
+def import_cloud_entries(db: Db, entries: list[dict]) -> int:
+    """Upsert parsed cloud entries (README or clouds.json shape) by url; returns the count."""
     multi = [
         f"{e['name']} ({', '.join(e['categories'])})" for e in entries if len(e["categories"]) != 1
     ]
@@ -825,7 +845,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repo (owner/name)")
     parser.add_argument("--token", help="GitHub token (default: $GH_TOKEN or $GITHUB_TOKEN)")
-    parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
+    parser.add_argument(
+        "--clouds-json",
+        default=DEFAULT_CLOUDS_URL,
+        help="where the clouds come from: a clouds.json file or URL (default: the live site)",
+    )
+    parser.add_argument(
+        "--readme",
+        type=Path,
+        help="legacy: import the clouds from a README.md in the old list format instead",
+    )
     parser.add_argument("--profiles-dir", type=Path, default=ROOT / "src" / "content" / "clouds")
     parser.add_argument("--watchlist", type=Path, default=ROOT / "WATCHLIST.md")
     return parser
@@ -872,7 +901,11 @@ def main(argv: list[str] | None = None) -> int:
         db = _memory_db() if args.dry_run else connect()
         apply_migrations(db, MIGRATIONS_DIR)
         counts = {
-            "clouds": import_clouds(db, args.readme, require_dates=args.require_dates),
+            "clouds": (
+                import_clouds(db, args.readme, require_dates=args.require_dates)
+                if args.readme
+                else import_cloud_entries(db, load_clouds_json(args.clouds_json))
+            ),
             "profiles": import_profiles(db, args.profiles_dir),
             "watchlist": import_watchlist(db, args.watchlist),
         }

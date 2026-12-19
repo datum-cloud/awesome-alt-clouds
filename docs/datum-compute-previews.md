@@ -160,7 +160,7 @@ short time between the rollout and the policy reaching the edge.
   `SESSION_SECRET`/OAuth settings: the Basic Auth in front is the admin login
   (`ADMIN_AUTH_MODE=preview`, actor `preview:<user>`). Dispatched Actions jobs run the
   **default branch's** workflows against the preview database, and a preview never
-  sends `data-changed`, so README/WATCHLIST never mirror a preview.
+  sends `data-changed`, so WATCHLIST never mirrors a preview.
 - **Why the deploy runs twice.** Previews hold **copies of production intake data**
   (submissions, status-page tokens, submitter notes, audit rows). Preview-mode admin
   takes its actor from the `Authorization: Basic` header and checks the password

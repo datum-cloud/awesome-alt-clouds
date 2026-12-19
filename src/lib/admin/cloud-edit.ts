@@ -8,7 +8,7 @@
  * still absent), and every other statement is guarded by that audit row, so a lost race writes
  * nothing (409). The payload keeps the previous values of every changed field, so an edit can
  * be put back by hand. The profile status is never changed here. README-facing fields (name,
- * description, category, tags) dispatch `data-changed` so README.md is re-rendered.
+ * description, category, tags) dispatch `data-changed` (the watchlist mirror re-renders).
  */
 import { randomUUID } from "node:crypto";
 import { invalidate } from "../data/cache";

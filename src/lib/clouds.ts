@@ -78,14 +78,14 @@ export function withSlugs(clouds: (Cloud & { slug?: string })[]): CloudWithSlug[
 
     if (!slug) {
       throw new Error(
-        `[clouds] Cloud name "${cloud.name}" slugifies to an empty string. Rename in README.md.`
+        `[clouds] Cloud name "${cloud.name}" slugifies to an empty string. Rename it in the admin console.`
       );
     }
 
     if (RESERVED_SLUGS.has(slug)) {
       throw new Error(
         `[clouds] Cloud "${cloud.name}" slugifies to reserved path "${slug}". ` +
-          `Reserved paths cannot be used as cloud slugs. Rename in README.md.`
+          `Reserved paths cannot be used as cloud slugs. Rename it in the admin console.`
       );
     }
 
@@ -93,7 +93,7 @@ export function withSlugs(clouds: (Cloud & { slug?: string })[]): CloudWithSlug[
     if (prior) {
       throw new Error(
         `[clouds] Slug collision detected: "${prior}" and "${cloud.name}" both produce slug "${slug}". ` +
-          `Disambiguate one of the entries in README.md.`
+          `Rename one of them in the admin console.`
       );
     }
     seen.set(slug, cloud.name);

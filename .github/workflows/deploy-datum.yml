@@ -55,7 +55,7 @@ env:
   # server publishes this value to the `settings` table and the Python jobs exit without
   # work when it is `server`. Production runs `server`: the in-process scheduler evaluates
   # queued rows, ANTHROPIC_API_KEY goes to the workload, and INTAKE_DISPATCH_TOKEN is
-  # optional (without it README.md/WATCHLIST.md wait for the nightly sync-readme run).
+  # optional (without it WATCHLIST.md waits for the nightly sync-readme run).
   INTAKE_RUNNER: server
 
 jobs:
@@ -121,9 +121,9 @@ jobs:
           case "$INTAKE_RUNNER" in
             server)
               [ -n "$ANTHROPIC_API_KEY" ] || missing="${missing} ANTHROPIC_API_KEY"
-              # Optional here: without it README.md/WATCHLIST.md wait for the nightly sync.
+              # Optional here: without it WATCHLIST.md waits for the nightly sync.
               [ -n "$GITHUB_DISPATCH_TOKEN" ] ||
-                echo "::warning::INTAKE_DISPATCH_TOKEN is empty: README.md and WATCHLIST.md update only on the nightly sync-readme run"
+                echo "::warning::INTAKE_DISPATCH_TOKEN is empty: WATCHLIST.md updates only on the nightly sync-readme run"
               ;;
             # Actions mode dispatches every evaluate/approve job: the token is required.
             actions) [ -n "$GITHUB_DISPATCH_TOKEN" ] || missing="${missing} GITHUB_DISPATCH_TOKEN" ;;

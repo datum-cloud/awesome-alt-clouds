@@ -541,3 +541,72 @@ def test_parse_evaluation_extracts_failed_criteria():
     assert data["url"] == url
     assert data["score"] == "1"
     assert data["failed"] == ["Transparent Public Pricing", "Production Indicators"]
+
+
+# --- seeding from clouds.json (the README no longer carries the list) -------
+
+CLOUDS_JSON = [
+    {
+        "name": "Alpha Cloud",
+        "url": "https://alpha.example/",
+        "description": "Provides alpha compute.",
+        "score": 3,
+        "categories": ["Infrastructure Clouds"],
+        "tags": ["gpu"],
+        "dateAdded": "2026-01-02",
+    },
+    {
+        "name": "Beta Cloud",
+        "url": "https://beta.example/",
+        "description": "Provides beta hosting.",
+        "score": 2,
+        "categories": ["Workload Clouds"],
+        "unverified": True,
+        "dateAdded": "2026-02-03",
+    },
+]
+
+
+def test_load_clouds_json_reads_a_file(tmp_path):
+    f = tmp_path / "clouds.json"
+    f.write_text(json.dumps(CLOUDS_JSON))
+    assert imp.load_clouds_json(str(f)) == CLOUDS_JSON
+
+
+def test_load_clouds_json_rejects_a_non_array(tmp_path):
+    f = tmp_path / "clouds.json"
+    f.write_text(json.dumps({"clouds": []}))
+    with pytest.raises(ValueError, match="JSON array"):
+        imp.load_clouds_json(str(f))
+
+
+def test_import_cloud_entries_upserts_by_url(db):
+    assert imp.import_cloud_entries(db, CLOUDS_JSON) == 2
+    assert imp.import_cloud_entries(db, CLOUDS_JSON) == 2  # idempotent
+    assert _count(db, "clouds") == 2
+    beta = get_cloud(db, url="https://beta.example/")
+    assert beta.unverified
+    assert beta.category == "Workload Clouds"
+
+
+def test_main_seeds_from_clouds_json(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "clouds.json"
+    f.write_text(json.dumps(CLOUDS_JSON))
+    for var in ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    rc = imp.main(
+        [
+            "--dry-run",
+            "--skip-submissions",
+            "--clouds-json",
+            str(f),
+            "--profiles-dir",
+            str(profiles),
+            "--watchlist",
+            str(IMPORT / "WATCHLIST.md"),
+        ]
+    )
+    assert rc == 0
+    assert "clouds=2" in capsys.readouterr().out
