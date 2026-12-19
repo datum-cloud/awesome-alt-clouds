@@ -2,14 +2,13 @@
  * Graduate a cloud inside the admin request (INTAKE_RUNNER=server), ported from
  * scripts/approve_graduation.py: evaluated -> approving (CAS, stores the chosen category), then
  * ONE batch of approving -> approved plus the narrow cloud update (`graduateCloudStmts`, every
- * write behind the CAS guard), then `data-changed` best effort. Any validation or database
+ * write behind the CAS guard). Any validation or database
  * error returns the row to `evaluated` with `last_error`.
  */
 import type { GraduationRow } from "../../admin/graduations";
 import type { Result } from "../../admin/submissions";
 import { getDb } from "../../db";
 import { CATEGORIES, isValidTag, tagFamily } from "../../taxonomy";
-import { dispatch } from "../dispatch";
 import { transition } from "../repo";
 import { graduateCloudStmts } from "./cloud-stmts";
 
@@ -117,11 +116,5 @@ export async function approveGraduation(
   }
   if (!won) return conflict("Request was changed by someone else while it was being approved");
 
-  let dispatched: boolean;
-  try {
-    dispatched = await dispatch("data-changed", {});
-  } catch {
-    dispatched = false;
-  }
-  return { status: 200, body: { ok: true, status: "approved", category, dispatched } };
+  return { status: 200, body: { ok: true, status: "approved", category } };
 }

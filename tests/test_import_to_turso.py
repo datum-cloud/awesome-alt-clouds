@@ -567,17 +567,17 @@ CLOUDS_JSON = [
 ]
 
 
-def test_load_clouds_json_reads_a_file(tmp_path):
+def test_load_json_array_reads_a_file(tmp_path):
     f = tmp_path / "clouds.json"
     f.write_text(json.dumps(CLOUDS_JSON))
-    assert imp.load_clouds_json(str(f)) == CLOUDS_JSON
+    assert imp.load_json_array(str(f)) == CLOUDS_JSON
 
 
-def test_load_clouds_json_rejects_a_non_array(tmp_path):
+def test_load_json_array_rejects_a_non_array(tmp_path):
     f = tmp_path / "clouds.json"
     f.write_text(json.dumps({"clouds": []}))
     with pytest.raises(ValueError, match="JSON array"):
-        imp.load_clouds_json(str(f))
+        imp.load_json_array(str(f))
 
 
 def test_import_cloud_entries_upserts_by_url(db):
@@ -610,3 +610,21 @@ def test_main_seeds_from_clouds_json(tmp_path, monkeypatch, capsys):
     )
     assert rc == 0
     assert "clouds=2" in capsys.readouterr().out
+
+
+def test_import_watchlist_entries_from_json_shape(db):
+    entries = [
+        {
+            "id": 1,
+            "name": "Gamma",
+            "url": "https://gamma.example/",
+            "category": "Workload Clouds",
+            "dateAdded": "2026-03-04",
+            "reasonNotQualifying": "Score 1/3: no pricing",
+            "criteriaNeed": "Transparent Public Pricing",
+            "lastReviewed": "2026-04-05",
+        }
+    ]
+    assert imp.import_watchlist_entries(db, entries) == 1
+    assert imp.import_watchlist_entries(db, entries) == 1  # idempotent
+    assert _count(db, "watchlist") == 1

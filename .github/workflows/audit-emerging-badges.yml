@@ -2,7 +2,7 @@ name: Audit Emerging Badges
 
 # Manual maintenance run: re-scores every 🔵 Emerging & Unverified
 # entry and corrects its stored score (and so its badge) to match the real score.
-# The database is updated directly; the README follows via sync-readme. Not run on a
+# The database is updated directly and the site reads it live. Not run on a
 # schedule or on push — every entry needs a live fetch + LLM call, so this
 # is triggered by a maintainer on demand.
 
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write # repository_dispatch (data-changed) needs contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -49,13 +49,3 @@ jobs:
           if [ -f audit_report.md ]; then
             cat audit_report.md >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      - name: Trigger README sync
-        if: steps.audit.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CHANGED_COUNT: ${{ steps.audit.outputs.changed_count }}
-        run: |
-          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
-            -f event_type=data-changed \
-            -f "client_payload[message]=data: audit emerging badges (${CHANGED_COUNT} corrected)"

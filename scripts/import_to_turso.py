@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Importer: clouds (the live clouds.json), MDX profiles, WATCHLIST.md and GitHub submission
+"""Importer: clouds (the live clouds.json), MDX profiles, the watchlist (the live watchlist.json) and GitHub submission
 issues -> the Turso (libSQL) database. Used to seed a local database; `--readme PATH` still
 imports the legacy list-format README.
 
@@ -64,6 +64,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "db" / "migrations"
 DEFAULT_REPO = "datum-cloud/awesome-alt-clouds"
 DEFAULT_CLOUDS_URL = "https://www.alt-cloud.org/clouds.json"
+DEFAULT_WATCHLIST_URL = "https://www.alt-cloud.org/watchlist.json"
 GITHUB_API = "https://api.github.com"
 PER_PAGE = 100
 MAX_UNDATED = 0.05
@@ -336,8 +337,8 @@ def import_clouds(db: Db, readme_path: Path, require_dates: bool = False) -> int
     return import_cloud_entries(db, entries)
 
 
-def load_clouds_json(source: str) -> list[dict]:
-    """Entries from a clouds.json document: a file path or an http(s) URL."""
+def load_json_array(source: str) -> list[dict]:
+    """Entries from a clouds.json / watchlist.json document: a file path or an http(s) URL."""
     if re.match(r"^https?://", source):
         resp = requests.get(source, timeout=30)
         resp.raise_for_status()
@@ -345,7 +346,7 @@ def load_clouds_json(source: str) -> list[dict]:
     else:
         data = json.loads(Path(source).read_text(encoding="utf-8"))
     if not isinstance(data, list) or not all(isinstance(e, dict) for e in data):
-        raise ValueError(f"{source}: expected a JSON array of cloud objects")
+        raise ValueError(f"{source}: expected a JSON array of objects")
     return data
 
 
@@ -437,7 +438,12 @@ def import_profiles(db: Db, profiles_dir: Path) -> int:
 
 
 def import_watchlist(db: Db, path: Path) -> int:
-    entries = parse_watchlist(Path(path).read_text(encoding="utf-8"))
+    """Legacy: import a WATCHLIST.md table."""
+    return import_watchlist_entries(db, parse_watchlist(Path(path).read_text(encoding="utf-8")))
+
+
+def import_watchlist_entries(db: Db, entries: list[dict]) -> int:
+    """Upsert watchlist entries (WATCHLIST.md or watchlist.json shape); returns the count."""
     for e in entries:
         upsert_watchlist(
             db,
@@ -856,7 +862,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="legacy: import the clouds from a README.md in the old list format instead",
     )
     parser.add_argument("--profiles-dir", type=Path, default=ROOT / "src" / "content" / "clouds")
-    parser.add_argument("--watchlist", type=Path, default=ROOT / "WATCHLIST.md")
+    parser.add_argument(
+        "--watchlist-json",
+        default=DEFAULT_WATCHLIST_URL,
+        help="where the watchlist comes from: a watchlist.json file or URL (default: the live site)",
+    )
+    parser.add_argument(
+        "--watchlist",
+        type=Path,
+        help="legacy: import the watchlist from a WATCHLIST.md table instead",
+    )
     return parser
 
 
@@ -904,10 +919,14 @@ def main(argv: list[str] | None = None) -> int:
             "clouds": (
                 import_clouds(db, args.readme, require_dates=args.require_dates)
                 if args.readme
-                else import_cloud_entries(db, load_clouds_json(args.clouds_json))
+                else import_cloud_entries(db, load_json_array(args.clouds_json))
             ),
             "profiles": import_profiles(db, args.profiles_dir),
-            "watchlist": import_watchlist(db, args.watchlist),
+            "watchlist": (
+                import_watchlist(db, args.watchlist)
+                if args.watchlist
+                else import_watchlist_entries(db, load_json_array(args.watchlist_json))
+            ),
         }
         if not args.skip_submissions:
             counts["submissions"] = import_submissions(db, args.repo, token)

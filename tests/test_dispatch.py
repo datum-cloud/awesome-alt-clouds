@@ -47,13 +47,6 @@ def test_dispatch_preview_adds_db(monkeypatch):
     }
 
 
-def test_preview_data_changed_is_never_sent(monkeypatch):
-    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "t")
-    with patch("requests.post") as post:
-        assert dispatch.dispatch("data-changed", {}, PV) is True
-    post.assert_not_called()
-
-
 def test_dispatch_never_raises_and_never_logs_token(monkeypatch, capsys, caplog):
     monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "tok-secret")
     with patch("requests.post", side_effect=RuntimeError("boom tok-secret")):

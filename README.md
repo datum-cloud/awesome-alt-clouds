@@ -12,7 +12,7 @@ Alt Clouds provide value "as a service" directly on top of infrastructure. They 
 
 - **[The List](https://www.alt-cloud.org/list/)** — browse, search and filter by category and tag.
 - **[Definitions](https://www.alt-cloud.org/definitions/)** — the five cloud categories (Infrastructure, Workload, Sovereign, Service, Vertical), the tags and the criteria.
-- **[Watchlist](WATCHLIST.md)** — candidates that don't qualify yet. Also at [alt-cloud.org/watchlist](https://www.alt-cloud.org/watchlist/).
+- **[Watchlist](https://www.alt-cloud.org/watchlist/)** — candidates that don't qualify yet.
 - **Browser extension** — check any site against the directory while you browse. See [alt-cloud.org/extension](https://www.alt-cloud.org/extension/).
 - **For scripts and agents** — [`clouds.json`](https://www.alt-cloud.org/clouds.json), [`llms.txt`](https://www.alt-cloud.org/llms.txt) and [`llms-full.txt`](https://www.alt-cloud.org/llms-full.txt), all served live from the database.
 
@@ -34,4 +34,4 @@ Services in the directory are evaluated against 3 criteria:
 
 Pull requests are welcome for the website, scripts and documentation: see the [contributing guide](CONTRIBUTING.md).
 
-Submissions that don't yet meet the criteria may be tracked in the [Watchlist](WATCHLIST.md), a list of candidates with a clear path to qualification.
+Submissions that don't yet meet the criteria may be tracked in the [Watchlist](https://www.alt-cloud.org/watchlist/), a list of candidates with a clear path to qualification.

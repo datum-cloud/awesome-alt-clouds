@@ -20,7 +20,7 @@ function json(status: number, body: unknown): Response {
 
 /**
  * POST { confirm: <slug>, cloudUpdatedAt }. Deletes the cloud permanently (row, tags, profile,
- * provider updates, closed graduation requests) and dispatches `data-changed`; see
+ * provider updates, closed graduation requests); see
  * src/lib/admin/delete-cloud.ts. 400 without the typed slug, 409 when the cloud changed
  * meanwhile or has an open graduation request.
  */

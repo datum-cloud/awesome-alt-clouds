@@ -4,7 +4,7 @@ Thanks for your interest in contributing! There are now three different things y
 
 ## 1. Adding or editing a cloud listing
 
-The listings live in the **Turso database**; the website, `clouds.json`, `llms.txt` and the per-cloud profile pages read it directly. `README.md` does not contain the list; it points to the website. `WATCHLIST.md` is a **rendered mirror** that a bot commits to `main` after each change (`sync-readme.yml`), so a hand edit to its rows is overwritten by the next sync.
+The listings live in the **Turso database**; the website, `clouds.json`, `llms.txt` and the per-cloud profile pages read it directly. `README.md` does not contain the list; it points to the website. The watchlist lives in the database too, so nothing in the repository mirrors the data.
 
 ### How to submit
 
@@ -45,7 +45,7 @@ Inclusion criteria: services must meet at least 2 of 3 — (1) transparent publi
 
 ### Borderline submissions
 
-The [Watchlist](WATCHLIST.md) tracks services that show real potential but haven't crossed the qualification threshold yet.
+The [Watchlist](https://www.alt-cloud.org/watchlist/) tracks services that show real potential but haven't crossed the qualification threshold yet.
 
 | Score | Likely verdict                                                                         |
 | ----- | -------------------------------------------------------------------------------------- |
@@ -56,7 +56,7 @@ The [Watchlist](WATCHLIST.md) tracks services that show real potential but haven
 
 If your service lands on the watchlist, the "Criteria Needed" column shows exactly what must change. Address those gaps and re-submit at <https://www.alt-cloud.org/submit/>, or use **Submit evidence** on <https://www.alt-cloud.org/watchlist/> to show that the missing criteria are now met.
 
-The public watchlist page lives at `/watchlist/` and is served from the database (`WATCHLIST.md` is its rendered mirror).
+The public watchlist page lives at `/watchlist/` and is served from the database.
 
 ### Graduating an "Emerging & Unverified" listing
 
@@ -84,7 +84,7 @@ cp .env.example .env                   # TURSO_DATABASE_URL=file:./local.db, DAT
 export $(grep -v '^#' .env | xargs)
 
 python3 scripts/db_migrate.py                           # create the schema in local.db
-python3 scripts/import_to_turso.py --skip-submissions   # load the live clouds.json, MDX profiles, WATCHLIST.md
+python3 scripts/import_to_turso.py --skip-submissions   # load the live clouds.json and watchlist.json, MDX profiles
 ```
 
 `--dry-run` imports into an in-memory database instead, to check the import without touching `local.db`. `file:` URLs are only accepted when `DATA_ENV` is unset or `local`. Delete `local.db` to start over. Any SQLite tool (`sqlite3`, `sqlite_web`, DB Browser for SQLite) can open it.
@@ -113,8 +113,6 @@ pnpm test               # vitest: TS data layer, llms.txt, sanitizer
 pnpm lint           # ESLint + astro check
 pnpm format:check   # Prettier
 ```
-
-Check that `WATCHLIST.md` still matches the database with `python3 scripts/render_watchlist.py`, then `git diff --stat WATCHLIST.md` (it should be empty).
 
 Open the repo in VS Code/Cursor and install the recommended extensions (`.vscode/extensions.json`) for Astro, ESLint, Tailwind, and Ruff.
 
@@ -172,7 +170,7 @@ Non-draft posts are published to `/rss.xml` automatically on every deploy.
 
 ## Architectural notes
 
-- The **database is the source of truth**; `WATCHLIST.md` is rendered from it; `README.md` holds no list.
+- The **database is the source of truth**; nothing in the repository mirrors it, and `README.md` holds no list.
 - The intake pipeline (form → API → Actions evaluation → admin console → approve job → site) lives in `src/`, `scripts/` and `.github/workflows/`. See `CLAUDE.md` for the architecture and `docs/superpowers/specs/2026-11-25-db-native-intake-design.md` for the design.
 - The Astro migration is tracked in `analysis/2026-05-19-astro-migration-rfc.md` (Phase 3 complete).
 

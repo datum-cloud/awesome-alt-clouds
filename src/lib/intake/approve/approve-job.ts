@@ -7,15 +7,13 @@
  *   build the draft profile (bounded; null on timeout)
  *   ONE batch: approving -> approved (CAS + audit) then, each behind the CAS guard, the cloud,
  *   its tags, the draft profile, the watchlist removal and the cloud_id back-link
- *   dispatch `data-changed` best effort (README sync; the nightly sync is the fallback)
- *
+ * *
  * Any validation or database error returns the row to `evaluated` with `last_error`, so a row
  * never stays `approving`.
  */
 import { getDb } from "../../db";
 import type { Result, SubmissionRow } from "../../admin/submissions";
 import { validateOverrides } from "../../admin/submissions";
-import { dispatch } from "../dispatch";
 import { transition, type Guard, type Stmt } from "../repo";
 import { insertCloudStmts, validateNewCloud, type CloudRow } from "./cloud-stmts";
 import {
@@ -174,12 +172,6 @@ export async function approveSubmission(
   }
   if (!won) return conflict("Submission was changed by someone else while it was being approved");
 
-  let dispatched: boolean;
-  try {
-    dispatched = await dispatch("data-changed", {});
-  } catch {
-    dispatched = false; // README sync is best effort; the nightly sync catches up
-  }
   const db = await getDb();
   const wroteProfile =
     profile !== null &&
@@ -196,7 +188,6 @@ export async function approveSubmission(
       status: "approved",
       slug,
       profile: wroteProfile ? "created" : "skipped",
-      dispatched,
     },
   };
 }

@@ -11,8 +11,8 @@ the database row, never from request text. The row moves `queued -> evaluating -
 on it), or `-> duplicate` when the cloud is already verified, or `-> failed` with the error.
 An admin then approves or rejects it in the console.
 
-Fail-open: any error is recorded on the row and the run exits 0. This script never writes
-README.md, never touches `clouds`, and never sends `data-changed`.
+Fail-open: any error is recorded on the row and the run exits 0. This script never touches
+`clouds`.
 """
 
 import argparse

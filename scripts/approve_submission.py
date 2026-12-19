@@ -9,8 +9,7 @@ the row `evaluated -> approving` and stored the admin's `overrides`. The cloud i
 `suggested` merged with `overrides` (overrides win). The cloud, its tags, a draft profile and
 the `approving -> approved` transition (sets `cloud_id`, the legacy `decision`, and the audit
 row) and the removal of the candidate's watchlist row, when one exists (a promoted candidate
-leaves the watchlist; matched by exact normalized URL), are written in ONE atomic batch, then
-`data-changed` is dispatched (production only, best effort).
+leaves the watchlist; matched by exact normalized URL), are written in ONE atomic batch.
 
 * A row already `approved` is a no-op (exit 0, nothing inserted): re-runs are safe.
 * A row in any other state than `approving` is refused (exit 1, nothing changed): only an
@@ -34,8 +33,6 @@ from generate_cloud_profile import build_profile  # noqa: E402
 from lib.clouds_repo import CloudRow, insert_cloud_stmts, validate_new_cloud  # noqa: E402
 from lib.db import Db, connect  # noqa: E402
 from lib.intake_mode import server_mode_active  # noqa: E402
-from lib.db_target import resolve_target  # noqa: E402
-from lib.dispatch import dispatch  # noqa: E402
 from lib.intake_repo import get_submission, transition, transition_stmts  # noqa: E402
 from lib.profiles_repo import upsert_profile_stmts  # noqa: E402
 from lib.readme_text import clean_text, clean_url  # noqa: E402
@@ -220,12 +217,6 @@ def service_name(sub) -> str:
     return (sub.overrides or {}).get("name") or (sub.suggested or {}).get("name") or sub.name or "?"
 
 
-def _dispatch_data_changed() -> None:
-    """Tell sync-readme.yml the data changed. Production only; best effort (never raises)."""
-    if os.environ.get("DATA_ENV") != "production":
-        return
-    dispatch("data-changed", {}, resolve_target({"target": "production"}))
-
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
@@ -242,8 +233,6 @@ def main(argv=None) -> int:
     except Exception as exc:  # unreachable database, etc.
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
-    if outcome == "approved":
-        _dispatch_data_changed()
     return 0 if outcome in ("approved", "already-approved") else 1
 
 

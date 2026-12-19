@@ -3,8 +3,8 @@ name: Evaluate Graduation
 # Evaluation is keyed by database id. The server (site form, browser extension API, admin
 # Re-evaluate), the issue bridge and the sweep dispatch `evaluate-graduation` with
 # `{ id, target, db? }`. The job moves the request queued -> evaluating -> evaluated /
-# duplicate / failed. It never writes README.md, never touches `clouds` and never sends
-# `data-changed`; a maintainer approves or rejects in the admin console.
+# duplicate / failed. It never touches `clouds`; a maintainer
+# approves or rejects in the admin console.
 #
 # repository_dispatch always runs the workflow from the default branch, so a preview
 # dispatch evaluates with main's code against the preview database.

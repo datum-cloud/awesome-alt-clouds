@@ -358,7 +358,7 @@ describe("watchlist", () => {
     expect(dispatchMock).not.toHaveBeenCalled();
   });
 
-  it("score 1: upserts the watchlist row, transitions, audits and dispatches data-changed", async () => {
+  it("score 1: upserts the watchlist row, transitions, and audits", async () => {
     const id = await seed({
       score: 1,
       criteria: { pricing: false, self_service: true, sla: false },
@@ -375,7 +375,7 @@ describe("watchlist", () => {
     expect(String(w.date_added)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const [entry] = await audit(id);
     expect([entry.actor, entry.action]).toEqual(["octo@datum.net", "submission.watchlist"]);
-    expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it("accepts a reason and criteria note, sanitising table cells; validates length", async () => {
@@ -438,7 +438,7 @@ describe("watchlist", () => {
     expect(rows[0].date_added).toBe("2025-01-01");
   });
 
-  it("a lost race writes nothing: one watchlist row, one audit row, one dispatch", async () => {
+  it("a lost race writes nothing: one watchlist row, one audit row", async () => {
     const id = await seed({ score: 1 });
     const [a, b] = await Promise.all([
       call(id, { action: "watchlist", reason: "first" }),
@@ -447,7 +447,7 @@ describe("watchlist", () => {
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(await count("watchlist")).toBe(1);
     expect(await audit(id)).toHaveLength(1);
-    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it("a transition that loses the CAS leaves the watchlist untouched", async () => {

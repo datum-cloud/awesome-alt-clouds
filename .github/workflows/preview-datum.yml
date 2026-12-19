@@ -339,7 +339,7 @@ jobs:
           EXTENSION_ORIGINS: ${{ vars.EXTENSION_ORIGINS }}
           # Previews run either runner independently of production (own database, own
           # `settings` row). In server mode the model key is required and the dispatch
-          # token is optional (previews never dispatch data-changed).
+          # token is not needed.
           INTAKE_RUNNER: ${{ inputs.intake_runner || 'server' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           INTAKE_DAILY_EVALUATION_CAP: ${{ vars.INTAKE_DAILY_EVALUATION_CAP || '200' }}
