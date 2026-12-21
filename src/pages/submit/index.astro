@@ -120,12 +120,18 @@ const listBase = asset("");
 
   <script>
     import { altchaPayload, resetAltcha } from "../../scripts/altcha-form";
+    import { prefillUrlFromQuery } from "../../scripts/submit-prefill";
 
     const MAX_URLS = 10;
     let urlCount = 1;
 
     const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
       document.getElementById(id) as T | null;
+
+    // The browser extension's Suggest button opens /submit/?url=<site>.
+    const prefilled = prefillUrlFromQuery(location.search);
+    const firstUrlInput = document.querySelector<HTMLInputElement>('input[name="url-1"]');
+    if (prefilled && firstUrlInput && !firstUrlInput.value) firstUrlInput.value = prefilled;
 
     function ensureProtocol(url: string): string {
       if (url && !url.startsWith("http://") && !url.startsWith("https://")) {
