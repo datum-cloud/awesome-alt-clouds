@@ -3,7 +3,7 @@ name: Evaluate Submission
 # Evaluation is keyed by database id. The server dispatches `evaluate-submission` with
 # `{ batch_id, target, db? }` after queueing rows; the sweep re-dispatches rows that were
 # never picked up. The job moves each row queued -> evaluating -> evaluated / duplicate /
-# failed. It never writes README.md and never sends `data-changed`.
+# failed. It never writes a cloud row.
 #
 # repository_dispatch always runs the workflow from the default branch, so a preview
 # dispatch evaluates with main's code against the preview database.

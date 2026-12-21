@@ -94,12 +94,12 @@ async function graduation(status: string) {
 }
 
 describe("POST /api/admin/profiles/[slug]/delete", () => {
-  it("deletes the cloud and everything hanging off it, keeps the submission, audits, dispatches", async () => {
+  it("deletes the cloud and everything hanging off it, keeps the submission, audits", async () => {
     await graduation("rejected");
     expect((await getClouds()).map((c) => c.slug)).toContain("turbo"); // prime the cache
     const res = await call("turbo", ok);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, slug: "turbo", dispatched: true });
+    expect(await res.json()).toEqual({ ok: true, slug: "turbo" });
     for (const table of [
       "clouds WHERE id",
       "cloud_tags WHERE cloud_id",
@@ -129,7 +129,7 @@ describe("POST /api/admin/profiles/[slug]/delete", () => {
     expect(prev.profile.tagline).toBe("Fast");
     expect(prev.updates).toHaveLength(1);
     expect(prev.graduations).toHaveLength(1);
-    expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
+    expect(dispatchMock).not.toHaveBeenCalled();
     expect((await getClouds()).map((c) => c.slug)).not.toContain("turbo"); // cache dropped
     expect(await getProfile("turbo")).toBeUndefined();
   });

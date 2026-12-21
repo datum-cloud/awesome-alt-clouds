@@ -5,7 +5,6 @@
  */
 import { getDb } from "../db";
 import { invalidate } from "../data/cache";
-import { dispatch } from "../intake/dispatch";
 import type { Result } from "./submissions";
 
 const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -63,6 +62,5 @@ export async function setCloudHidden(
   if (!changed) return { status: 200, body: { ok: true, hidden, changed: false } };
   // This instance shows the change at once; others within the cache TTL (60 s).
   invalidate("clouds");
-  const dispatched = await dispatch("data-changed", {});
-  return { status: 200, body: { ok: true, hidden, changed: true, dispatched } };
+  return { status: 200, body: { ok: true, hidden, changed: true } };
 }

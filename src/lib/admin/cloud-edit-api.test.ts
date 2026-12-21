@@ -160,7 +160,7 @@ describe("POST /api/admin/profiles/[slug]/edit", () => {
     expect((await getProfile("turbo"))?.data.tagline).toBe("New tagline"); // cache dropped
   });
 
-  it("README fields: renames (slug kept), recategorises, retags and dispatches data-changed", async () => {
+  it("README fields: renames (slug kept), recategorises, and retags", async () => {
     const res = await call(
       "turbo",
       turboForm({
@@ -171,7 +171,7 @@ describe("POST /api/admin/profiles/[slug]/edit", () => {
       })
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, changed: true, dispatched: true });
+    expect(await res.json()).toEqual({ ok: true, changed: true });
     const [c] = await q("SELECT * FROM clouds WHERE id = ?", [turboId]);
     expect([c.slug, c.name, c.description, c.category]).toEqual([
       "turbo",
@@ -186,7 +186,7 @@ describe("POST /api/admin/profiles/[slug]/edit", () => {
     expect(tags.map((r) => r.tag)).toEqual(["gpu", "owns-hardware", "region:de"]);
     const [p] = await q("SELECT updated_at FROM profiles WHERE cloud_id = ?", [turboId]);
     expect(p.updated_at).toBe(TS); // profile untouched
-    expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it("a cloud without a profile: saving profile fields creates a draft profile", async () => {
@@ -220,7 +220,7 @@ describe("POST /api/admin/profiles/[slug]/edit", () => {
     });
     expect(res.status).toBe(200);
     expect(await q("SELECT * FROM profiles WHERE cloud_id = ?", [bareId])).toHaveLength(0);
-    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it("validation errors name the field and write nothing", async () => {

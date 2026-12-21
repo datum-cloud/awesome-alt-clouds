@@ -226,54 +226,33 @@ def test_approve_survives_unwritable_profile(db, monkeypatch):
     assert get_profile(db, get_cloud(db, url=URL).id) is None
 
 
-def test_main_dispatches_data_changed_once_and_returns_zero(db_url, monkeypatch):
+def test_main_returns_zero_and_is_idempotent(db_url, monkeypatch):
     db = connect(db_url)
     sid = _row(db)
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    sent = []
-    monkeypatch.setattr(ap, "_dispatch_data_changed", lambda: sent.append(1))
 
     assert ap.main(["--id", str(sid)]) == 0
-    assert ap.main(["--id", str(sid)]) == 0  # second run: no-op, no dispatch
-    assert sent == [1]
+    assert ap.main(["--id", str(sid)]) == 0  # second run: no-op
     assert _count(connect(db_url), "clouds") == 1
 
 
-def test_main_failure_returns_one_without_dispatch(db_url, monkeypatch):
+def test_main_failure_returns_one(db_url, monkeypatch):
     db = connect(db_url)
     sid = _row(db, overrides={"category": "Nope"})
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    sent = []
-    monkeypatch.setattr(ap, "_dispatch_data_changed", lambda: sent.append(1))
 
     assert ap.main(["--id", str(sid)]) == 1
-    assert sent == []
 
 
 def test_main_refused_row_returns_one(db_url, monkeypatch):
     sid = _row(connect(db_url), status="evaluated")
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    monkeypatch.setattr(ap, "_dispatch_data_changed", lambda: pytest.fail("must not dispatch"))
     assert ap.main(["--id", str(sid)]) == 1
 
 
 def test_main_unreachable_db_fails_loudly(monkeypatch):
     monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
     assert ap.main(["--id", "1"]) == 1
-
-
-def test_dispatch_data_changed_skips_outside_production(monkeypatch):
-    monkeypatch.setenv("DATA_ENV", "preview")
-    monkeypatch.setattr(ap, "dispatch", lambda *a, **k: pytest.fail("preview must not dispatch"))
-    ap._dispatch_data_changed()
-
-
-def test_dispatch_data_changed_sends_in_production(monkeypatch):
-    monkeypatch.setenv("DATA_ENV", "production")
-    calls = []
-    monkeypatch.setattr(ap, "dispatch", lambda ev, payload, target: calls.append((ev, target.env)))
-    ap._dispatch_data_changed()
-    assert calls == [("data-changed", "production")]
 
 
 # ---------------------------------------------------------------------------
@@ -288,8 +267,6 @@ def _children(db):
 def test_cas_lost_mid_batch_leaves_no_orphan_rows(db_url, monkeypatch):
     db = connect(db_url)
     sid = _row(db)
-    sent = []
-    monkeypatch.setattr(ap, "_dispatch_data_changed", lambda: sent.append(1))
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
 
     def build(service):
@@ -300,7 +277,6 @@ def test_cas_lost_mid_batch_leaves_no_orphan_rows(db_url, monkeypatch):
     monkeypatch.setattr(ap, "build_profile", build)
 
     assert ap.main(["--id", str(sid)]) == 1
-    assert sent == []
     assert _children(db) == {"clouds": 0, "cloud_tags": 0, "profiles": 0}
     assert get_submission(db, sid).status == "evaluated"
     assert _audit(db, sid) == []
@@ -339,7 +315,6 @@ def test_malformed_json_blob_returns_to_evaluated(db_url, monkeypatch, column, b
     sid = _row(db)
     db.execute(f"UPDATE submissions SET {column} = ? WHERE id = ?", (blob, sid))
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    monkeypatch.setattr(ap, "_dispatch_data_changed", lambda: pytest.fail("must not dispatch"))
 
     assert ap.main(["--id", str(sid)]) == 1
 

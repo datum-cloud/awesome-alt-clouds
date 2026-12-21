@@ -3,8 +3,6 @@ node_modules
 .astro
 pnpm-lock.yaml
 docs
-/README.md
-/WATCHLIST.md
 /data/**
 /.github/**
 /analysis/**

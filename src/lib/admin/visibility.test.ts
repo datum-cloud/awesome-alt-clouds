@@ -107,7 +107,7 @@ describe("hidden clouds", () => {
 });
 
 describe("POST unpublish / publish on an approved submission", () => {
-  it("unpublish hides the cloud at once, audits it and asks for a README sync", async () => {
+  it("unpublish hides the cloud at once, audits it and audits it", async () => {
     const { sid, cloudId } = await approved();
     expect((await getClouds()).length).toBe(1); // warm the cache
     const res = await call(sid, "unpublish");
@@ -116,7 +116,7 @@ describe("POST unpublish / publish on an approved submission", () => {
     expect(await hiddenOf(cloudId)).toBe(1);
     expect(await getClouds()).toEqual([]);
     expect(await audit()).toEqual([`cloud.unpublish cloud ${cloudId}`]);
-    expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it("publish brings it back", async () => {

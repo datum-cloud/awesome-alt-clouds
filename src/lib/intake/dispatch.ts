@@ -1,17 +1,13 @@
 /** Best-effort repository_dispatch to GitHub Actions. Never throws. */
 /**
  * Events the workflows listen for: `evaluate-submission` {batch_id | submission_id},
- * `approve-submission` {id}, `evaluate-graduation` {id}, `approve-graduation` {id} and
- * `data-changed` {} (production only; triggers sync-readme.yml). `target`/`db` are added here.
+ * `approve-submission` {id}, `evaluate-graduation` {id} and `approve-graduation` {id}.
+ * `target`/`db` are added here.
  */
 import { intakeRunnerMode } from "./mode";
 
 export type EventType =
-  | "evaluate-submission"
-  | "approve-submission"
-  | "evaluate-graduation"
-  | "approve-graduation"
-  | "data-changed";
+  "evaluate-submission" | "approve-submission" | "evaluate-graduation" | "approve-graduation";
 
 const ENDPOINT = "https://api.github.com/repos/datum-cloud/awesome-alt-clouds/dispatches";
 
@@ -56,13 +52,12 @@ export async function dispatch(
   try {
     // Server mode: the admin buttons do the work inside the server, so no Actions job is
     // started (and exactly one runner stays live). README sync is unaffected.
-    if (eventType !== "data-changed" && intakeRunnerMode() === "server") return false;
+    if (intakeRunnerMode() === "server") return false;
     const target = dispatchTarget();
     // Callers never choose the target or db.
     const rest = { ...payload };
     delete rest.target;
     delete rest.db;
-    if (target.target === "preview" && eventType === "data-changed") return true;
     const token = process.env.GITHUB_DISPATCH_TOKEN;
     if (!token) {
       console.error("dispatch: GITHUB_DISPATCH_TOKEN is not set");

@@ -8,12 +8,11 @@
  * still absent), and every other statement is guarded by that audit row, so a lost race writes
  * nothing (409). The payload keeps the previous values of every changed field, so an edit can
  * be put back by hand. The profile status is never changed here. README-facing fields (name,
- * description, category, tags) dispatch `data-changed` so README.md is re-rendered.
+ * description, category, tags) are written to the database; the site reads them live.
  */
 import { randomUUID } from "node:crypto";
 import { invalidate } from "../data/cache";
 import { getDb } from "../db";
-import { dispatch } from "../intake/dispatch";
 import { MAX_TAGS, MAX_WORKLOAD_TAGS } from "../intake/evaluate/classify";
 import { PRICING_MODELS } from "../intake/approve/profile";
 import { cleanProfileText } from "../intake/approve/profile-text";
@@ -333,7 +332,7 @@ const pick = <T extends object>(o: T, keys: (keyof T)[]) =>
   Object.fromEntries(keys.map((k) => [k, o[k]]));
 
 export type EditResult =
-  | { status: 200; body: { ok: true; changed: boolean; dispatched?: boolean } }
+  | { status: 200; body: { ok: true; changed: boolean } }
   | { status: 400; body: { error: string; field: string } }
   | { status: 404 | 409; body: { error: string } };
 
@@ -473,8 +472,5 @@ export async function saveCloudEdit(
   if (!won.rows.length) return stale;
 
   invalidate("clouds", "profiles");
-  if (!cloudChanged.length) return { status: 200, body: { ok: true, changed: true } };
-  // README.md / WATCHLIST.md are rendered from the database: re-render them.
-  const dispatched = await dispatch("data-changed", {});
-  return { status: 200, body: { ok: true, changed: true, dispatched } };
+  return { status: 200, body: { ok: true, changed: true } };
 }

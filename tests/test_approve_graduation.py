@@ -200,10 +200,8 @@ def test_transient_db_error_during_validation_returns_to_evaluated(db, monkeypat
     assert "transient" in get_graduation(db, gid).last_error
 
 
-def test_cas_lost_mid_batch_rolls_back_everything_and_dispatches_nothing(db, db_url, monkeypatch):
+def test_cas_lost_mid_batch_rolls_back_everything(db, db_url, monkeypatch):
     gid = _row(db)
-    sent = []
-    monkeypatch.setattr(ag, "_dispatch_data_changed", lambda: sent.append(1))
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
     real = ag.graduate_cloud_stmts
 
@@ -215,28 +213,23 @@ def test_cas_lost_mid_batch_rolls_back_everything_and_dispatches_nothing(db, db_
     monkeypatch.setattr(ag, "graduate_cloud_stmts", stmts)
 
     assert ag.main(["--id", str(gid)]) == 1
-    assert sent == []
     cloud = get_cloud(db, name="Turbopuffer")
     assert cloud.unverified is True and cloud.tags == ("vector",)  # cloud untouched
     assert get_graduation(db, gid).status == "evaluated"
     assert _audit(db, gid) == []
 
 
-def test_main_dispatches_data_changed_once(db, db_url, monkeypatch):
+def test_main_is_idempotent(db, db_url, monkeypatch):
     gid = _row(db)
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    sent = []
-    monkeypatch.setattr(ag, "_dispatch_data_changed", lambda: sent.append(1))
     assert ag.main(["--id", str(gid)]) == 0
-    assert ag.main(["--id", str(gid)]) == 0  # no-op, no second dispatch
-    assert sent == [1]
+    assert ag.main(["--id", str(gid)]) == 0  # second run: no-op
 
 
-def test_main_failure_and_refusal_return_one_without_dispatch(db, db_url, monkeypatch):
+def test_main_failure_and_refusal_return_one(db, db_url, monkeypatch):
     bad = _row(db, score=1)
     refused = _row(db, status="evaluated")
     monkeypatch.setenv("TURSO_DATABASE_URL", db_url)
-    monkeypatch.setattr(ag, "_dispatch_data_changed", lambda: pytest.fail("must not dispatch"))
     assert ag.main(["--id", str(bad)]) == 1
     assert ag.main(["--id", str(refused)]) == 1
 
@@ -244,18 +237,6 @@ def test_main_failure_and_refusal_return_one_without_dispatch(db, db_url, monkey
 def test_main_unreachable_db_fails_loudly(monkeypatch):
     monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
     assert ag.main(["--id", "1"]) == 1
-
-
-def test_dispatch_data_changed_production_only(monkeypatch):
-    monkeypatch.setenv("DATA_ENV", "preview")
-    monkeypatch.setattr(ag, "dispatch", lambda *a, **k: pytest.fail("preview must not dispatch"))
-    ag._dispatch_data_changed()
-
-    monkeypatch.setenv("DATA_ENV", "production")
-    calls = []
-    monkeypatch.setattr(ag, "dispatch", lambda ev, payload, target: calls.append((ev, target.env)))
-    ag._dispatch_data_changed()
-    assert calls == [("data-changed", "production")]
 
 
 def test_empty_suggested_tags_keep_the_existing_tags(db):

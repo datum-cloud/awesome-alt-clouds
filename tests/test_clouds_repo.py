@@ -244,7 +244,7 @@ def test_list_clouds_leaves_out_hidden_clouds_unless_asked(db):
     insert_cloud(db, _row())
     hidden_id = insert_cloud(db, _row(name="Beta Cloud", url="https://beta.example/"))
     db.execute("UPDATE clouds SET hidden = 1 WHERE id = ?", [hidden_id])
-    # README.md / WATCHLIST.md and the audits never see an unpublished cloud...
+    # the public list and the audits never see an unpublished cloud...
     assert [c.name for c in list_clouds(db)] == ["Acme Cloud"]
     # ...but the duplicate check still does.
     assert sorted(c.name for c in list_clouds(db, include_hidden=True)) == [

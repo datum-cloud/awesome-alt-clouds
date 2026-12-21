@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from lib.db_target import Target, emits_data_changed, resolve_target  # noqa: E402
+from lib.db_target import Target, resolve_target  # noqa: E402
 
 
 def test_resolve_target_production_ignores_db():
@@ -50,11 +50,6 @@ def test_resolve_target_preview_never_prod(payload):
 def test_resolve_target_rejects_non_dict():
     with pytest.raises(ValueError):
         resolve_target(None)  # type: ignore[arg-type]
-
-
-def test_preview_run_skips_data_changed():
-    assert emits_data_changed(Target("production", "alt-cloud")) is True
-    assert emits_data_changed(Target("preview", "alt-clouds-pv-x")) is False
 
 
 def test_cli_writes_outputs(tmp_path, monkeypatch, capsys):

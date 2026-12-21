@@ -216,7 +216,7 @@ describe("approveGraduation", () => {
     expect(
       (await rows("SELECT status FROM graduation_requests WHERE id = ?", [gid]))[0].status
     ).toBe("approved");
-    expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it("empty suggested tags keep the existing ones", async () => {
