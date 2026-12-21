@@ -42,13 +42,6 @@ describe("dispatch in server mode", () => {
     expect(err).not.toHaveBeenCalled();
   });
 
-  it("still sends data-changed (README sync is not part of the intake runner)", async () => {
-    const f = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", f);
-    expect(await dispatch("data-changed", {})).toBe(true);
-    expect(f).toHaveBeenCalledTimes(1);
-  });
-
   it("in actions mode evaluate-submission is dispatched as before", async () => {
     process.env.INTAKE_RUNNER = "actions";
     const f = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));

@@ -83,7 +83,7 @@ What that implies:
 - Anyone who can run code in the workload or read its environment can **modify or delete production data**. The write paths are guarded (ALTCHA, rate limits, size caps, the OAuth allowlist, strict state-machine CAS), but the token itself is full read-write on the database.
 - Turso tokens are per database: this token cannot touch other databases. The previews keep their own per-preview databases and never get it.
 - Keep a recent backup/branch point of `alt-cloud` before the first deploy (`turso db create alt-clouds-backup-$(date +%Y%m%d) --from-db alt-cloud`) and know how to rotate: `turso db tokens invalidate alt-cloud` then create a new token and update `TURSO_AUTH_TOKEN_RW`.
-- The old `TURSO_AUTH_TOKEN_RO` secret is no longer used anywhere: `deploy-datum.yml` uses the read-write token and `sync-readme.yml` mints its own one-day read-only token per run with `TURSO_API_TOKEN` (`turso db tokens create alt-cloud --read-only`). Delete it if it still exists.
+- The old `TURSO_AUTH_TOKEN_RO` secret is no longer used anywhere: `deploy-datum.yml` uses the read-write token and `sync-readme.yml` mints its own 1-hour read-only token per run with `TURSO_API_TOKEN` (`turso db tokens create alt-cloud --read-only`). Delete it if it still exists.
 - If the existing `TURSO_AUTH_TOKEN_RW` was created with an expiry, check it (`turso db tokens` does not list them; check your records) and recreate without a near expiry: `turso db tokens create alt-cloud`.
 
 ### 1.4 ALTCHA signing key (production)

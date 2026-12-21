@@ -88,21 +88,6 @@ describe("dispatch", () => {
     });
   });
 
-  it("drops data-changed on preview", async () => {
-    preview();
-    const f = vi.fn();
-    vi.stubGlobal("fetch", f);
-    expect(await dispatch("data-changed", {})).toBe(true);
-    expect(f).not.toHaveBeenCalled();
-  });
-
-  it("sends data-changed on production", async () => {
-    const f = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", f);
-    expect(await dispatch("data-changed", {})).toBe(true);
-    expect(f).toHaveBeenCalledTimes(1);
-  });
-
   it("never throws even when the env is unusable on preview", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     process.env.DATA_ENV = "preview";
@@ -150,10 +135,10 @@ describe("dispatch fail-closed target", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("data-changed is not reported sent for a bad host", async () => {
+  it("is not reported sent for a bad host", async () => {
     process.env.DATA_ENV = "preview";
     process.env.TURSO_DATABASE_URL = PROD;
-    expect(await dispatch("data-changed", {})).toBe(false);
+    expect(await dispatch("evaluate-submission", { batch_id: 1 })).toBe(false);
     expect(f).not.toHaveBeenCalled();
   });
 

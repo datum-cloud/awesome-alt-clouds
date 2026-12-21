@@ -116,7 +116,7 @@ describe("approveSubmission", () => {
       cloud_id: Number(cloud.id),
       decision: "approved",
     });
-    expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it("writes nothing when the row changed meanwhile (lost compare-and-set)", async () => {
@@ -198,20 +198,6 @@ describe("approveSubmission", () => {
     expect(await one("SELECT 1 FROM profiles")).toHaveLength(0);
   });
 
-  it("a failed data-changed dispatch never fails the approval", async () => {
-    dispatchMock.mockRejectedValueOnce(new Error("network"));
-    const id = await evaluated();
-    const r = await approveSubmission(
-      (await loadSubmission(id))!,
-      "octo",
-      {},
-      {
-        buildProfile: async () => null,
-      }
-    );
-    expect(r.status).toBe(200);
-  });
-
   it("the admin Approve action approves inside the request in server mode", async () => {
     const { approve } = await import("../../admin/submissions");
     const key = process.env.ANTHROPIC_API_KEY;
@@ -225,7 +211,7 @@ describe("approveSubmission", () => {
       const r = await approve((await loadSubmission(id))!, "octo", {});
       expect(r.status).toBe(200);
       expect(r.body).toMatchObject({ status: "approved", profile: "skipped" });
-      expect(dispatchMock).toHaveBeenCalledWith("data-changed", {});
+      expect(dispatchMock).not.toHaveBeenCalled();
       expect(dispatchMock).not.toHaveBeenCalledWith("approve-submission", expect.anything());
     } finally {
       vi.unstubAllGlobals();

@@ -256,8 +256,8 @@ function failedCriteria(criteria: unknown): string[] {
 }
 
 /**
- * Watchlist cells are rendered into WATCHLIST.md: one line, no pipes (same as the old `_cell`),
- * and no `[ ] < >` (a markdown link or HTML in a cell would go live on `main`).
+ * Watchlist cells are public text: one line, no pipes (same as the old `_cell`),
+ * and no `[ ] < >` (a markdown link or HTML in a cell would be rendered).
  */
 const cell = (s: string, max: number) =>
   s
@@ -293,7 +293,7 @@ export async function watchlist(
 
   const failed = failedCriteria(row.criteria);
   // The name is LLM output or a page <title>: it must pass the README-safe validator (else the
-  // hostname is used), and the URL the README-safe URL rules, before reaching WATCHLIST.md.
+  // hostname is used), and the URL the README-safe URL rules, before reaching the watchlist.
   const url = cleanReadmeUrl(row.url);
   if (!url.ok) return bad(url.error, "url");
   const nameCheck = cleanReadmeText("name", row.name ?? row.suggested.name);
@@ -335,8 +335,7 @@ export async function watchlist(
     ],
   });
   if (!won) return conflict("Submission was already changed by someone else");
-  const dispatched = await dispatch("data-changed", {});
-  return ok({ status: "watchlisted", dispatched });
+  return ok({ status: "watchlisted" });
 }
 
 export async function reevaluate(row: SubmissionRow, actor: string): Promise<Result> {

@@ -8,9 +8,7 @@ Run by `approve-graduation.yml` after an admin clicked Approve in the console, w
 the row `evaluated -> approving` and stored the chosen `target_category`. The cloud's
 `unverified` flag is cleared, its score and tags refreshed from the evaluation and it moves
 to `target_category` (usually the one it already sits in). The cloud update and the
-`approving -> approved` transition (plus its audit row) are written in ONE atomic batch, then
-`data-changed` is dispatched (production only, best effort) so sync-readme.yml re-renders
-README.md.
+`approving -> approved` transition (plus its audit row) are written in ONE atomic batch.
 
 * A row already `approved` is a no-op (exit 0, nothing changed): re-runs are safe.
 * A row in any other state than `approving` is refused (exit 1, nothing changed): only an
@@ -33,8 +31,6 @@ from evaluate_graduation import cloud_by_id  # noqa: E402
 from lib.clouds_repo import graduate_cloud_stmts  # noqa: E402
 from lib.db import Db, connect  # noqa: E402
 from lib.intake_mode import server_mode_active  # noqa: E402
-from lib.db_target import resolve_target  # noqa: E402
-from lib.dispatch import dispatch  # noqa: E402
 from lib.entry_format import invalid_tags  # noqa: E402
 from lib.intake_repo import get_graduation, transition, transition_stmts  # noqa: E402
 from lib.taxonomy import CATEGORIES, WORKLOAD, WORKLOAD_TAGS  # noqa: E402
@@ -149,12 +145,6 @@ def approve_one(db: Db, gid: int) -> str:
     return "approved"
 
 
-def _dispatch_data_changed() -> None:
-    """Tell sync-readme.yml the data changed. Production only; best effort (never raises)."""
-    if os.environ.get("DATA_ENV") != "production":
-        return
-    dispatch("data-changed", {}, resolve_target({"target": "production"}))
-
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
@@ -169,8 +159,6 @@ def main(argv=None) -> int:
     except Exception as exc:  # unreachable database, etc.
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
-    if outcome == "approved":
-        _dispatch_data_changed()
     return 0 if outcome in ("approved", "already-approved") else 1
 
 

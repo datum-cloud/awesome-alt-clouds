@@ -2,7 +2,7 @@
 
 Mirrors `src/lib/intake/dispatch.ts`: never raises, short timeout, returns bool, never logs the
 token. The target is derived from the resolved `Target`; any `target`/`db` the caller passes in
-the payload is stripped. Preview runs never send `data-changed`.
+the payload is stripped.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import os
 
 import requests
 
-from lib.db_target import Target, emits_data_changed
+from lib.db_target import Target
 
 ENDPOINT = "https://api.github.com/repos/datum-cloud/awesome-alt-clouds/dispatches"
 TIMEOUT = 5
@@ -20,8 +20,6 @@ TIMEOUT = 5
 
 def dispatch(event_type: str, payload: dict, target: Target) -> bool:
     try:
-        if event_type == "data-changed" and not emits_data_changed(target):
-            return True
         token = os.environ.get("GITHUB_DISPATCH_TOKEN")
         if not token:
             logging.warning("dispatch %s: GITHUB_DISPATCH_TOKEN is not set", event_type)

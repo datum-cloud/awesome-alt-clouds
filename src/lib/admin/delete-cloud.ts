@@ -1,8 +1,7 @@
 /**
  * Delete a cloud permanently (admin "Delete cloud" on /admin/profiles/<slug>/edit): the cloud
  * row, its tags, its profile and provider updates, and its closed graduation requests. It
- * disappears from /list/, its detail page, /clouds.json, /llms*.txt and (after `data-changed`)
- * README.md. The submission that approved it keeps its history; only its `cloud_id` link is
+ * disappears from /list/, its detail page, /clouds.json, /llms*.txt. The submission that approved it keeps its history; only its `cloud_id` link is
  * cleared. Unlike Unpublish (`clouds.hidden`), nothing is left behind, so the duplicate checks
  * no longer see it and the provider can be submitted again.
  *
@@ -17,7 +16,6 @@
 import { randomUUID } from "node:crypto";
 import { invalidate } from "../data/cache";
 import { getDb } from "../db";
-import { dispatch } from "../intake/dispatch";
 import { TRANSITIONS } from "../intake/status";
 
 /** Graduation statuses with a way forward: a job may still act on the cloud. */
@@ -27,7 +25,7 @@ const OPEN = Object.entries(TRANSITIONS)
 const OPEN_SQL = OPEN.map((s) => `'${s}'`).join(", ");
 
 export type DeleteCloudResult =
-  | { status: 200; body: { ok: true; slug: string; dispatched: boolean } }
+  | { status: 200; body: { ok: true; slug: string } }
   | { status: 400 | 404 | 409; body: { error: string; field?: string } };
 
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -118,7 +116,5 @@ export async function deleteCloud(
   });
   if (!won.rows.length) return stale;
   invalidate("clouds", "profiles");
-  // README.md and WATCHLIST.md are rendered from the database: drop the entry there too.
-  const dispatched = await dispatch("data-changed", {});
-  return { status: 200, body: { ok: true, slug, dispatched } };
+  return { status: 200, body: { ok: true, slug } };
 }

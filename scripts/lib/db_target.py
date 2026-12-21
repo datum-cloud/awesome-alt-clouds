@@ -44,11 +44,6 @@ def resolve_target(payload: dict) -> Target:
     raise ValueError(f"unknown target {kind!r}")
 
 
-def emits_data_changed(target: Target) -> bool:
-    """README/WATCHLIST mirror production only: previews never send `data-changed`."""
-    return target.env == "production"
-
-
 def main() -> int:
     payload = {"target": os.environ.get("TARGET"), "db": os.environ.get("DB")}
     try:

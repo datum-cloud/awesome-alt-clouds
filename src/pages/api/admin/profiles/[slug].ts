@@ -23,8 +23,7 @@ function json(status: number, body: unknown): Response {
 /**
  * POST { status: "draft" | "reviewed" }. Writes `profiles.status` + `updated_at` and one audit
  * row in a single batch. An unchanged status is a 200 no-op (`changed: false`: no write, no
- * audit row), so a double click or a retry is harmless. Does not dispatch: profiles are not
- * part of README.md / WATCHLIST.md.
+ * audit row), so a double click or a retry is harmless..
  */
 export const POST: APIRoute = async ({ request, params }) => {
   const admin = requireAdmin({ request });

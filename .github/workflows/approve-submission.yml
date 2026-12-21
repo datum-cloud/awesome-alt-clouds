@@ -4,8 +4,7 @@ name: Approve Submission
 # (and stores the admin's overrides), then the server dispatches `approve-submission` with
 # `{ id, target, db? }`; the sweep re-dispatches rows stuck in `approving`. The job refuses
 # any row that is not `approving` (an approved row is a no-op), writes the cloud, tags and
-# draft profile with the `approving -> approved` transition in one batch, then dispatches
-# `data-changed` (production only) so sync-readme.yml re-renders README.md / WATCHLIST.md.
+# draft profile with the `approving -> approved` transition in one batch.
 #
 # repository_dispatch always runs the workflow from the default branch, so a preview
 # dispatch approves with main's code against the preview database.
@@ -30,18 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # The `data-changed` dispatch uses a GitHub App token (same as sweep.yml and
-      # sync-readme.yml), not GITHUB_TOKEN: this job's token is read-only (`contents: read`)
-      # and creating a repository_dispatch event needs write access. (An event created with
-      # GITHUB_TOKEN does trigger repository_dispatch workflows; that is the documented
-      # exception to the rule that GITHUB_TOKEN events trigger nothing.)
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -67,7 +54,6 @@ jobs:
         env:
           # Untrusted: read only through the environment; argparse parses it as an integer.
           SUBMISSION_ID: ${{ github.event.client_payload.id }}
-          GITHUB_DISPATCH_TOKEN: ${{ steps.app-token.outputs.token }}
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}

@@ -20,11 +20,11 @@ Badge: 🔵 = Emerging & Unverified (shown next to the score; a criterion still 
 
 const PIPELINE_BLOCK = `## Submission & Evaluation Pipeline
 
-- Maintainers queue candidate URLs (up to 10 at a time) from a submission form in the admin console
+- Anyone can submit candidate URLs (up to 10 at a time) through the public form at https://www.alt-cloud.org/submit/
 - Evaluation runs automatically in GitHub Actions: Python scripts with web scraping (Jina Reader + requests) and Claude AI for metadata generation
 - A maintainer reviews every result in an admin console and approves it (optionally overriding the score), rejects it with a reason, or adds it to the watchlist
 - Approved services are written to the database and appear on the site within a minute
-- The directory lives in a Turso (libSQL) database: the site, clouds.json and llms.txt are served live from it, and README.md is re-rendered from it after each change`;
+- The directory lives in a Turso (libSQL) database: the site, clouds.json and llms.txt are served live from it`;
 
 const CONTACT_BLOCK = `## Contact
 
@@ -75,7 +75,6 @@ export function renderLlmsTxt(clouds: readonly CloudLike[]): string {
     "## Data",
     "",
     `- [clouds.json](https://www.alt-cloud.org/clouds.json): Machine-readable JSON file with all ${total}+ entries including name, URL, description, score (2 or 3), categories, and dateAdded. Served live from the directory database.`,
-    "- [README (Awesome List)](https://raw.githubusercontent.com/datum-cloud/awesome-alt-clouds/main/README.md): Markdown rendering of the directory (generated from the database), organized by category with scoring badges. Hosted on GitHub.",
     "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Source repository. Contains submission workflows, evaluation scripts, and contribution guidelines.",
     "",
     "## Key Facts",
@@ -113,7 +112,7 @@ export function renderLlmsFullTxt(
     "## About This Directory",
     "",
     "- [Directory Homepage](https://www.alt-cloud.org/): Interactive searchable directory. Filter by category, search by name or description, sort alphabetically, by score, or by recently added date. All data loaded from /clouds.json.",
-    "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Contains README.md (the awesome list, rendered from the Turso database that is the source of truth), evaluation scripts in /scripts, and GitHub Actions workflows in .github/workflows.",
+    "- [GitHub Repository](https://github.com/datum-cloud/awesome-alt-clouds): Source repository: the website, evaluation scripts in /scripts, and GitHub Actions workflows in .github/workflows.",
     `- [Machine-Readable Data](https://www.alt-cloud.org/clouds.json): JSON array of all ${total}+ entries with fields: name, url, description, score (2 or 3), categories (array), dateAdded (ISO date the entry was listed).`,
     "",
     CRITERIA_BLOCK,
