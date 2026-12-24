@@ -211,7 +211,7 @@ importers:
         version: 7.4.14(@types/node@24.13.2)(jiti@2.7.0)(yaml@2.9.1)
       marked:
         specifier: ^18.3.0
-        version: 18.4.2
+        version: 18.4.4
       node-html-parser:
         specifier: ^9.0.7
         version: 9.0.22
@@ -1999,8 +1999,8 @@ packages:
   magicast@0.5.5:
     resolution: {integrity: sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==}
 
-  marked@18.4.2:
-    resolution: {integrity: sha512-EHujIgGWudiac7qfNcbxZNaxyQej0dGsZhcxGzbnO4HeqaAntrvOnVE5RGrDRMMLjnmooblSINei/xD05Ma0wQ==}
+  marked@18.4.4:
+    resolution: {integrity: sha512-ckL5Z3LCJOwBqkBvc8CyXeLTQEuudO3UPs7aqAt//ffRQX8vsX/T5aIHmyl4ppMXUwQbZCRzGCQVtlYRgPbGkA==}
     engines: {node: '>= 20'}
     hasBin: true
 
@@ -4472,7 +4472,7 @@ snapshots:
       '@babel/types': 7.29.11
       source-map-js: 1.2.2
 
-  marked@18.4.2: {}
+  marked@18.4.4: {}
 
   mdast-util-to-hast@13.2.2:
     dependencies:
