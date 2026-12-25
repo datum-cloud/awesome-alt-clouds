@@ -107,7 +107,7 @@
 - Modify: `scripts/evaluate_submission.py` (new `main()`: `--batch <id>` or `--id <id>`. For each row it does CAS `queued→evaluating`, runs the full `check_duplicates` (→ `duplicate`) then `evaluate_service()` + `generate_metadata()`, and writes score/criteria/report/suggested → `evaluated`. Any exception → `failed` + `last_error`, exit 0. Drop the `ISSUE_BODY` parsing.), `scripts/check_duplicates.py` (no GitHub comment/label/close; returns a match), `scripts/lib/fetcher.py` (resolve the host and refuse private/loopback/link-local IPs before fetching)
 - Rewrite: `.github/workflows/evaluate-submission.yml` (`on: repository_dispatch: types: [evaluate-submission]` + `workflow_dispatch: inputs.batch_id`)
 - Create: `scripts/sweep.py`, `.github/workflows/sweep.yml` (`schedule: "*/15 * * * *"` + `workflow_dispatch`; prod only)
-- Create: `scripts/lib/db_target.py`. Every dispatched workflow (`evaluate-*`, `approve-*`) starts with one shared step that calls it and exports `TURSO_DATABASE_URL`/`TURSO_AUTH_TOKEN`/`DATA_ENV` for the job. For preview it mints a 1h token with the Turso CLI.
+- Create: `scripts/lib/db_target.py`. Every dispatched workflow (`evaluate-*`, `approve-*`) starts with one shared step that calls it and exports `TURSO_DATABASE_URL`/`TURSO_AUTH_TOKEN`/`DATA_ENV` for the job. For preview it mints a 1d token with the Turso CLI.
 - Delete: `split-submission.yml`, `auto-label-submission.yml`, `revalidate-submission.yml`, `scripts/split_submission.py`, `tests/test_split_submission*.py` (if any)
 - Test: update `tests/test_evaluate_submission.py`, `tests/test_check_duplicates.py`; create `tests/test_sweep.py`
 
