@@ -17,3 +17,7 @@ trustPolicy: no-downgrade
 # @tailwindcss/oxide and fsevents ship prebuilt binaries as optional
 # dependencies. A new package that wants a script must be added here.
 allowBuilds: {}
+
+# svgo still asks for css-select 6, which pulls a domutils with no patched release.
+overrides:
+  "svgo>css-select": 7.0.0
