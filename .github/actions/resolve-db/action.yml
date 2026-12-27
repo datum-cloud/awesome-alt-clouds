@@ -3,7 +3,7 @@ description: >
   First step of every dispatched job (evaluate-*, approve-*, sweep). Validates the dispatch
   payload's `target`/`db` in Python (scripts/lib/db_target.py, fail closed) and exports
   TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, TURSO_ORG and DATA_ENV for the rest of the job.
-  Production uses the read-write secret; a preview mints a 1h token with the Turso CLI.
+  Production uses the read-write secret; a preview mints a 1d token with the Turso CLI.
   Requires the repository to be checked out first.
 
 inputs:
@@ -67,7 +67,7 @@ runs:
           echo "DATA_ENV=production"
         } >> "$GITHUB_ENV"
 
-    - name: Preview database (1h token)
+    - name: Preview database (1d token)
       if: steps.target.outputs.env == 'preview'
       shell: bash
       env:
@@ -76,7 +76,7 @@ runs:
         # Already validated by resolve_target(); preview.sh's assert_safe_db checks it again
         # (only alt-clouds-pv-* may be touched).
         PREVIEW_DB_NAME: ${{ steps.target.outputs.db }}
-        PREVIEW_DB_TOKEN_EXPIRY: 1h
+        PREVIEW_DB_TOKEN_EXPIRY: 1d
       run: |
         set -euo pipefail
         [ -n "$TURSO_ORG" ] || { echo "::error::the TURSO_ORG variable is not set"; exit 1; }
