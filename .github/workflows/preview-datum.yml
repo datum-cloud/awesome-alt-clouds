@@ -123,7 +123,7 @@ jobs:
       # into dist/server/bundle.mjs, so the image needs no node_modules.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Bundle the SSR server
         run: bun compute/bundle.js
