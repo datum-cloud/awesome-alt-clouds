@@ -37,7 +37,7 @@ const canReevaluate = s.status === "evaluated" || s.status === "failed";
 const canEvaluate = showEvaluate({ status: s.status, statusChangedAt: s.statusChangedAt });
 const canRecover = showRecover({ status: s.status, statusChangedAt: s.statusChangedAt });
 const canToggleVisibility = s.status === "approved" && s.cloudHidden !== null;
-const reportHtml = s.reportMd ? renderReportHtml(s.reportMd) : null;
+const reportHtml = s.reportMd ? renderReportHtml(s.reportMd, { newTab: true }) : null;
 const field = "mt-1 w-full border-2 border-midnight bg-white px-2 py-1.5 text-sm";
 const button =
   "border-2 border-midnight bg-white px-3 py-1.5 text-sm font-semibold hover:bg-mint disabled:cursor-not-allowed disabled:opacity-50";
@@ -49,7 +49,7 @@ const button =
     <p class="break-all">
       {
         safeHttpUrl(s.url) ? (
-          <a class="underline" href={s.url} rel="noopener nofollow">{s.url}</a>
+          <a class="underline" href={s.url} target="_blank" rel="noopener noreferrer nofollow">{s.url}</a>
         ) : (
           s.url
         )
@@ -87,7 +87,7 @@ const button =
                 (safeHttpUrl(c.evidence) ? (
                   <>
                     {" "}
-                    <a class="break-all underline" href={c.evidence} rel="noopener nofollow">{c.evidence}</a>
+                    <a class="break-all underline" href={c.evidence} target="_blank" rel="noopener noreferrer nofollow">{c.evidence}</a>
                   </>
                 ) : (
                   <span class="text-midnight/70"> {c.evidence}</span>

@@ -26,7 +26,7 @@ const button =
         <section class="mb-4 border-2 border-midnight bg-white p-4 text-sm">
           <p class="break-all text-base font-semibold">{g.name}</p>
           <p class="break-all">
-            {safeHttpUrl(g.url) ? <a class="underline" href={g.url} rel="noopener nofollow">{g.url}</a> : g.url}
+            {safeHttpUrl(g.url) ? <a class="underline" href={g.url} target="_blank" rel="noopener noreferrer nofollow">{g.url}</a> : g.url}
           </p>
           <ul class="mt-3 grid gap-3">
             {g.items.map((e) => (
@@ -35,7 +35,7 @@ const button =
                 {e.evidenceUrl && (
                   <p class="mt-1 break-all">
                     {safeHttpUrl(e.evidenceUrl) ? (
-                      <a class="underline" href={e.evidenceUrl} rel="noopener nofollow">{e.evidenceUrl}</a>
+                      <a class="underline" href={e.evidenceUrl} target="_blank" rel="noopener noreferrer nofollow">{e.evidenceUrl}</a>
                     ) : (
                       e.evidenceUrl
                     )}

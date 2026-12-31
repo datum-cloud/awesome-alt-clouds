@@ -39,6 +39,14 @@ describe("renderReportHtml (the evaluation report in the admin console)", () => 
     expect(html).toMatch(/<br\s*\/?>\s*<strong>Score:<\/strong>/);
   });
 
+  it("opens links in a new tab only when asked", () => {
+    const link = "[site](https://example.com/)";
+    expect(renderReportHtml(link)).not.toContain("target=");
+    expect(renderReportHtml(link, { newTab: true })).toContain(
+      '<a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/"'
+    );
+  });
+
   it("every page that shows a report renders it with this, inside the table-taming wrapper", () => {
     expect(REPORT_CLASS).toContain("table-fixed");
     expect(REPORT_CLASS).toContain("[overflow-wrap:anywhere]");
