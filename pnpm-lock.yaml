@@ -214,10 +214,10 @@ importers:
         version: 7.4.14(@types/node@24.13.2)(jiti@2.7.0)(yaml@2.9.1)
       marked:
         specifier: ^18.3.0
-        version: 18.4.4
+        version: 18.4.5
       node-html-parser:
         specifier: ^9.0.7
-        version: 9.0.24
+        version: 9.0.25
       oauth4webapi:
         specifier: 3.8.9
         version: 3.8.9
@@ -1974,8 +1974,8 @@ packages:
   magicast@0.5.5:
     resolution: {integrity: sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==}
 
-  marked@18.4.4:
-    resolution: {integrity: sha512-ckL5Z3LCJOwBqkBvc8CyXeLTQEuudO3UPs7aqAt//ffRQX8vsX/T5aIHmyl4ppMXUwQbZCRzGCQVtlYRgPbGkA==}
+  marked@18.4.5:
+    resolution: {integrity: sha512-iabnNqolmUQPpe52I8bWvcPRrqf7Ytl5pxF1Yq3X0A1/+qiCQG0Oj4Pj63WwLuryY0E/Uc6hr852m0VfmKfjlA==}
     engines: {node: '>= 20'}
     hasBin: true
 
@@ -2053,8 +2053,8 @@ packages:
   node-fetch-native@1.6.7:
     resolution: {integrity: sha512-g9yhqoedzIUm0nTnTqAQvueMPVOuIY16bqgAJJC8XOOubYFNwz6IER9qs0Gq2Xd0+CecCKFjtdDTMA4u4xG06Q==}
 
-  node-html-parser@9.0.24:
-    resolution: {integrity: sha512-Bh2uJ+wcKFZlnaBK83nKZVXErdt/bHe0MwE88qARd8Xl/YllhMzeg97fpUTXFE6LaCO/TYv/rnej+hSTmUahGQ==}
+  node-html-parser@9.0.25:
+    resolution: {integrity: sha512-jxlCO/70op55wFtbk3oy8DbYlBzYAlavlLVeYEVBLnAS3NHz+lwbYI7QlxmnKACvCZiUCax+1gk+Sz5ZkBRPlw==}
 
   node-mock-http@1.0.4:
     resolution: {integrity: sha512-8DY+kFsDkNXy1sJglUfuODx1/opAGJGyrTuFqEoN90oRc2Vk0ZbD4K2qmKXBBEhZQzdKHIVfEJpDU8Ak2NJEvQ==}
@@ -4412,7 +4412,7 @@ snapshots:
       '@babel/types': 7.29.11
       source-map-js: 1.2.2
 
-  marked@18.4.4: {}
+  marked@18.4.5: {}
 
   mdast-util-to-hast@13.2.2:
     dependencies:
@@ -4481,7 +4481,7 @@ snapshots:
 
   node-fetch-native@1.6.7: {}
 
-  node-html-parser@9.0.24:
+  node-html-parser@9.0.25:
     dependencies:
       css-select: 7.0.0
       entities: 8.1.0
