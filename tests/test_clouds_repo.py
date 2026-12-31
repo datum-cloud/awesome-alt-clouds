@@ -133,10 +133,23 @@ def test_url_key():
     assert url_key("x.com/a") == "x.com/a"
 
 
-def test_insert_rejects_duplicate_slug(db):
+def test_taken_name_takes_the_slug_from_the_domain(db):
     insert_cloud(db, _row())
-    with pytest.raises(ValueError, match="acme-cloud"):
-        insert_cloud(db, _row(name="Acme  Cloud", url="https://other.example/"))
+    other = _row(url="https://www.acme.ai/")
+    assert validate_new_cloud(db, other) == "acme-ai"
+    insert_cloud(db, other)
+    assert validate_new_cloud(db, _row(url="https://acme.ai/gpu")) == "acme-ai-2"
+
+
+def test_taken_name_on_a_non_latin_domain_uses_punycode(db):
+    insert_cloud(db, _row())
+    row = _row(url="https://пример.рф/")
+    assert validate_new_cloud(db, row) == "xn-e1afmkfd-xn-p1ai"
+
+
+def test_claimed_slugs_are_skipped(db):
+    row = _row(url="https://acme.ai/")
+    assert validate_new_cloud(db, row, claimed_slugs={"acme-cloud"}) == "acme-ai"
 
 
 def test_list_orders_by_category_then_name_case_insensitive(db):
