@@ -35,9 +35,14 @@ export const REPORT_CLASS =
   " [&_td]:[overflow-wrap:anywhere] [&_th:first-child]:w-44 [&_th:nth-child(2)]:w-16" +
   " [&_a]:[overflow-wrap:anywhere]";
 
-export function renderReportHtml(md: string): string {
+/** `newTab` (admin console) opens the report's links without leaving the review. */
+export function renderReportHtml(md: string, { newTab = false } = {}): string {
   let text = md.replace(/:([a-z_]+):/g, (all, code: string) => EMOJI[code] ?? all);
   for (const [re, to] of WORDING) text = text.replace(re, to);
   text = text.replace(/\n\*\*Score:\*\*/g, "  \n**Score:**");
-  return renderProfileMarkdown(text);
+  const html = renderProfileMarkdown(text);
+  // The renderer escapes raw HTML, so every `<a ` here is a link it wrote.
+  return newTab
+    ? html.replaceAll("<a ", '<a target="_blank" rel="noopener noreferrer nofollow" ')
+    : html;
 }
