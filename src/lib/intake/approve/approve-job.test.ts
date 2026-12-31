@@ -244,12 +244,20 @@ describe("cloud statements", () => {
   it("refuses a reserved slug", async () => {
     await expect(validateNewCloud({ ...row, name: "Awesome" })).rejects.toThrow(/reserved/);
   });
-  it("refuses a duplicate slug", async () => {
+  it("takes the slug from the domain when another provider has the name", async () => {
     const db = await import("../../db").then((m) => m.getDb());
     await db.batch(insertCloudStmts(row, "beta"), "write");
-    await expect(validateNewCloud({ ...row, url: "https://other.example/" })).rejects.toThrow(
-      /duplicate slug/
+    const other = { ...row, url: "https://www.beta.ai/" };
+    await expect(validateNewCloud(other)).resolves.toBe("beta-ai");
+    await db.batch(insertCloudStmts(other, "beta-ai"), "write");
+    await expect(validateNewCloud({ ...row, url: "https://beta.ai/gpu" })).resolves.toBe(
+      "beta-ai-2"
     );
+  });
+  it("still refuses the same url under a taken name", async () => {
+    const db = await import("../../db").then((m) => m.getDb());
+    await db.batch(insertCloudStmts(row, "beta"), "write");
+    await expect(validateNewCloud(row)).rejects.toThrow(/duplicate url/);
   });
 });
 

@@ -78,7 +78,7 @@ export function graduateCloudStmts(
   ];
 }
 
-/** Check that `row` can be inserted as a new cloud (README-safe text, free slug and URL). */
+/** Check that `row` can be inserted as a new cloud (README-safe text, free URL); returns its slug. */
 export async function validateNewCloud(row: CloudRow): Promise<string> {
   validateFields(row);
   for (const [field, v] of [
@@ -95,13 +95,28 @@ export async function validateNewCloud(row: CloudRow): Promise<string> {
   if (!slug) throw new Error(`name '${row.name}' produces an empty slug`);
   if (RESERVED_SLUGS.has(slug)) throw new Error(`slug '${slug}' is reserved`);
   const db = await getDb();
-  const taken = await db.execute({ sql: "SELECT 1 AS x FROM clouds WHERE slug = ?", args: [slug] });
-  if (taken.rows.length) throw new Error(`duplicate slug '${slug}'`);
   const key = urlKey(row.url);
   const { rows } = await db.execute("SELECT url FROM clouds");
   if (rows.some((r) => urlKey(String(r.url)) === key))
     throw new Error(`duplicate url '${row.url}'`);
-  return slug;
+  return freeSlug(slug, row.url);
+}
+
+/**
+ * Two providers can share a name (particle.io and particle.ai). The later one gets its slug
+ * from its domain, then a number. Port of `_free_slug` in scripts/lib/clouds_repo.py.
+ */
+async function freeSlug(slug: string, url: string): Promise<string> {
+  const db = await getDb();
+  const { rows } = await db.execute("SELECT slug FROM clouds");
+  const taken = new Set(rows.map((r) => String(r.slug)));
+  if (!taken.has(slug)) return slug;
+  const base = slugify(urlKey(url).split("/")[0]);
+  let candidate = base;
+  for (let n = 2; taken.has(candidate) || RESERVED_SLUGS.has(candidate); n++) {
+    candidate = `${base}-${n}`;
+  }
+  return candidate;
 }
 
 const ALWAYS: Guard = { sql: "? IS NOT NULL", args: ["always"] };

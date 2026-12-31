@@ -146,14 +146,32 @@ def validate_new_cloud(
         raise ValueError(f"name {row.name!r} produces an empty slug")
     if slug in RESERVED_SLUGS:
         raise ValueError(f"slug {slug!r} is reserved")
-    if slug in claimed_slugs or db.execute("SELECT 1 AS x FROM clouds WHERE slug = ?", [slug]):
-        raise ValueError(f"duplicate slug {slug!r}")
     key = url_key(row.url)
     taken = {url_key(u) for u in claimed_urls}
     taken.update(url_key(r["url"]) for r in db.execute("SELECT url FROM clouds"))
     if key in taken:
         raise ValueError(f"duplicate url {row.url!r}")
-    return slug
+    used = set(claimed_slugs)
+    used.update(r["slug"] for r in db.execute("SELECT slug FROM clouds"))
+    if row.slug and row.slug in used:
+        raise ValueError(f"duplicate slug {row.slug!r}")
+    return _free_slug(slug, row.url, used)
+
+
+def _free_slug(slug: str, url: str, used: Collection[str]) -> str:
+    """Two providers can share a name (particle.io and particle.ai). The later one gets
+    its slug from its domain, then a number. Mirrored by `freeSlug` in
+    src/lib/intake/approve/cloud-stmts.ts."""
+    if slug not in used:
+        return slug
+    # Punycode, as the TS URL parser gives it: a non-Latin host would slugify to "".
+    base = slugify(url_key(url).split("/")[0].encode("idna").decode())
+    candidate = base
+    n = 2
+    while candidate in used or candidate in RESERVED_SLUGS:
+        candidate = f"{base}-{n}"
+        n += 1
+    return candidate
 
 
 def insert_cloud_stmts(row: CloudRow, slug: str) -> list[tuple[str, Sequence]]:
